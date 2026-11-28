@@ -7,7 +7,7 @@
 <style>
   :root { --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; --fs-xs: 0.72rem; --fs-sm: 0.8rem; --fs-base: 0.9rem; --fs-lg: 1.15rem; --fs-xl: 1.45rem; }
   body, input, select, button, textarea, svg { font-family: var(--font-sans); }
-  body { background: #0f172a; color: #f8fafc; max-width: 1040px; margin: 2rem auto; padding: 0 1rem; font-size: var(--fs-base); line-height: 1.45; }
+  body { background: #090d16; color: #f8fafc; max-width: 1480px; margin: 1.25rem auto; padding: 0 1.75rem; font-size: var(--fs-base); line-height: 1.45; }
   #d-chart { font-variant-numeric: tabular-nums; }
   h1 { display: flex; justify-content: space-between; align-items: center; font-size: 1.5rem; }
   .badge { font-size: 0.75rem; padding: 0.2rem 0.55rem; border-radius: 999px; background: #1e293b; color: #f59e0b; border: 1px solid #334155; }
@@ -15,7 +15,7 @@
   .pill.cnt { min-width: 1.55rem; padding: 0 0.35rem; color: #f59e0b; border-color: rgba(245,158,11,.4); }
   .live { color: #4ade80; border-color: #166534; } .closed { color: #fbbf24; border-color: #854d0e; }
   .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.9rem; margin: 1.25rem 0; }
-  .card { background: #1e293b; padding: 1rem; border-radius: 0.75rem; border: 1px solid #334155; }
+  .card { background: #111827; padding: 1.1rem 1.2rem; border-radius: 0.75rem; border: 1px solid rgba(148,163,184,0.15); box-shadow: 0 4px 20px rgba(0,0,0,0.22); }
   .card small { color: #94a3b8; display: block; margin-bottom: 0.25rem; }
   .card strong { font-size: 1.4rem; }
   form { display: grid; grid-template-columns: minmax(200px, 2.1fr) 0.85fr 0.95fr 0.8fr 0.95fr 0.85fr 0.85fr auto auto; gap: 0.45rem; background: #1e293b; padding: 0.85rem; border-radius: 0.75rem; margin-bottom: 0.5rem; position: relative; align-items: center; }
@@ -51,7 +51,9 @@
   @media (max-width: 680px) {
     h1 { flex-direction: column; align-items: stretch; }
     .hdr-controls { display: flex; justify-content: space-between; align-items: center; width: 100%; }
-    body { margin: 0.75rem auto; padding: 0 0.6rem; }
+    html, body { max-width: 100%; overflow-x: hidden; }
+    body { margin: 0.65rem auto; padding: 0 0.65rem; }
+    #cp-name-wrap button, .hub-row button { width: 100% !important; }
     .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; margin: 0.85rem 0; }
     .card { padding: 0.7rem 0.85rem; } .card strong { font-size: 1.15rem; }
     form { grid-template-columns: 1fr 1fr; gap: 0.45rem; }
@@ -86,15 +88,38 @@
   .d-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 0.55rem; margin-top: 0.75rem; font-size: 0.82rem; }
   .d-stat { background: #0f172a; padding: 0.5rem 0.65rem; border-radius: 0.5rem; border: 1px solid #1e293b; }
   .d-stat small { display: block; color: #94a3b8; font-size: 0.72rem; }
-  #auth-screen { max-width: 400px; margin: 3rem auto; background: #1e293b; padding: 1.5rem; border-radius: 0.9rem; border: 1px solid #334155; display: none; }
+  #empty-onboard { display: none; background: linear-gradient(155deg, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-radius: 0.9rem; padding: 1.35rem; margin: 0.9rem 0 1.15rem; }
+  .onb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; margin-top: 0.95rem; }
+  .onb-opt { background: #1e293b; border: 1px solid #475569; border-radius: 0.75rem; padding: 1.05rem; display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem; transition: border-color 0.2s ease, transform 0.15s ease; }
+  .onb-opt:hover { border-color: #38bdf8; }
+  @media (max-width: 680px) {
+    #empty-onboard { padding: 1rem; }
+    .onb-grid { grid-template-columns: 1fr; gap: 0.7rem; }
+  }
+  #auth-screen { max-width: 1040px; margin: 1.75rem auto; display: none; }
+  .landing-grid { display: grid; grid-template-columns: 1.25fr 0.95fr; gap: 1.5rem; align-items: stretch; }
+  .landing-hero { background: linear-gradient(160deg, #1e293b 0%, #0f172a 100%); padding: 1.75rem; border-radius: 0.95rem; border: 1px solid #334155; display: flex; flex-direction: column; justify-content: space-between; gap: 1.15rem; }
+  .landing-card { background: #1e293b; padding: 1.5rem; border-radius: 0.95rem; border: 1px solid #334155; display: flex; flex-direction: column; justify-content: center; }
+  .preview-box { background: #0f172a; border: 1px solid #334155; border-radius: 0.75rem; padding: 0.95rem; font-variant-numeric: tabular-nums; }
+  .preview-row { display: flex; justify-content: space-between; align-items: center; padding: 0.42rem 0; border-bottom: 1px solid #1e293b; font-size: 0.82rem; }
+  .preview-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .feat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; }
+  .feat-item { background: rgba(15, 23, 42, 0.7); border: 1px solid #334155; border-radius: 0.6rem; padding: 0.65rem; }
+  @media (max-width: 680px) {
+    #auth-screen { margin: 0.65rem auto; }
+    .landing-grid { grid-template-columns: 1fr; gap: 0.9rem; }
+    .landing-hero { padding: 1.15rem; order: 2; }
+    .landing-card { padding: 1.15rem; order: 1; }
+    .feat-grid { grid-template-columns: 1fr; }
+  }
   #auth-form { display: flex; flex-direction: column; gap: 0.65rem; background: transparent; padding: 0; margin: 0.75rem 0; }
   .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin-bottom: 0.5rem; }
   .auth-tab { background: #0f172a; border: 1px solid #334155; color: #94a3b8; padding: 0.45rem; }
   .auth-tab.active { background: #f59e0b; border-color: #f59e0b; color: #fff; }
   #logout-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: auto; font-size: 0.75rem; line-height: 1.2; padding: 0.22rem 0.7rem; border-radius: 999px; background: #1e293b; color: #f87171; border: 1px solid #334155; text-align: center; }
   .user-menu { position: relative; display: inline-block; }
-  #user-btn { display: inline-flex; align-items: center; gap: 0.3rem; width: auto; max-width: 195px; font-size: 0.75rem; line-height: 1.2; padding: 0.24rem 0.65rem; border-radius: 999px; background: #1e293b; color: #e2e8f0; border: 1px solid #334155; }
-  #user-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #user-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; min-width: 34px; padding: 0; border-radius: 50%; background: linear-gradient(135deg,#1e293b,#0f172a); color: #38bdf8; border: 1.5px solid rgba(56,189,248,0.55); font-size: 0.9rem; font-weight: 800; box-shadow: 0 2px 8px rgba(0,0,0,0.35); flex-shrink: 0; }
+  #user-btn:hover { border-color: #38bdf8; background: #1e293b; }
   #user-dd { position: absolute; right: 0; top: calc(100% + 0.35rem); min-width: 190px; background: #1e293b; border: 1px solid #475569; border-radius: 0.65rem; padding: 0.5rem; box-shadow: 0 12px 28px rgba(0,0,0,0.6); display: none; z-index: 40; }
   #user-dd label { display: block; font-size: 0.7rem; color: #94a3b8; margin-bottom: 0.25rem; }
   #user-dd select, #user-dd button { display: flex; align-items: center; justify-content: center; text-align: center; text-align-last: center; width: 100%; height: 2.35rem; padding: 0 0.65rem; font-size: 0.84rem; font-weight: 600; border-radius: 0.45rem; box-sizing: border-box; margin: 0 0 0.45rem 0; }
@@ -110,7 +135,7 @@
   @media (max-width: 680px) {
     #ws-status { width: 9px; height: 9px; padding: 0; border-radius: 50%; overflow: hidden; text-indent: -9999px; background: #ef4444; flex-shrink: 0; }
     #ws-status.ok, #ws-status.pos, #ws-status[style*="4ade80"] { background: #16a34a !important; box-shadow: none !important; }
-    #user-btn { max-width: 155px; }
+    #app-top-title { font-size: 0.96rem !important; overflow: hidden; text-overflow: ellipsis; } #top-portfolios-btn { padding: 0.28rem 0.55rem !important; font-size: 0.74rem !important; flex-shrink: 0; }
   }
   input[type=number] { -moz-appearance: textfield; }
   input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
@@ -214,45 +239,68 @@
 <body>
   <div id="boot-screen" style="text-align:center;padding:4rem 1rem;color:#94a3b8;font-size:0.9rem">Loading session...</div>
   <div id="auth-screen">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem">
-      <h2 style="margin:0;font-size:1.3rem">Portfolio Live Tracker</h2>
-      <span class="badge">LIVE WS</span>
+    <div class="landing-grid">
+      <div class="landing-hero">
+        <div>
+          <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.65rem">
+            <span class="badge live">LIVE WEBSOCKETS</span>
+            <span class="pill" style="margin:0">USD · EUR · Multi-Asset</span>
+          </div>
+          <h1 style="margin:0 0 0.55rem;font-size:1.75rem;line-height:1.2;letter-spacing:-0.02em">Track Every Market.<br><span style="color:#38bdf8">Master Every Position.</span></h1>
+          <p style="margin:0;color:#94a3b8;font-size:0.9rem;line-height:1.5">A real-time portfolio command center for Stocks, Forex, Crypto &amp; Indices with automated SL/TP triggers, live currency conversion, and Trading 212 / IBKR CSV import.</p>
+        </div>
+        <div class="preview-box">
+          <div style="font-size:0.75rem;color:#38bdf8;font-weight:700;text-transform:uppercase;margin-bottom:0.55rem">How It Works</div>
+          <div class="preview-row"><span><strong>1. Try Live Demo</strong><br><small style="color:#94a3b8">Test sample instruments &amp; manual orders.</small></span><span class="pill" style="margin:0;color:#38bdf8">1-Click</span></div>
+          <div class="preview-row"><span><strong>2. Create Account or Google</strong><br><small style="color:#94a3b8">Create portfolios &amp; unlock Trading 212 CSV import.</small></span><span class="pill" style="margin:0;color:#4ade80">Free</span></div>
+          <div class="preview-row"><span><strong>3. Live WebSocket Tracking</strong><br><small style="color:#94a3b8">Real-time P&amp;L, SL/TP &amp; multi-currency FX.</small></span><span class="pill" style="margin:0">Live</span></div>
+        </div>
+        <div class="feat-grid">
+          <div class="feat-item"><strong style="display:block;font-size:0.82rem;color:#f8fafc;margin-bottom:0.2rem">⚡ Instant Demo</strong><span style="font-size:0.75rem;color:#94a3b8">Test live prices &amp; orders in 1 click without registration.</span></div>
+          <div class="feat-item"><strong style="display:block;font-size:0.82rem;color:#f8fafc;margin-bottom:0.2rem">📥 1-Click CSV Import</strong><span style="font-size:0.75rem;color:#94a3b8">Import Trading 212, IBKR, or custom CSV portfolios.</span></div>
+          <div class="feat-item"><strong style="display:block;font-size:0.82rem;color:#f8fafc;margin-bottom:0.2rem">🛡️ Risk &amp; Analytics</strong><span style="font-size:0.75rem;color:#94a3b8">Allocation donut, SL risk exposure &amp; benchmark curves.</span></div>
+        </div>
+      </div>
+      <div class="landing-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem">
+          <h2 style="margin:0;font-size:1.25rem">Get Started</h2>
+          <span class="badge">FREE</span>
+        </div>
+        <p style="margin:0 0 0.85rem;color:#94a3b8;font-size:0.83rem;line-height:1.4">Launch an instant test account, sign in with email, or continue with Google.</p>
+        <button type="button" id="demo-launch-btn" onclick="startDemoMode()" style="width:100%;margin-bottom:0.85rem;padding:0.68rem 0.85rem;background:linear-gradient(135deg,#0284c7,#2563eb);color:#f8fafc;border:1px solid rgba(56,189,248,0.55);border-radius:0.55rem;font-weight:700;font-size:0.92rem;display:flex;align-items:center;justify-content:center;gap:0.45rem;box-shadow:0 8px 20px rgba(2,132,199,0.28)">⚡ Try Live Demo (No Sign-Up Needed)</button>
+        <div class="auth-tabs">
+          <button type="button" id="tab-login" class="auth-tab active">Sign In</button>
+          <button type="button" id="tab-reg" class="auth-tab">Create Account</button>
+        </div>
+        <form id="auth-form">
+          <input id="auth-name" autocomplete="name" placeholder="Display Name (optional)" style="display:none">
+          <input id="auth-email" type="email" autocomplete="email" placeholder="Email address" required>
+          <input id="auth-pass" type="password" autocomplete="current-password" minlength="8" placeholder="Password (min 8 chars)" required>
+          <input id="auth-pass2" type="password" autocomplete="new-password" minlength="8" placeholder="Confirm password" style="display:none">
+          <div id="pw-rules" style="display:none;font-size:0.74rem;color:#94a3b8;line-height:1.4;padding:0.2rem 0.1rem">Use 8+ chars with uppercase, lowercase, and a number.</div>
+          <button type="submit" id="auth-submit">Sign In</button>
+        </form>
+        <div id="auth-err" style="color:#f87171;font-size:0.82rem;min-height:1.1rem"></div>
+        <div style="display:flex;align-items:center;gap:0.6rem;margin:0.35rem 0 0.65rem;color:#64748b;font-size:0.75rem"><span style="flex:1;height:1px;background:#334155"></span><span>OR</span><span style="flex:1;height:1px;background:#334155"></span></div>
+        <a href="/portfolio/api/auth/google" style="display:flex;align-items:center;justify-content:center;gap:0.55rem;padding:0.6rem;border-radius:0.45rem;background:#f8fafc;border:1px solid #cbd5e1;color:#0f172a;text-decoration:none;font-weight:700;font-size:0.9rem">
+          <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          Continue with Google
+        </a>
+      </div>
     </div>
-    <p style="margin:0 0 0.75rem;color:#94a3b8;font-size:0.85rem;line-height:1.45">Real-time multi-currency tracking for Stocks, Forex, Crypto &amp; Indices with Long/Short, SL/TP &amp; Pending orders.</p>
-    <div style="display:flex;flex-wrap:wrap;gap:0.35rem;margin-bottom:0.95rem">
-      <span class="pill" style="margin:0">Stocks &amp; Forex</span>
-      <span class="pill" style="margin:0">Long / Short &amp; SL/TP</span>
-      <span class="pill" style="margin:0">USD / EUR Live FX</span>
-    </div>
-    <button type="button" id="demo-launch-btn" onclick="startDemoMode()" style="width:100%;margin-bottom:0.85rem;padding:0.65rem 0.85rem;background:linear-gradient(135deg,#0284c7,#2563eb);color:#f8fafc;border:1px solid rgba(56,189,248,0.55);border-radius:0.55rem;font-weight:700;font-size:0.92rem;display:flex;align-items:center;justify-content:center;gap:0.45rem;box-shadow:0 8px 20px rgba(2,132,199,0.28)">⚡ Try Live Demo (No Sign-Up Needed)</button>
-    <div class="auth-tabs">
-      <button type="button" id="tab-login" class="auth-tab active">Sign In</button>
-      <button type="button" id="tab-reg" class="auth-tab">Create Account</button>
-    </div>
-    <form id="auth-form">
-      <input id="auth-name" autocomplete="name" placeholder="Display Name (optional)" style="display:none">
-      <input id="auth-email" type="email" autocomplete="email" placeholder="Email address" required>
-      <input id="auth-pass" type="password" autocomplete="current-password" minlength="8" placeholder="Password (min 8 chars)" required>
-      <input id="auth-pass2" type="password" autocomplete="new-password" minlength="8" placeholder="Confirm password" style="display:none">
-      <div id="pw-rules" style="display:none;font-size:0.74rem;color:#94a3b8;line-height:1.4;padding:0.2rem 0.1rem">Use 8+ chars with uppercase, lowercase, and a number.</div>
-      <button type="submit" id="auth-submit">Sign In</button>
-    </form>
-    <div id="auth-err" style="color:#f87171;font-size:0.82rem;min-height:1.1rem"></div>
-    <div style="display:flex;align-items:center;gap:0.6rem;margin:0.35rem 0 0.65rem;color:#64748b;font-size:0.75rem"><span style="flex:1;height:1px;background:#334155"></span><span>OR</span><span style="flex:1;height:1px;background:#334155"></span></div>
-    <a href="/portfolio/api/auth/google" style="display:flex;align-items:center;justify-content:center;gap:0.55rem;padding:0.6rem;border-radius:0.45rem;background:#f8fafc;border:1px solid #cbd5e1;color:#0f172a;text-decoration:none;font-weight:700;font-size:0.9rem">
-      <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-      Continue with Google
-    </a>
   </div>
   <div id="app-screen" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;margin-bottom:0.85rem">
     <div style="display:flex;align-items:center;gap:0.45rem;min-width:0">
-      <strong style="font-size:1.15rem;white-space:nowrap">Portfolio Tracker</strong>
+      <strong id="app-top-title" style="font-size:1.15rem;white-space:nowrap">Portfolio Tracker</strong>
       <span id="ws-status" class="badge">Connecting...</span>
     </div>
-    <div class="user-menu">
-      <button type="button" id="user-btn"><span id="user-pill">Account</span><span>▾</span></button>
+    <div style="display:flex;align-items:center;gap:0.45rem">
+      <button type="button" id="top-portfolios-btn" onclick="openCreatePortfolioPage()" style="width:auto;padding:0.38rem 0.75rem;font-size:0.8rem;background:#1e293b;color:#38bdf8;border:1px solid rgba(56,189,248,0.45);border-radius:0.45rem;font-weight:700">Portfolios</button>
+      <div class="user-menu">
+      <button type="button" id="user-btn" title="Account menu"><span id="user-pill">U</span></button>
       <div id="user-dd">
+        <div id="user-dd-email" style="font-size:0.74rem;color:#94a3b8;padding:0.2rem 0.25rem 0.45rem;margin-bottom:0.4rem;border-bottom:1px solid #334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Account</div>
         <label for="base-ccy">Display Currency</label>
         <select id="base-ccy"><option value="NATIVE">Currency: Original</option><option value="USD">Currency: USD ($)</option><option value="EUR">Currency: EUR (€)</option></select>
         <button type="button" id="hist-btn" style="margin-top:0.5rem;background:#1e293b;color:#f8fafc;border:1px solid #334155">Trade History</button>
@@ -261,15 +309,90 @@
           <button type="button" onclick="exportHoldingsCsv();document.getElementById('user-dd').style.display='none'" style="margin-top:0.5rem;background:#1e293b;color:#f8fafc;border:1px solid #334155">Export Positions CSV</button>
         <button type="button" id="logout-btn">Logout</button>
       </div>
+      </div>
     </div>
   </div>
-  <div id="demo-banner" style="display:none;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;background:linear-gradient(90deg,rgba(2,132,199,0.18),rgba(30,41,59,0.95));border:1px solid rgba(56,189,248,0.45);border-radius:0.7rem;padding:0.6rem 0.85rem;margin-bottom:0.8rem">
-    <div style="font-size:0.82rem;color:#e0f2fe"><strong>⚡ Live Demo Sandbox</strong> — Exploring with sample multi-asset trades. Ready for your real portfolio?</div>
-    <div style="display:flex;flex-wrap:wrap;gap:0.4rem">
-      <button type="button" id="demo-reset-btn" onclick="resetDemoMode()" style="width:auto;padding:0.32rem 0.65rem;font-size:0.76rem;background:#0f172a;color:#38bdf8;border:1px solid rgba(56,189,248,0.45);border-radius:0.45rem;font-weight:600">↻ Reset Sample Data</button>
-      <button type="button" onclick="exitDemoToRegister()" style="width:auto;padding:0.32rem 0.7rem;font-size:0.76rem;background:#f59e0b;color:#0f172a;border:none;border-radius:0.45rem;font-weight:700">Create Real Account →</button>
+  <div id="portfolio-bar" style="display:none;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;background:#1e293b;border:1px solid #334155;border-radius:0.7rem;padding:0.55rem 0.85rem;margin-bottom:0.8rem">
+    <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
+      <span style="font-size:0.78rem;color:#94a3b8;font-weight:600">Portfolio:</span>
+      <select id="portfolio-select" onchange="switchPortfolio(this.value)" style="width:auto;min-width:160px;padding:0.32rem 0.6rem;font-size:0.84rem;font-weight:700"></select>
+      <button type="button" id="new-pf-btn" onclick="openCreatePortfolioPage(true)" style="width:auto;padding:0.32rem 0.7rem;font-size:0.78rem;background:#0f172a;color:#38bdf8;border:1px solid rgba(56,189,248,0.45);border-radius:0.45rem;font-weight:700">+ New Portfolio</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
+      <button type="button" onclick="openCsvModal()" style="width:auto;padding:0.32rem 0.7rem;font-size:0.78rem;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:0.45rem;font-weight:600">📥 Import CSV</button>
+      <button type="button" onclick="focusAddInstrument()" style="width:auto;padding:0.32rem 0.7rem;font-size:0.78rem;background:#2563eb;color:#f8fafc;border:none;border-radius:0.45rem;font-weight:700">+ Add Manually</button>
     </div>
   </div>
+  <div id="demo-banner" style="display:none;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;background:#1e293b;border:1px solid rgba(56,189,248,0.4);border-radius:0.7rem;padding:0.55rem 0.85rem;margin-bottom:0.8rem">
+    <div style="font-size:0.82rem;color:#e0f2fe"><strong>⚡ Live Demo Sandbox</strong> — Register to unlock CSV imports &amp; up to 3 portfolios.</div>
+    <div style="display:flex;flex-wrap:wrap;gap:0.45rem">
+      <button type="button" id="demo-sample-btn" onclick="toggleDemoSampleData()" style="width:auto;padding:0.34rem 0.7rem;font-size:0.78rem;background:#0f172a;color:#38bdf8;border:1px solid rgba(56,189,248,0.45);border-radius:0.45rem;font-weight:700">+ Add Sample Data</button>
+      <button type="button" disabled title="Available for registered users" style="width:auto;padding:0.34rem 0.7rem;font-size:0.78rem;background:#0f172a;color:#64748b;border:1px dashed #475569;border-radius:0.45rem;opacity:0.55;cursor:not-allowed">🔒 Import CSV</button>
+      <button type="button" onclick="exitDemoToRegister()" style="width:auto;padding:0.34rem 0.75rem;font-size:0.78rem;background:#f59e0b;color:#0f172a;border:none;border-radius:0.45rem;font-weight:700">Register →</button>
+    </div>
+  </div>
+  <div id="create-portfolio-view" style="display:none;width:100%;margin:0.5rem 0">
+    <div id="existing-portfolios-top" style="display:none;background:#1e293b;border:1px solid #334155;border-radius:0.9rem;padding:1.25rem;margin-bottom:1rem">
+      <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;margin-bottom:0.65rem">
+        <h2 style="margin:0;font-size:1.2rem;color:#f8fafc">Your Portfolio</h2>
+      </div>
+      <div class="hub-row" style="display:flex;gap:0.55rem;align-items:center;margin-bottom:0.85rem;flex-wrap:wrap">
+        <select id="cp-portfolio-select" onchange="switchPortfolioFromHub(this.value)" style="flex:1;min-width:190px;margin:0;padding:0.55rem 0.65rem;font-size:0.9rem;font-weight:700"></select>
+        <button type="button" onclick="closeCreatePortfolioPage()" style="width:auto;padding:0.55rem 0.95rem;background:#2563eb;color:#f8fafc;border:none;border-radius:0.45rem;font-weight:700;white-space:nowrap">Open Full Dashboard →</button>
+      </div>
+      <div class="cards" style="margin-bottom:0">
+        <div class="card"><small>Market Value</small><strong id="hub-val">$0.00</strong></div>
+        <div class="card"><small>Cost Basis</small><strong id="hub-cost">$0.00</strong></div>
+        <div class="card"><small>Unrealized P&amp;L</small><strong id="hub-pnl">$0.00</strong></div>
+        <div class="card"><small>Realized P&amp;L</small><strong id="hub-rpnl">$0.00</strong></div>
+      </div>
+    </div>
+    <div style="background:#1e293b;border:1px solid #334155;border-radius:0.9rem;padding:1.25rem">
+      <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;margin-bottom:0.4rem">
+        <h2 id="cp-title" style="margin:0;font-size:1.2rem;color:#f8fafc">Create Your Portfolio</h2>
+        <span id="cp-mode-badge" style="display:none;align-items:center;padding:0.22rem 0.65rem;border-radius:999px;font-size:0.72rem;font-weight:700;line-height:1.2;white-space:nowrap;background:rgba(56,189,248,0.12);color:#38bdf8;border:1px solid rgba(56,189,248,0.35)">Demo Mode</span>
+      </div>
+      <p id="cp-sub" style="margin:0 0 0.85rem;color:#94a3b8;font-size:0.84rem">Enter a portfolio name and choose how to add instruments.</p>
+      <div id="cp-name-wrap" style="display:flex;gap:0.55rem;align-items:center;margin-bottom:0.85rem;flex-wrap:wrap">
+        <input id="cp-name" maxlength="40" value="My Portfolio" placeholder="Enter portfolio name..." style="flex:1;min-width:190px;margin:0">
+        <button type="button" onclick="handleHubAction('create')" style="width:auto;padding:0.55rem 0.95rem;background:#2563eb;color:#f8fafc;border:none;border-radius:0.45rem;font-weight:700;white-space:nowrap">Create Portfolio →</button>
+      </div>
+      <div id="cp-err" style="color:#f87171;font-size:0.8rem;min-height:1rem;margin-bottom:0.4rem"></div>
+      <div style="display:grid;grid-template-columns:1fr;gap:0.85rem">
+        <div id="hub-csv-box" class="onb-opt" style="background:#0f172a">
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem">
+              <strong id="hub-csv-title" style="font-size:0.98rem;color:#38bdf8">📥 Import CSV (Broker Export)</strong>
+              <span id="hub-csv-pill" class="pill" style="margin:0">Fastest</span>
+            </div>
+            <p id="hub-csv-desc" style="margin:0;font-size:0.8rem;color:#94a3b8;line-height:1.45">Upload or paste exports from <strong>Trading 212</strong> (Invest &amp; CFD), <strong>Interactive Brokers (IBKR)</strong>, or generic CSV files with interactive preview.</p>
+          </div>
+          <button id="hub-csv-btn" type="button" onclick="handleHubAction('csv')" style="background:linear-gradient(135deg,#0284c7,#2563eb);color:#f8fafc;border:1px solid rgba(56,189,248,0.5);font-weight:700">Import CSV File →</button>
+        </div>
+        <div id="hub-manual-box" class="onb-opt" style="background:#0f172a">
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem">
+              <strong id="hub-man-title" style="font-size:0.98rem;color:#fbbf24">➕ Add Instruments Manually</strong>
+              <span id="hub-man-pill" class="pill" style="margin:0">Live Search</span>
+            </div>
+            <p style="margin:0;font-size:0.8rem;color:#94a3b8;line-height:1.45">Search global Stocks, Forex pairs, Crypto, and Indices with live prices, Long/Short direction, and optional Stop Loss / Take Profit.</p>
+          </div>
+          <button id="hub-man-btn" type="button" onclick="handleHubAction('manual')" style="background:#f59e0b;color:#0f172a;font-weight:700">Add First Instrument →</button>
+        </div>
+        <div id="hub-demo-box" class="onb-opt" style="background:#0f172a;border-color:rgba(56,189,248,0.35)">
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.35rem">
+              <strong id="hub-demo-title" style="font-size:0.98rem;color:#38bdf8">⚡ Add Demo Content</strong>
+              <span id="hub-demo-pill" class="pill" style="margin:0;color:#38bdf8">1-Click Sample</span>
+            </div>
+            <p style="margin:0;font-size:0.8rem;color:#94a3b8;line-height:1.45">Load a pre-built multi-asset sample portfolio (Stocks, Forex, Crypto &amp; closed trades) to explore live charts, SL/TP, and P&amp;L analytics immediately.</p>
+          </div>
+          <button id="hub-demo-btn" type="button" onclick="handleHubAction('demo_sample')" style="background:#1e293b;color:#38bdf8;border:1px solid rgba(56,189,248,0.5);font-weight:700">Add Demo Content →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="dashboard-main">
   <div class="cards">
     <div class="card"><small>Market Value</small><strong id="total-val">$0.00</strong></div>
     <div class="card"><small>Cost Basis</small><strong id="total-cost">$0.00</strong></div>
@@ -594,7 +717,7 @@ document.getElementById('edit-save').onclick = async () => {
   const dirErr = checkSlTpDir(chkSide, chkPx, slVal, tpVal);
   if (dirErr) { msgEl.style.color = '#ef4444'; msgEl.textContent = dirErr; return; }
   const res = dcaMode
-    ? await fetch('/portfolio/api/holdings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: activeHolding.symbol, asset_type: activeHolding.asset_type, side: document.getElementById('edit-side').value || 'LONG', quantity: qIn.toString(), avg_buy_price: pIn.toString(), stop_loss: slVal, take_profit: tpVal, currency: activeHolding.currency }) })
+    ? await fetch('/portfolio/api/holdings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: activeHolding.symbol, asset_type: activeHolding.asset_type, side: document.getElementById('edit-side').value || 'LONG', quantity: qIn.toString(), avg_buy_price: pIn.toString(), stop_loss: slVal, take_profit: tpVal, currency: activeHolding.currency, portfolio_id: window.activePortfolioId }) })
     : await fetch('/portfolio/api/holdings/' + activeHolding.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quantity: sendQty, avg_buy_price: sendPx, stop_loss: slVal, take_profit: tpVal }) });
   if (!res.ok) { msgEl.style.color = '#ef4444'; msgEl.textContent = await res.text(); return; }
   const wasDca = dcaMode, curSym = activeHolding.symbol;
@@ -1079,10 +1202,217 @@ async function loadEquityCurve(force) {
     xLbls;
 }
 
+window.activePortfolioId = Number(localStorage.getItem('active_portfolio_id') || 0) || null;
+window.userPortfolios = [];
+
+function isDemoUser() {
+  return Boolean(window.currentUserObj && window.currentUserObj.provider === 'demo');
+}
+
+function configureHubMode() {
+  const demo = isDemoUser(), demoName = localStorage.getItem('demo_portfolio_name');
+  const hasExisting = demo ? Boolean(demoName) : window.userPortfolios.length > 0;
+  const hSel = document.getElementById('cp-portfolio-select');
+  if (hSel && demo && demoName) hSel.innerHTML = '<option value="demo">' + demoName + '</option>';
+  document.getElementById('existing-portfolios-top').style.display = hasExisting ? 'block' : 'none';
+  document.getElementById('cp-mode-badge').style.display = demo ? 'inline-flex' : 'none';
+  document.getElementById('cp-name-wrap').style.display = 'flex';
+  document.getElementById('cp-title').textContent = demo
+    ? 'Live Demo — Create Portfolio'
+    : (hasExisting ? 'Create New Portfolio or Add Instruments' : 'Create Your Portfolio');
+  document.getElementById('cp-sub').textContent = demo
+    ? 'Demo uses a sample sandbox. Register a free account to unlock CSV imports.'
+    : 'Enter a new portfolio name or add instruments directly to your active portfolio.';
+  const dbx = document.getElementById('hub-demo-box'); if (dbx) dbx.style.display = demo ? 'flex' : 'none';
+  const b = document.getElementById('hub-csv-box'), t = document.getElementById('hub-csv-title');
+  const pl = document.getElementById('hub-csv-pill'), bt = document.getElementById('hub-csv-btn');
+  b.style.opacity = demo ? '0.48' : '1';
+  b.style.border = demo ? '1px dashed #475569' : '1px solid #334155';
+  t.style.color = demo ? '#94a3b8' : '#38bdf8';
+  t.textContent = demo ? '🔒 Import CSV (Broker Export)' : '📥 Import CSV (Broker Export)';
+  if (pl) pl.textContent = demo ? 'Registered Users' : 'Fastest';
+  if (bt) {
+    bt.disabled = demo;
+    bt.style.cursor = demo ? 'not-allowed' : 'pointer';
+    bt.style.background = demo ? '#1e293b' : 'linear-gradient(135deg,#0284c7,#2563eb)';
+    bt.style.color = demo ? '#64748b' : '#f8fafc';
+    bt.textContent = demo ? '🔒 Available for Registered Users' : 'Import CSV File →';
+  }
+}
+
+async function openCreatePortfolioPage() {
+  sessionStorage.setItem('ui_view', 'portfolios');
+  document.getElementById('dashboard-main').style.display = 'none';
+  document.getElementById('create-portfolio-view').style.display = 'block';
+  const db = document.getElementById('demo-banner');
+  if (db) db.style.display = 'none';
+  await load();
+  configureHubMode();
+  const inp = document.getElementById('cp-name');
+  if (inp) inp.value = isDemoUser() ? 'Demo Portfolio' : (window.userPortfolios.length ? '' : 'My Portfolio');
+}
+
+function closeCreatePortfolioPage() {
+  sessionStorage.setItem('ui_view', 'dashboard');
+  document.getElementById('create-portfolio-view').style.display = 'none';
+  document.getElementById('dashboard-main').style.display = 'block';
+}
+
+async function switchPortfolio(pid) {
+  window.activePortfolioId = Number(pid);
+  localStorage.setItem('active_portfolio_id', String(window.activePortfolioId));
+  closeCreatePortfolioPage();
+  await load();
+}
+
+async function switchPortfolioFromHub(pid) {
+  window.activePortfolioId = Number(pid);
+  localStorage.setItem('active_portfolio_id', String(window.activePortfolioId));
+  await load();
+}
+
+async function handleHubAction(action) {
+  if (isDemoUser()) {
+    if (action === 'csv') return;
+    const curDemo = localStorage.getItem('demo_portfolio_name');
+    if (action === 'create' && curDemo) {
+      const err = document.getElementById('cp-err');
+      if (err) err.innerHTML = 'Demo mode includes 1 portfolio (<strong>' + curDemo + '</strong>). <a href="#" onclick="exitDemoToRegister();return false" style="color:#38bdf8;text-decoration:underline;font-weight:700">Register a free account to create up to 3 portfolios →</a>';
+      return;
+    }
+    if (action === 'create' && localStorage.getItem('demo_portfolio_name')) {
+      const err = document.getElementById('cp-err');
+      if (err) err.innerHTML = 'Demo mode includes 1 portfolio (<strong>' + localStorage.getItem('demo_portfolio_name') + '</strong>). <a href="#" onclick="exitDemoToRegister();return false" style="color:#38bdf8;text-decoration:underline;font-weight:700">Register a free account to create up to 3 portfolios →</a>';
+      return;
+    }
+    const dName = (document.getElementById('cp-name').value || '').trim() || 'Demo Portfolio'; localStorage.setItem('demo_portfolio_name', dName);
+    const pTitle = document.querySelector('#app-screen strong');
+    if (pTitle) pTitle.textContent = dName;
+    if (action === 'demo_sample') {
+      const wasSample = window.demoHasSample;
+      const rr = await fetch(wasSample ? '/portfolio/api/auth/demo/clear' : '/portfolio/api/auth/demo/reset', { method: 'POST' });
+      const rj = (!wasSample && rr.ok) ? await rr.json().catch(() => null) : null;
+      closeCreatePortfolioPage();
+      await load();
+      const sb = document.getElementById('status');
+      if (sb) {
+        sb.style.color = '#38bdf8';
+        sb.textContent = wasSample
+          ? '🗑 Deleted demo sample positions & sample realized P&L (your manual instruments were kept).'
+          : '✓ Imported ' + (rj ? rj.imported : 8) + ' demo positions • Skipped ' + (rj ? rj.skipped : 0) + ' duplicates.';
+      }
+      return;
+    }
+    closeCreatePortfolioPage();
+    await load();
+    if (action === 'manual') focusAddInstrument();
+    return;
+  }
+  const inp = document.getElementById('cp-name');
+  const err = document.getElementById('cp-err');
+  const typed = (inp ? inp.value : '').trim();
+  if (err) err.textContent = '';
+  if (!window.userPortfolios.length || typed) {
+    const name = typed || 'My Portfolio';
+    const res = await fetch('/portfolio/api/portfolios', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (!res.ok) { if (err) err.textContent = await res.text(); return; }
+    const created = await res.json();
+    window.activePortfolioId = created.id;
+    localStorage.setItem('active_portfolio_id', String(created.id));
+    await syncPortfolios(true);
+  }
+  closeCreatePortfolioPage();
+  await load();
+  if (action === 'csv' && typeof openCsvModal === 'function') openCsvModal();
+  if (action === 'manual') focusAddInstrument();
+}
+
+async function syncPortfolios(stayInDashboard) {
+  if (isDemoUser()) {
+    const bar = document.getElementById('portfolio-bar');
+    if (bar) bar.style.display = 'none';
+    const sv = localStorage.getItem('demo_portfolio_name');
+    if (sv) {
+      const pt = document.querySelector('#app-screen strong');
+      if (pt) pt.textContent = sv;
+    } else {
+      await fetch('/portfolio/api/auth/demo/clear', { method: 'POST' });
+    }
+    if (!stayInDashboard || !sv) openCreatePortfolioPage(); else closeCreatePortfolioPage();
+    return true;
+  }
+  const r = await fetch('/portfolio/api/portfolios');
+  if (!r.ok) return false;
+  window.userPortfolios = (await r.json()) || [];
+  const bar = document.getElementById('portfolio-bar');
+  const sel = document.getElementById('portfolio-select');
+  const hSel = document.getElementById('cp-portfolio-select');
+  if (!window.userPortfolios.length) {
+    if (bar) bar.style.display = 'none';
+    openCreatePortfolioPage();
+    return false;
+  }
+  if (!window.userPortfolios.some(x => x.id === window.activePortfolioId)) {
+    window.activePortfolioId = window.userPortfolios[0].id;
+    localStorage.setItem('active_portfolio_id', String(window.activePortfolioId));
+  }
+  const opts = window.userPortfolios.map(x =>
+    '<option value="' + x.id + '"' + (x.id === window.activePortfolioId ? ' selected' : '') + '>' + x.name + '</option>'
+  ).join('');
+  if (sel) sel.innerHTML = opts;
+  if (hSel) hSel.innerHTML = opts;
+  const npBtn = document.getElementById('new-pf-btn');
+  if (npBtn) {
+    const maxed = window.userPortfolios.length >= 3;
+    npBtn.disabled = maxed;
+    npBtn.style.opacity = maxed ? '0.5' : '1';
+    npBtn.textContent = maxed ? 'Max 3 Portfolios' : '+ New Portfolio (' + window.userPortfolios.length + '/3)';
+  }
+  if (bar) bar.style.display = 'flex';
+  if (!stayInDashboard) openCreatePortfolioPage();
+  return true;
+}
+
 async function load() {
-  const res = await fetch('/portfolio/api/portfolio?base=' + encodeURIComponent(baseSel.value)); if (res.status === 401) { initSession(); return; } const data = await res.json();
+  const pQ = window.activePortfolioId ? '&portfolio_id=' + encodeURIComponent(window.activePortfolioId) : '';
+  const res = await fetch('/portfolio/api/portfolio?base=' + encodeURIComponent(baseSel.value) + pQ); if (res.status === 401) { initSession(); return; } const data = await res.json();
   const rate = Number(data.eur_usd_rate || 1); window.lastEurUsdRate = rate;
   renderPortfolioAnalytics(data);
+  [['total-val','hub-val'],['total-cost','hub-cost'],['total-pnl','hub-pnl'],['total-rpnl','hub-rpnl']].forEach(([a,b]) => {
+    const src = document.getElementById(a), dst = document.getElementById(b);
+    if (src && dst) { dst.textContent = src.textContent; dst.className = src.className; }
+  });
+  if (isDemoUser() && ((data.holdings && data.holdings.length) || localStorage.getItem('demo_portfolio_name'))) {
+    const topBox = document.getElementById('existing-portfolios-top');
+    if (topBox) topBox.style.display = 'block';
+  }
+  if (isDemoUser()) {
+    window.demoHasSample = Boolean((data.holdings || []).some(h => Boolean(h.is_demo_sample)) || (data.closed_trades || []).some(t => String(t.close_reason || '').startsWith('DEMO:')));
+    window.demoHasManual = Boolean((data.holdings || []).some(h => !h.is_demo_sample) || (data.closed_trades || []).some(t => !String(t.close_reason || '').startsWith('DEMO:')));
+    const mBox = document.getElementById('hub-manual-box'), mBtn = document.getElementById('hub-man-btn'), mTitle = document.getElementById('hub-man-title'), mPill = document.getElementById('hub-man-pill');
+    if (mBox && mBtn) {
+      mBox.style.opacity = window.demoHasManual ? '0.52' : '1';
+      if (mTitle) mTitle.textContent = window.demoHasManual ? '✓ First Instrument Added' : '➕ Add Instruments Manually';
+      if (mPill) mPill.textContent = window.demoHasManual ? 'Completed' : 'Live Search';
+      mBtn.disabled = window.demoHasManual;
+      mBtn.style.cursor = window.demoHasManual ? 'not-allowed' : 'pointer';
+      mBtn.style.background = window.demoHasManual ? '#1e293b' : '#f59e0b';
+      mBtn.style.color = window.demoHasManual ? '#64748b' : '#0f172a';
+      mBtn.textContent = window.demoHasManual ? '✓ Already Added (Manage on Dashboard)' : 'Add First Instrument →';
+    }
+    const dTitle = document.getElementById('hub-demo-title'), dPill = document.getElementById('hub-demo-pill'), dBtn = document.getElementById('hub-demo-btn');
+    if (dBtn) {
+      if (dTitle) dTitle.textContent = window.demoHasSample ? '↻ Reset Demo Content' : '⚡ Add Demo Content';
+      if (dPill) dPill.textContent = window.demoHasSample ? 'Sample Active' : '1-Click Sample';
+      dBtn.textContent = window.demoHasSample ? '↻ Reset Demo Content →' : 'Add Demo Content →';
+    }
+    const sb = document.getElementById('demo-sample-btn');
+    if (sb) { sb.textContent = window.demoHasSample ? '↻ Reset Sample Data' : '+ Add Sample Data'; sb.style.color = window.demoHasSample ? '#cbd5e1' : '#38bdf8'; }
+  } setTimeout(() => { const rEl = document.getElementById('total-rpnl'); const hR = document.getElementById('hub-rpnl'); if (rEl && hR) hR.innerHTML = rEl.innerHTML; }, 0);
   loadEquityCurve(false);
   const mv = Number(data.total_market_value), cb = Number(data.total_cost_basis), pnl = Number(data.total_unrealized_pnl), rpnl = Number(data.total_realized_pnl || 0);
   const topSym = ccySym(data.base_currency || 'USD');
@@ -1093,7 +1423,7 @@ async function load() {
     const sgn = pnl >= 0 ? '+' : '-';
     setH('total-pnl', sgn + '$' + fmt(Math.abs(pnl)) + '<small> / ' + sgn + '€' + fmt(Math.abs(pnl / rate)) + '</small>');
     const rs = rpnl >= 0 ? '+' : '-';
-    setH('total-rpnl', rs + '$' + fmt(Math.abs(rpnl)) + '<small> / ' + rs + '€' + fmt(Math.abs(rpnl / rate)) + '</small>');
+    setH('hub-val', document.getElementById('total-val').innerHTML); setH('hub-cost', document.getElementById('total-cost').innerHTML); setH('hub-pnl', document.getElementById('total-pnl').innerHTML); setH('total-rpnl', rs + '$' + fmt(Math.abs(rpnl)) + '<small> / ' + rs + '€' + fmt(Math.abs(rpnl / rate)) + '</small>');
   } else {
     setH('total-val', topSym + fmt(mv));
     setH('total-cost', topSym + fmt(cb));
@@ -1102,6 +1432,8 @@ async function load() {
   }
   document.getElementById('total-pnl').className = pnl >= 0 ? 'pos' : 'neg';
   document.getElementById('total-rpnl').className = rpnl >= 0 ? 'pos' : 'neg';
+  const onbEl = document.getElementById('empty-onboard');
+  if (onbEl) onbEl.style.display = data.holdings.length === 0 ? 'block' : 'none';
   const tbody = document.getElementById('rows');
   Object.keys(holdingsMap).forEach(k => delete holdingsMap[k]); const groups = {};
   data.holdings.forEach(h => {
@@ -1188,11 +1520,12 @@ document.getElementById('add-form').onsubmit = async e => {
   try {
     if (!buyIn.value) {
       const sr = await fetch('/portfolio/api/search?q=' + encodeURIComponent(symIn.value.trim()));
-      if (sr.ok) { const its = await sr.json(); const m = its.find(x => x.symbol === symIn.value.trim().toUpperCase()) || its; if (m && m.price != null) buyIn.value = m.price; }
+      if (sr.ok) { const its = await sr.json(); const m = its.find(x => x.symbol === symIn.value.trim().toUpperCase()) || its[0]; if (m && m.price != null) buyIn.value = m.price; }
     }
+    if (!cleanDec(buyIn.value)) { errEl.textContent = 'Could not fetch live price — enter an Entry / Limit price.'; return; }
     const addDirErr = checkSlTpDir(document.getElementById('side').value, Number(cleanDec(buyIn.value)), cleanDec(document.getElementById('stop_loss').value), cleanDec(document.getElementById('take_profit').value));
     if (addDirErr) { errEl.textContent = addDirErr; return; }
-    const res = await fetch('/portfolio/api/holdings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: symIn.value, asset_type: document.getElementById('asset_type').value, side: document.getElementById('side').value, quantity: cleanDec(document.getElementById('quantity').value), avg_buy_price: cleanDec(buyIn.value), stop_loss: cleanDec(document.getElementById('stop_loss').value) || null, take_profit: cleanDec(document.getElementById('take_profit').value) || null, currency: window.pickedCurrency || '' }) });
+    const res = await fetch('/portfolio/api/holdings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: symIn.value, asset_type: document.getElementById('asset_type').value, side: document.getElementById('side').value, quantity: cleanDec(document.getElementById('quantity').value), avg_buy_price: cleanDec(buyIn.value), stop_loss: cleanDec(document.getElementById('stop_loss').value) || null, take_profit: cleanDec(document.getElementById('take_profit').value) || null, currency: window.pickedCurrency || '', portfolio_id: window.activePortfolioId }) });
     if (!res.ok) { errEl.textContent = await res.text(); return; }
     e.target.reset(); window.pickedCurrency = ''; addForm.classList.add('mob-hidden'); mobAddBtn.textContent = '+ Add Instrument'; load();
   } finally { btn.disabled = false; btn.textContent = 'Add'; }
@@ -1366,7 +1699,7 @@ document.getElementById('hist-btn').onclick = async () => {
   }).join('') : '<div style="color:#94a3b8;padding:1rem 0">No closed trades yet.</div>';
 };
 document.getElementById('logout-btn').onclick = async () => {
-  await fetch('/portfolio/api/auth/logout', { method: 'POST' });
+  await fetch('/portfolio/api/auth/logout'); localStorage.removeItem('demo_portfolio_name'); sessionStorage.removeItem('ui_view'); fetch('/portfolio/api/auth/logout', { method: 'POST' });
   document.getElementById('app-screen').style.display = 'none';
   document.getElementById('auth-screen').style.display = 'block';
 };
@@ -1380,10 +1713,12 @@ async function initSession() {
     return;
   }
   const u = await res.json();
-  document.getElementById('user-pill').textContent = u.email;
+  window.currentUserObj = u;
+  const rawLbl = (u.name || u.email || 'U').trim(); document.getElementById('user-pill').textContent = rawLbl.charAt(0).toUpperCase(); const ddEm = document.getElementById('user-dd-email'); if (ddEm) ddEm.textContent = u.email || rawLbl;
   document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app-screen').style.display = 'block';
-  await load();
+  const ready = await syncPortfolios(sessionStorage.getItem('ui_view') === 'dashboard');
+  if (ready) await load();
 }
 initSession(); connectWS();
 
@@ -1737,6 +2072,7 @@ async function submitCsvImport() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         items: selected,
+        portfolio_id: window.activePortfolioId,
         skip_duplicates: document.getElementById('csv-skip-dups').checked
       })
     });
@@ -1826,6 +2162,17 @@ function applyPosFilter() {
 }
 
 
+function focusManualAdd() {
+  const form = document.getElementById('add-form');
+  const mobBtn = document.getElementById('mob-add-btn');
+  if (form) {
+    form.classList.remove('mob-hidden');
+    if (mobBtn && window.innerWidth <= 680) mobBtn.textContent = '✕ Close Form';
+    form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  const sym = document.getElementById('symbol');
+  if (sym) setTimeout(() => sym.focus(), 180);
+}
 async function startDemoMode() {
   const btn = document.getElementById('demo-launch-btn');
   const err = document.getElementById('auth-err');
@@ -1843,6 +2190,12 @@ async function startDemoMode() {
   }
 }
 
+window.demoHasSample = false;
+async function toggleDemoSampleData() {
+  const b = document.getElementById('demo-sample-btn'); if (b) b.disabled = true;
+  await fetch(window.demoHasSample ? '/portfolio/api/auth/demo/clear' : '/portfolio/api/auth/demo/reset', { method: 'POST' });
+  await load(); if (b) b.disabled = false;
+}
 async function resetDemoMode() {
   const btn = document.getElementById('demo-reset-btn');
   if (btn) { btn.disabled = true; btn.textContent = 'Resetting...'; }
@@ -1854,7 +2207,7 @@ async function resetDemoMode() {
   }
 }
 
-async function exitDemoToRegister() {
+async function exitDemoToRegister() { localStorage.removeItem('demo_portfolio_name');
   await fetch('/portfolio/api/auth/logout', { method: 'POST' });
   localStorage.setItem('prefer_register_tab', '1');
   location.reload();
@@ -1867,13 +2220,35 @@ async function exitDemoToRegister() {
       const u = await res.json();
       const isDemo = u && u.provider === 'demo';
       const db = document.getElementById('demo-banner');
-      if (db) db.style.display = isDemo ? 'flex' : 'none';
+      const cpv = document.getElementById('create-portfolio-view');
+      const onStep1 = cpv && cpv.style.display !== 'none';
+      if (db) db.style.display = (isDemo && !onStep1) ? 'flex' : 'none';
       const cBtn = document.getElementById('csv-open-btn');
       if (cBtn) cBtn.style.display = isDemo ? 'none' : '';
       const mcBtn = document.getElementById('mob-csv-btn');
       if (mcBtn) mcBtn.style.setProperty('display', isDemo ? 'none' : '', isDemo ? 'important' : '');
       const cMenu = document.getElementById('csv-menu-btn');
-      if (cMenu) cMenu.style.display = isDemo ? 'none' : 'flex';
+      if (cMenu) {
+        cMenu.style.display = 'flex';
+        if (isDemo) {
+          cMenu.style.opacity = '0.45';
+          cMenu.style.color = '#64748b';
+          cMenu.style.borderStyle = 'dashed';
+          cMenu.textContent = '🔒 Import CSV (Register)';
+          cMenu.disabled = true; cMenu.style.cursor = 'not-allowed';
+        }
+      const oCard = document.getElementById('onb-csv-card');
+      const oBtn = document.getElementById('onb-csv-btn');
+      if (oCard && oBtn && isDemo) {
+        oCard.style.opacity = '0.48';
+        oCard.style.borderStyle = 'dashed';
+        oBtn.style.background = '#1e293b';
+        oBtn.style.color = '#94a3b8';
+        oBtn.style.border = '1px dashed #475569';
+        oBtn.textContent = '🔒 Register to Import CSV →';
+        oBtn.onclick = () => exitDemoToRegister();
+      }
+      }
     } else if (localStorage.getItem('prefer_register_tab') === '1') {
       localStorage.removeItem('prefer_register_tab');
       const regTab = document.getElementById('tab-reg');

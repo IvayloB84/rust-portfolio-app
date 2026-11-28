@@ -23,3 +23,5 @@ Portfolio Equity Curve vs Benchmark (^GSPC),Completed,Historical time-series por
 CSV Portfolio Export & Backup Download,Completed,GET /portfolio/api/export/csv & trade history export compatible with Trading 212 / Excel,,
 Full User Account & Settings Page,Planned,Dedicated slide-over/page replacing simple dropdown with user profile, change password," default currency & benchmark preferences,  active session/OAuth management,  and CSV export/import hub"
 Stock Dividend Yield & Annual Payout Display,Completed,Fetches trailing 12M dividend events from Yahoo Finance in GET /portfolio/api/history and displays Div: X.XX% ($Y.YY/yr) inside Box 3 on dividend-paying stocks,,
+DONE,UI & Demo,Portfolios Hub & Demo Sandbox,crates/server/src/index.html,"Full-width responsive layout (1480px desktop / iPhone 15 mobile), circular initial avatar, 3-card Portfolios hub, non-destructive Add/Reset Demo Content, refresh view persistence"
+DONE,Core,Global Forex Market Hours & FX Search,crates/server/src/main.rs,"UTC Forex weekend market-close detection (Fri 22:00 UTC - Sun 22:00 UTC -> MKT CLOSED across all FX pairs) + Yahoo =X pair normalization"
