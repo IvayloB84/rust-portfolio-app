@@ -8,6 +8,14 @@
 | `POST` | `/portfolio/api/auth/login` | `{ email, password }` | Authenticate & set HTTP-only sliding-TTL session cookie (auto-renewed on `2xx` requests). |
 | `POST` | `/portfolio/api/auth/logout` | — | Clear session cookie. |
 | `GET` | `/portfolio/api/auth/me` | — | Return `{ id, email, name }` or `401`. |
+| `POST` | `/portfolio/api/auth/demo` | — | Start clean 1-click Live Demo sandbox session (`provider: "demo"`). |
+
+| `POST` | `/portfolio/api/auth/demo/reset` | — | Load multi-asset sample positions & closed trades into Demo sandbox without deleting manual positions. |
+| `POST` | `/portfolio/api/auth/demo/clear` | — | Delete Demo sample positions & sample closed trades while preserving manually added instruments. |
+| `GET` | `/portfolio/api/portfolios` | — | List user portfolios (max 3 per registered user; 1 in Demo). |
+| `POST` | `/portfolio/api/portfolios` | `{ name }` | Create a new named portfolio (enforces 3-portfolio limit). |
+| `POST` | `/portfolio/api/import/holdings` | `{ rows, portfolio_id? }` | Bulk import Trading 212 (Invest/CFD), IBKR, or generic CSV holdings with duplicate detection. |
+| `GET` | `/portfolio/api/export/csv` | `?base=NATIVE\|USD\|EUR` | Export open positions or closed trades to 2-decimal CSV. |
 | `GET` | `/portfolio/api/auth/google` | — | Start Google OAuth2 login flow. |
 
 ## Portfolio, Orders & History

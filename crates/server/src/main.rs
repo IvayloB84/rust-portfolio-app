@@ -59,6 +59,7 @@ struct CreateHoldingRequest {
     quantity: Decimal,
     avg_buy_price: Decimal,
     currency: String,
+    portfolio_id: Option<i64>,
     #[serde(default)]
     side: Option<String>,
     #[serde(default)]
@@ -77,6 +78,7 @@ struct HoldingResponse {
     currency: String,
     side: String,
     status: String,
+    is_demo_sample: bool,
     stop_loss: Option<Decimal>,
     take_profit: Option<Decimal>,
     near_sl: bool,
@@ -136,6 +138,15 @@ async fn main() -> anyhow::Result<()> {
     let (price_tx, _) = broadcast::channel::<Vec<PriceTick>>(64);
     sqlx::query("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'email', provider_sub TEXT, password_hash TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(&db).await.expect("users table");
     sqlx::query("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)").execute(&db).await.expect("sessions table");
+    sqlx::query("CREATE TABLE IF NOT EXISTS portfolios (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(&db).await.expect("portfolios table");
+    sqlx::query("ALTER TABLE holdings ADD COLUMN portfolio_id INTEGER")
+        .execute(&db)
+        .await
+        .ok();
+    sqlx::query("ALTER TABLE closed_trades ADD COLUMN portfolio_id INTEGER")
+        .execute(&db)
+        .await
+        .ok();
     sqlx::query("ALTER TABLE holdings ADD COLUMN user_id INTEGER")
         .execute(&db)
         .await
@@ -191,6 +202,13 @@ async fn init_db(db: &SqlitePool) -> anyhow::Result<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'email', provider_sub TEXT, password_hash TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(db).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)").execute(db).await?;
     let _ = sqlx::query("ALTER TABLE holdings ADD COLUMN user_id INTEGER")
+        .execute(db)
+        .await;
+    sqlx::query("CREATE TABLE IF NOT EXISTS portfolios (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(db).await?;
+    let _ = sqlx::query("ALTER TABLE holdings ADD COLUMN portfolio_id INTEGER")
+        .execute(db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE closed_trades ADD COLUMN portfolio_id INTEGER")
         .execute(db)
         .await;
     sqlx::query("CREATE TABLE IF NOT EXISTS closed_trades (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, symbol TEXT NOT NULL, asset_type TEXT NOT NULL, side TEXT NOT NULL, currency TEXT NOT NULL, quantity TEXT NOT NULL, entry_price TEXT NOT NULL, exit_price TEXT NOT NULL, realized_pnl TEXT NOT NULL, close_reason TEXT NOT NULL, closed_at INTEGER NOT NULL)").execute(db).await?;
@@ -334,6 +352,21 @@ async fn run_price_poller(state: AppState, _interval_secs: u64) {
     });
 }
 
+fn forex_market_status() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let day = (secs / 86400 + 4) % 7; // 0=Sun, 5=Fri, 6=Sat
+    let hour = (secs % 86400) / 3600;
+    let closed = day == 6 || (day == 5 && hour >= 22) || (day == 0 && hour < 22);
+    if closed {
+        "CLOSED".to_string()
+    } else {
+        "LIVE".to_string()
+    }
+}
+
 async fn run_swissquote_fx(state: AppState) {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
@@ -373,7 +406,8 @@ async fn run_swissquote_fx(state: AppState) {
                 {
                     let mid = (quote.bid + quote.ask) / 2.0;
                     if let Ok(dec) = Decimal::from_str(&format!("{:.5}", mid)) {
-                        update_price_meta(&state, &sym, dec, None, Some("LIVE".to_string())).await;
+                        update_price_meta(&state, &sym, dec, None, Some(forex_market_status()))
+                            .await;
                     }
                 }
             }
@@ -424,12 +458,10 @@ async fn run_stock_quote_fallback(state: AppState) {
                 let badge = meta
                     .regular_market_time
                     .map(|mt| {
-                        if now_s - mt < 2400 || meta.market_state.as_deref() == Some("REGULAR") {
+                        if now_s - mt < 2400 {
                             "LIVE".to_string()
                         } else {
-                            meta.market_state
-                                .clone()
-                                .unwrap_or_else(|| "CLOSED".to_string())
+                            "CLOSED".to_string()
                         }
                     })
                     .or_else(|| meta.market_state.clone());
@@ -552,13 +584,10 @@ async fn run_stock_quote_fallback(state: AppState) {
                     let session_badge = meta
                         .regular_market_time
                         .map(|mt| {
-                            if now_s - mt < 2400 || meta.market_state.as_deref() == Some("REGULAR")
-                            {
+                            if now_s - mt < 2400 {
                                 "LIVE".to_string()
                             } else {
-                                meta.market_state
-                                    .clone()
-                                    .unwrap_or_else(|| "CLOSED".to_string())
+                                "CLOSED".to_string()
                             }
                         })
                         .or_else(|| meta.market_state.clone());
@@ -810,7 +839,7 @@ async fn archive_and_close_holding(
         .as_secs() as i64;
     sqlx::query("INSERT INTO closed_trades (user_id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(row.user_id).bind(&row.symbol).bind(&row.asset_type).bind(&row.side).bind(&row.currency)
-        .bind(&row.quantity).bind(&row.avg_buy_price).bind(exit_price.to_string()).bind(val.unrealized_pnl.to_string()).bind(reason).bind(now)
+        .bind(&row.quantity).bind(&row.avg_buy_price).bind(exit_price.to_string()).bind(val.unrealized_pnl.to_string()).bind(format!("DEMO:{reason}")).bind(now)
         .execute(db).await?;
     sqlx::query("DELETE FROM holdings WHERE id = ? AND user_id = ?")
         .bind(row.id)
@@ -1115,14 +1144,15 @@ async fn auth_register(
     resp
 }
 async fn seed_demo_portfolio(state: &AppState, user_id: i64) {
-    let _ = sqlx::query("DELETE FROM holdings WHERE user_id = ?")
+    let _ = sqlx::query("DELETE FROM holdings WHERE user_id = ? AND trigger_dir = 'DEMO_SAMPLE'")
         .bind(user_id)
         .execute(&state.db)
         .await;
-    let _ = sqlx::query("DELETE FROM closed_trades WHERE user_id = ?")
-        .bind(user_id)
-        .execute(&state.db)
-        .await;
+    let _ =
+        sqlx::query("DELETE FROM closed_trades WHERE user_id = ? AND close_reason LIKE 'DEMO:%'")
+            .bind(user_id)
+            .execute(&state.db)
+            .await;
 
     let sample_holdings = [
         (
@@ -1189,7 +1219,7 @@ async fn seed_demo_portfolio(state: &AppState, user_id: i64) {
 
     for (sym, atype, side, qty, px, ccy, sl, tp) in sample_holdings {
         let _ = sqlx::query(
-            "INSERT INTO holdings (user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', 'BELOW', ?, ?)",
+            "INSERT INTO holdings (user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', 'DEMO_SAMPLE', ?, ?)",
         )
         .bind(user_id)
         .bind(sym)
@@ -1304,15 +1334,14 @@ async fn auth_demo(State((state, _)): State<(AppState, u64)>) -> impl IntoRespon
     else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Demo user init failed.").into_response();
     };
-
-    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM holdings WHERE user_id = ?")
+    let _ = sqlx::query("DELETE FROM holdings WHERE user_id = ?")
         .bind(user_id)
-        .fetch_one(&state.db)
-        .await
-        .unwrap_or((0,));
-    if count.0 == 0 {
-        seed_demo_portfolio(&state, user_id).await;
-    }
+        .execute(&state.db)
+        .await;
+    let _ = sqlx::query("DELETE FROM closed_trades WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&state.db)
+        .await;
 
     let Ok(token) = create_session(&state.db, user_id).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Session failed.").into_response();
@@ -1333,6 +1362,28 @@ async fn auth_demo(State((state, _)): State<(AppState, u64)>) -> impl IntoRespon
     resp
 }
 
+async fn auth_demo_clear(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.provider != "demo" {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let _ = sqlx::query("DELETE FROM holdings WHERE user_id = ? AND trigger_dir = 'DEMO_SAMPLE'")
+        .bind(user.id)
+        .execute(&state.db)
+        .await;
+    let _ =
+        sqlx::query("DELETE FROM closed_trades WHERE user_id = ? AND close_reason LIKE 'DEMO:%'")
+            .bind(user.id)
+            .execute(&state.db)
+            .await;
+    StatusCode::OK.into_response()
+}
+
 async fn auth_demo_reset(
     State((state, _)): State<(AppState, u64)>,
     headers: HeaderMap,
@@ -1347,8 +1398,22 @@ async fn auth_demo_reset(
         )
             .into_response();
     }
+    let prev: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM holdings WHERE user_id = ? AND trigger_dir = 'DEMO_SAMPLE'",
+    )
+    .bind(user.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
     seed_demo_portfolio(&state, user.id).await;
-    StatusCode::OK.into_response()
+    let now_cnt: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM holdings WHERE user_id = ? AND trigger_dir = 'DEMO_SAMPLE'",
+    )
+    .bind(user.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+    Json(serde_json::json!({ "imported": now_cnt, "skipped": prev })).into_response()
 }
 
 async fn auth_login(
@@ -1687,9 +1752,152 @@ async fn handle_price_socket(mut socket: WebSocket, state: AppState) {
     }
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+struct PortfolioItem {
+    id: i64,
+    name: String,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+struct CreatePortfolioReq {
+    name: String,
+}
+
+async fn resolve_portfolio_id(db: &SqlitePool, user_id: i64, requested: Option<i64>) -> i64 {
+    let default_id: i64 = match sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM portfolios WHERE user_id = ? ORDER BY id ASC LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(db)
+    .await
+    {
+        Ok(Some(id)) => id,
+        _ => {
+            let res =
+                sqlx::query("INSERT INTO portfolios (user_id, name) VALUES (?, 'Main Portfolio')")
+                    .bind(user_id)
+                    .execute(db)
+                    .await;
+            res.map(|r| r.last_insert_rowid()).unwrap_or(1)
+        }
+    };
+    let _ = sqlx::query(
+        "UPDATE holdings SET portfolio_id = ? WHERE user_id = ? AND portfolio_id IS NULL",
+    )
+    .bind(default_id)
+    .bind(user_id)
+    .execute(db)
+    .await;
+    let _ = sqlx::query(
+        "UPDATE closed_trades SET portfolio_id = ? WHERE user_id = ? AND portfolio_id IS NULL",
+    )
+    .bind(default_id)
+    .bind(user_id)
+    .execute(db)
+    .await;
+    if let Some(req_id) = requested
+        && let Ok(Some(valid_id)) =
+            sqlx::query_scalar::<_, i64>("SELECT id FROM portfolios WHERE id = ? AND user_id = ?")
+                .bind(req_id)
+                .bind(user_id)
+                .fetch_optional(db)
+                .await
+    {
+        return valid_id;
+    }
+    default_id
+}
+
+async fn list_portfolios(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let legacy: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM holdings WHERE user_id = ? AND portfolio_id IS NULL",
+    )
+    .bind(user.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+    if legacy > 0 {
+        let _ = resolve_portfolio_id(&state.db, user.id, None).await;
+    }
+    let items: Vec<PortfolioItem> = sqlx::query_as(
+        "SELECT id, name, created_at FROM portfolios WHERE user_id = ? ORDER BY id ASC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    Json(items).into_response()
+}
+
+async fn create_portfolio(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<CreatePortfolioReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let existing_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM portfolios WHERE user_id = ?")
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+    if existing_cnt >= 3 {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Maximum 3 portfolios allowed per account.",
+        )
+            .into_response();
+    }
+    let existing_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM portfolios WHERE user_id = ?")
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+    if existing_cnt >= 3 {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Maximum 3 portfolios allowed per account.",
+        )
+            .into_response();
+    }
+    let name = req.name.trim();
+    if name.is_empty() || name.len() > 40 {
+        return (StatusCode::BAD_REQUEST, "Portfolio name must be 1–40 chars").into_response();
+    }
+    let res = sqlx::query("INSERT INTO portfolios (user_id, name) VALUES (?, ?)")
+        .bind(user.id)
+        .bind(name)
+        .execute(&state.db)
+        .await;
+    match res {
+        Ok(r) => {
+            let id = r.last_insert_rowid();
+            (
+                StatusCode::CREATED,
+                Json(PortfolioItem {
+                    id,
+                    name: name.to_string(),
+                    created_at: String::new(),
+                }),
+            )
+                .into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 #[derive(Deserialize)]
 struct PortfolioQuery {
     base: Option<String>,
+    portfolio_id: Option<i64>,
 }
 
 async fn get_portfolio(
@@ -1701,10 +1909,12 @@ async fn get_portfolio(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     let base_mode = pq.base.unwrap_or_else(|| "NATIVE".into()).to_uppercase();
+    let pid = resolve_portfolio_id(&state.db, user.id, pq.portfolio_id).await;
     let rows: Vec<HoldingRow> = sqlx::query_as(
-        "SELECT id, user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit FROM holdings WHERE user_id = ? ORDER BY id DESC",
+        "SELECT id, user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit FROM holdings WHERE user_id = ? AND portfolio_id = ? ORDER BY id DESC",
     )
     .bind(user.id)
+    .bind(pid)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -1714,7 +1924,7 @@ async fn get_portfolio(
     let mut total_market_value = Decimal::ZERO;
     let mut total_cost_basis = Decimal::ZERO;
     let mut total_unrealized_pnl = Decimal::ZERO;
-    let closed_rows: Vec<ClosedTradeRow> = sqlx::query_as("SELECT id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at FROM closed_trades WHERE user_id = ?").bind(user.id).fetch_all(&state.db).await.unwrap_or_default();
+    let closed_rows: Vec<ClosedTradeRow> = sqlx::query_as("SELECT id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at FROM closed_trades WHERE user_id = ? AND portfolio_id = ?").bind(user.id).bind(pid).fetch_all(&state.db).await.unwrap_or_default();
 
     for row in rows {
         let quantity = Decimal::from_str(&row.quantity).unwrap_or(Decimal::ZERO);
@@ -1809,6 +2019,7 @@ async fn get_portfolio(
             avg_buy_price,
             currency: row.currency,
             side: row.side,
+            is_demo_sample: row.trigger_dir == "DEMO_SAMPLE",
             status: row.status,
             stop_loss: row
                 .stop_loss
@@ -1974,12 +2185,10 @@ async fn fetch_yahoo_quote(
     let badge = meta
         .regular_market_time
         .map(|mt| {
-            if now_s - mt < 2400 || meta.market_state.as_deref() == Some("REGULAR") {
+            if now_s - mt < 2400 {
                 "LIVE".to_string()
             } else {
-                meta.market_state
-                    .clone()
-                    .unwrap_or_else(|| "CLOSED".to_string())
+                "CLOSED".to_string()
             }
         })
         .or(meta.market_state);
@@ -2328,7 +2537,22 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
             && let Ok(sp) = r.json::<YahooSearchResp>().await
         {
             for item in sp.quotes.unwrap_or_default() {
-                let Some(sym) = item.symbol else { continue };
+                let Some(mut sym) = item.symbol else { continue };
+                if let Some(fx) = sym.strip_suffix("=X") {
+                    if fx.len() == 6 && fx.chars().all(|c| c.is_ascii_alphabetic()) {
+                        sym = fx.to_uppercase();
+                    } else if fx.len() == 3 && fx.chars().all(|c| c.is_ascii_alphabetic()) {
+                        sym = if matches!(fx, "EUR" | "GBP" | "AUD" | "NZD") {
+                            format!("{fx}USD")
+                        } else {
+                            format!("USD{fx}")
+                        };
+                    } else {
+                        continue;
+                    }
+                } else if sym.contains('=') {
+                    continue;
+                }
                 if let Some((_, sfx)) = sym.rsplit_once('.')
                     && !matches!(
                         sfx,
@@ -2502,7 +2726,7 @@ async fn verify_asset_live(
             }
             let dec = Decimal::from_str(&format!("{:.5}", (q.bid + q.ask) / 2.0))
                 .map_err(|_| "Invalid price.")?;
-            (dec, None, Some("LIVE".into()))
+            (dec, None, Some(forex_market_status()))
         }
         AssetType::Crypto => {
             let base = symbol
@@ -2656,10 +2880,11 @@ async fn add_holding(
             Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
         };
 
+    let pid = resolve_portfolio_id(&state.db, user.id, input.portfolio_id).await;
     match sqlx::query(
-        "INSERT INTO holdings (user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO holdings (user_id, portfolio_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(user.id).bind(&symbol)
+    .bind(user.id).bind(pid).bind(&symbol)
     .bind(asset_type_str)
     .bind(input.quantity.to_string())
     .bind(input.avg_buy_price.to_string())
@@ -3104,6 +3329,7 @@ async fn get_news(Query(nq): Query<NewsQuery>) -> Json<Vec<NewsItem>> {
 #[derive(Deserialize)]
 struct BulkImportRequest {
     items: Vec<CreateHoldingRequest>,
+    portfolio_id: Option<i64>,
     #[serde(default = "default_true")]
     skip_duplicates: bool,
 }
@@ -3134,6 +3360,7 @@ async fn import_holdings(
         )
             .into_response();
     }
+    let pid = resolve_portfolio_id(&state.db, user.id, payload.portfolio_id).await;
     if payload.items.is_empty() {
         return (StatusCode::BAD_REQUEST, "No rows provided for import.").into_response();
     }
@@ -3223,9 +3450,9 @@ async fn import_holdings(
         }
 
         match sqlx::query(
-            "INSERT INTO holdings (user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', 'BELOW', ?, ?)",
+            "INSERT INTO holdings (user_id, portfolio_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', 'BELOW', ?, ?)",
         )
-        .bind(user.id)
+        .bind(user.id).bind(pid)
         .bind(&symbol)
         .bind(asset_type_str)
         .bind(&qty_str)
@@ -3408,6 +3635,10 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/", get(index))
         .route("/health", get(health))
         .route("/api/portfolio", get(get_portfolio))
+        .route(
+            "/api/portfolios",
+            get(list_portfolios).post(create_portfolio),
+        )
         .route("/api/search", get(search_symbols))
         .route("/api/history", get(get_history))
         .route("/api/equity", get(get_equity_curve))
@@ -3417,6 +3648,7 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/api/auth/login", post(auth_login))
         .route("/api/auth/demo", post(auth_demo))
         .route("/api/auth/demo/reset", post(auth_demo_reset))
+        .route("/api/auth/demo/clear", post(auth_demo_clear))
         .route("/api/auth/logout", post(auth_logout))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
