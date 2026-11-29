@@ -33,6 +33,7 @@ use tokio::sync::{RwLock, broadcast};
 struct AppState {
     db: SqlitePool,
     prices: Arc<RwLock<HashMap<String, PriceTick>>>,
+    prev_closes: Arc<RwLock<HashMap<String, Decimal>>>,
     price_tx: broadcast::Sender<Vec<PriceTick>>,
 }
 
@@ -112,6 +113,8 @@ struct PortfolioSummary {
     total_cost_basis: Decimal,
     total_unrealized_pnl: Decimal,
     total_realized_pnl: Decimal,
+    total_daily_pnl: Decimal,
+    total_dividends: Decimal,
     update_interval_secs: u64,
 }
 
@@ -154,6 +157,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         db: db.clone(),
         prices: Arc::new(RwLock::new(HashMap::new())),
+        prev_closes: Arc::new(RwLock::new(HashMap::new())),
         price_tx,
     };
 
@@ -286,6 +290,7 @@ struct YahooSearchQuote {
     longname: Option<String>,
     #[serde(rename = "quoteType")]
     quote_type: Option<String>,
+    score: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -307,6 +312,14 @@ struct YahooChartResult {
 struct YahooChartMeta {
     #[serde(rename = "regularMarketPrice")]
     regular_market_price: Option<f64>,
+    #[serde(rename = "previousClose")]
+    previous_close: Option<f64>,
+    #[serde(rename = "chartPreviousClose")]
+    chart_previous_close: Option<f64>,
+    #[serde(rename = "longName")]
+    long_name: Option<String>,
+    #[serde(rename = "shortName")]
+    short_name: Option<String>,
     #[serde(rename = "regularMarketVolume")]
     regular_market_volume: Option<u64>,
     #[serde(rename = "regularMarketTime")]
@@ -465,6 +478,14 @@ async fn run_stock_quote_fallback(state: AppState) {
                         }
                     })
                     .or_else(|| meta.market_state.clone());
+                if let Some(pc) = meta
+                    .previous_close
+                    .or(meta.chart_previous_close)
+                    .filter(|v| *v > 0.0)
+                    && let Ok(pc_dec) = Decimal::from_str(&format!("{:.4}", pc))
+                {
+                    state.prev_closes.write().await.insert(sym.clone(), pc_dec);
+                }
                 update_price_meta(&state, &sym, dec, meta.regular_market_volume, badge).await;
             }
         }
@@ -528,7 +549,7 @@ async fn run_stock_quote_fallback(state: AppState) {
                 candidates.push(format!("^{}", up));
             }
             let search_url = format!(
-                "https://{}/v1/finance/search?q={}&quotesCount=6&newsCount=0",
+                "https://{}/v1/finance/search?q={}&quotesCount=20&newsCount=0",
                 yf_host, up
             );
             if let Ok(sresp) = client
@@ -603,7 +624,7 @@ async fn run_stock_quote_fallback(state: AppState) {
                 .await
                 .unwrap_or_default();
         for (sym,) in rows {
-            if let Some((dec, vol, st, _, _)) = fetch_yahoo_quote(&client, &sym).await {
+            if let Some((dec, vol, st, _, _, _)) = fetch_yahoo_quote(&client, &sym).await {
                 update_price_meta(&state, &sym, dec, vol, st).await;
             }
         }
@@ -1064,6 +1085,13 @@ async fn create_session(db: &SqlitePool, user_id: i64) -> Result<String, String>
         .execute(db)
         .await
         .map_err(|e| e.to_string())?;
+    let _ = sqlx::query("DELETE FROM holdings WHERE user_id IN (SELECT id FROM users WHERE provider = 'demo' AND id NOT IN (SELECT user_id FROM sessions))").execute(db).await;
+    let _ = sqlx::query("DELETE FROM closed_trades WHERE user_id IN (SELECT id FROM users WHERE provider = 'demo' AND id NOT IN (SELECT user_id FROM sessions))").execute(db).await;
+    let _ = sqlx::query(
+        "DELETE FROM users WHERE provider = 'demo' AND id NOT IN (SELECT user_id FROM sessions)",
+    )
+    .execute(db)
+    .await;
     Ok(token)
 }
 async fn auth_me(
@@ -1316,17 +1344,20 @@ async fn seed_demo_portfolio(state: &AppState, user_id: i64) {
 }
 
 async fn auth_demo(State((state, _)): State<(AppState, u64)>) -> impl IntoResponse {
-    let demo_email = "demo@portfolio.local";
+    let mut rnd = [0u8; 6];
+    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut rnd);
+    let hex_id: String = rnd.iter().map(|b| format!("{:02x}", b)).collect();
+    let demo_email = format!("demo+{}@portfolio.local", hex_id);
     let demo_name = "Demo Trader";
     let _ =
         sqlx::query("INSERT OR IGNORE INTO users (email, name, provider) VALUES (?, ?, 'demo')")
-            .bind(demo_email)
+            .bind(&demo_email)
             .bind(demo_name)
             .execute(&state.db)
             .await;
 
     let Some((user_id,)) = sqlx::query_as::<_, (i64,)>("SELECT id FROM users WHERE email = ?")
-        .bind(demo_email)
+        .bind(&demo_email)
         .fetch_optional(&state.db)
         .await
         .ok()
@@ -1348,7 +1379,7 @@ async fn auth_demo(State((state, _)): State<(AppState, u64)>) -> impl IntoRespon
     };
     let mut resp = Json(AuthUser {
         id: user_id,
-        email: demo_email.into(),
+        email: demo_email,
         name: demo_name.into(),
         provider: "demo".into(),
     })
@@ -1894,6 +1925,43 @@ async fn create_portfolio(
     }
 }
 
+async fn delete_portfolio(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let owns: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM portfolios WHERE id = ? AND user_id = ?")
+            .bind(id)
+            .bind(user.id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+    if owns.is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let _ = sqlx::query("DELETE FROM holdings WHERE user_id = ? AND portfolio_id = ?")
+        .bind(user.id)
+        .bind(id)
+        .execute(&state.db)
+        .await;
+    let _ = sqlx::query("DELETE FROM closed_trades WHERE user_id = ? AND portfolio_id = ?")
+        .bind(user.id)
+        .bind(id)
+        .execute(&state.db)
+        .await;
+    let _ = sqlx::query("DELETE FROM portfolios WHERE id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user.id)
+        .execute(&state.db)
+        .await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
 #[derive(Deserialize)]
 struct PortfolioQuery {
     base: Option<String>,
@@ -2044,7 +2112,40 @@ async fn get_portfolio(
         .filter(|p| !p.is_zero())
         .unwrap_or(Decimal::ONE);
     let summary_ccy = if base_mode == "EUR" { "EUR" } else { "USD" };
+    let prev_closes = state.prev_closes.read().await.clone();
+    let mut total_daily_pnl = Decimal::ZERO;
+    for h in &holdings {
+        if h.status == "OPEN"
+            && let Some(cp) = h.current_price
+            && let Some(pc) = prev_closes.get(&h.symbol)
+            && !pc.is_zero()
+        {
+            let h_to_usd = if h.currency == "USD" {
+                Decimal::ONE
+            } else if let Some(x) = prices.get(&format!("{}USD", h.currency)) {
+                x.price
+            } else if let Some(x) = prices.get(&format!("USD{}", h.currency))
+                && !x.price.is_zero()
+            {
+                Decimal::ONE / x.price
+            } else {
+                Decimal::ONE
+            };
+            let mult = if h.asset_type == AssetType::Forex {
+                Decimal::from(100_000)
+            } else {
+                Decimal::ONE
+            };
+            let dir = if h.side == "SHORT" {
+                -Decimal::ONE
+            } else {
+                Decimal::ONE
+            };
+            total_daily_pnl += (cp - *pc) * h.quantity * mult * dir * h_to_usd;
+        }
+    }
     let mut total_realized_pnl = Decimal::ZERO;
+    let mut total_dividends = Decimal::ZERO;
     for ct in &closed_rows {
         let rp = Decimal::from_str(&ct.realized_pnl).unwrap_or(Decimal::ZERO);
         let m = if ct.currency == "USD" {
@@ -2058,13 +2159,19 @@ async fn get_portfolio(
         } else {
             Decimal::ONE
         };
-        total_realized_pnl += rp * m;
+        if ct.close_reason.to_uppercase().contains("DIVIDEND") {
+            total_dividends += rp * m;
+        } else {
+            total_realized_pnl += rp * m;
+        }
     }
     if summary_ccy == "EUR" {
         total_market_value /= eur_usd;
         total_cost_basis /= eur_usd;
         total_unrealized_pnl /= eur_usd;
         total_realized_pnl /= eur_usd;
+        total_daily_pnl /= eur_usd;
+        total_dividends /= eur_usd;
     }
     Json(PortfolioSummary {
         base_currency: summary_ccy.to_string(),
@@ -2074,6 +2181,8 @@ async fn get_portfolio(
         total_cost_basis,
         total_unrealized_pnl,
         total_realized_pnl,
+        total_daily_pnl,
+        total_dividends,
         update_interval_secs: interval_secs,
     })
     .into_response()
@@ -2106,7 +2215,7 @@ fn infer_market_tag(symbol: &str, asset_type: &AssetType) -> &'static str {
                     "HK" => "HK",
                     "TO" => "CA",
                     "AX" => "AU",
-                    _ => "INTL",
+                    _ => "Stock",
                 }
             } else {
                 "US"
@@ -2156,6 +2265,7 @@ async fn fetch_yahoo_quote(
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 )> {
     let yf_host = ["query1", "finance", "yahoo", "com"].join(".");
     let url = format!(
@@ -2171,7 +2281,11 @@ async fn fetch_yahoo_quote(
         .ok()?;
     let parsed = resp.json::<YahooChartResp>().await.ok()?;
     let meta = parsed.chart?.result?.first()?.meta.clone()?;
-    let price = meta.regular_market_price.filter(|&p| p > 0.0)?;
+    let price = meta
+        .regular_market_price
+        .or(meta.previous_close)
+        .or(meta.chart_previous_close)
+        .filter(|&p| p > 0.0)?;
     let now_s = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -2192,12 +2306,18 @@ async fn fetch_yahoo_quote(
             }
         })
         .or(meta.market_state);
+    let full_name = meta
+        .long_name
+        .or(meta.short_name)
+        .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|n| !n.is_empty());
     Some((
         dec,
         meta.regular_market_volume,
         badge,
         meta.instrument_type,
         meta.currency,
+        full_name,
     ))
 }
 
@@ -2250,7 +2370,7 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
         raw.clone()
     };
     let range = match hq.range.as_deref() {
-        Some("1m") => ("1d", "1m", 1usize),
+        Some("1m") => ("5d", "1m", 1usize),
         Some("5m") => ("5d", "5m", 1usize),
         Some("15m") => ("5d", "15m", 1),
         Some("1h") => ("5d", "1h", 1),
@@ -2473,11 +2593,12 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
-    let mut raw_items: Vec<(String, String, AssetType)> = Vec::new();
+    let mut raw_items: Vec<(String, String, AssetType, f64)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
     let aliases = [
         ("US500", "S&P 500 Futures"),
+        ("VIX", "CBOE Volatility Index"),
         ("NAS100", "Nasdaq 100 Futures"),
         ("US30", "Dow Jones 30 Futures"),
         ("JP225", "Nikkei 225 Futures"),
@@ -2488,146 +2609,555 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
         if (sym.contains(&term) || desc.to_uppercase().contains(&term))
             && seen.insert(sym.to_string())
         {
-            raw_items.push((sym.to_string(), desc.to_string(), AssetType::Index));
+            raw_items.push((
+                sym.to_string(),
+                desc.to_string(),
+                AssetType::Index,
+                50_000.0,
+            ));
         }
     }
 
     let clean_fx = term.replace(['/', '-'], "");
+    let is_ccy = |c: &str| {
+        matches!(
+            c,
+            "USD"
+                | "EUR"
+                | "GBP"
+                | "JPY"
+                | "CHF"
+                | "AUD"
+                | "NZD"
+                | "CAD"
+                | "SEK"
+                | "NOK"
+                | "DKK"
+                | "PLN"
+                | "CZK"
+                | "HUF"
+                | "TRY"
+                | "ZAR"
+                | "MXN"
+                | "SGD"
+                | "HKD"
+                | "CNH"
+                | "XAU"
+                | "XAG"
+        )
+    };
     if clean_fx.len() == 6
         && clean_fx.chars().all(|c| c.is_ascii_alphabetic())
+        && is_ccy(&clean_fx[..3])
+        && is_ccy(&clean_fx[3..])
         && seen.insert(clean_fx.clone())
     {
         raw_items.push((
             clean_fx.clone(),
             format!("{}/{} Spot", &clean_fx[..3], &clean_fx[3..]),
             AssetType::Forex,
+            60_000.0,
         ));
     }
 
     let yf_host = ["query1", "finance", "yahoo", "com"].join(".");
-    let mut queries: Vec<(String, &'static str)> = if term.contains('.') {
+    let queries: Vec<(String, &'static str)> = if term.contains('.') {
         vec![(term.clone(), "US")]
     } else {
         vec![
             (term.clone(), "US&lang=en-US"),
-            (term.clone(), "DE&lang=de-DE"),
             (term.clone(), "GB&lang=en-GB"),
-            (term.clone(), "IT&lang=it-IT"),
-            (term.clone(), "FR&lang=fr-FR"),
-            (term.clone(), "CH&lang=de-CH"),
-            (format!("{}.DE", term), "DE&lang=de-DE"),
-            (format!("{}.MI", term), "IT&lang=it-IT"),
-            (format!("{}.L", term), "GB&lang=en-GB"),
-            (format!("{}.PA", term), "FR&lang=fr-FR"),
+            (term.clone(), "DE&lang=de-DE"),
+            (format!("{}%203x", term), "GB&lang=en-GB"),
+            (format!("{}%20Short", term), "GB&lang=en-GB"),
+            (format!("{}%202x", term), "US&lang=en-US"),
         ]
     };
-    let mut idx = 0;
-    while idx < queries.len() {
-        let (q_str, reg) = queries[idx].clone();
-        idx += 1;
-        let surl = format!(
-            "https://{}/v1/finance/search?q={}&region={}&quotesCount=6&newsCount=0",
-            yf_host, q_str, reg
-        );
-        if let Ok(r) = client
-            .get(&surl)
-            .header("User-Agent", "Mozilla/5.0")
-            .send()
-            .await
-            && let Ok(sp) = r.json::<YahooSearchResp>().await
-        {
-            for item in sp.quotes.unwrap_or_default() {
-                let Some(mut sym) = item.symbol else { continue };
-                if let Some(fx) = sym.strip_suffix("=X") {
-                    if fx.len() == 6 && fx.chars().all(|c| c.is_ascii_alphabetic()) {
-                        sym = fx.to_uppercase();
-                    } else if fx.len() == 3 && fx.chars().all(|c| c.is_ascii_alphabetic()) {
-                        sym = if matches!(fx, "EUR" | "GBP" | "AUD" | "NZD") {
-                            format!("{fx}USD")
-                        } else {
-                            format!("USD{fx}")
-                        };
+    let w1_res = futures_util::future::join_all(queries.into_iter().map(|(q_str, reg)| {
+        let c = client.clone();
+        let h = yf_host.clone();
+        async move {
+            let surl = format!(
+                "https://{}/v1/finance/search?q={}&region={}&quotesCount=15&newsCount=0",
+                h, q_str, reg
+            );
+            c.get(&surl)
+                .header("User-Agent", "Mozilla/5.0")
+                .send()
+                .await
+                .ok()?
+                .json::<YahooSearchResp>()
+                .await
+                .ok()
+        }
+    }))
+    .await;
+    for sp in w1_res.into_iter().flatten() {
+        for item in sp.quotes.unwrap_or_default() {
+            let Some(mut sym) = item.symbol else { continue };
+            if sym.starts_with('^') {
+                continue;
+            }
+            if let Some(fx) = sym.strip_suffix("=X") {
+                if fx.len() == 6 && fx.chars().all(|c| c.is_ascii_alphabetic()) {
+                    sym = fx.to_uppercase();
+                } else if fx.len() == 3 && fx.chars().all(|c| c.is_ascii_alphabetic()) {
+                    sym = if matches!(fx, "EUR" | "GBP" | "AUD" | "NZD") {
+                        format!("{fx}USD")
                     } else {
-                        continue;
-                    }
-                } else if sym.contains('=') {
+                        format!("USD{fx}")
+                    };
+                } else {
                     continue;
                 }
-                if let Some((_, sfx)) = sym.rsplit_once('.')
-                    && !matches!(
-                        sfx,
-                        "DE" | "F"
-                            | "PA"
-                            | "AS"
-                            | "MI"
-                            | "MC"
-                            | "L"
-                            | "SW"
-                            | "ST"
-                            | "VI"
-                            | "BR"
-                            | "LS"
-                    )
+            } else if sym.contains('=') {
+                continue;
+            }
+            let at = match item.quote_type.as_deref().unwrap_or("") {
+                "INDEX" | "FUTURE" => AssetType::Index,
+                "CRYPTOCURRENCY" => {
+                    let base = sym.split('-').next().unwrap_or("");
+                    if !sym.ends_with("-USD")
+                        || !(2..=5).contains(&base.len())
+                        || !base.chars().all(|c| c.is_ascii_uppercase())
+                        || (base.len() == 5 && base.ends_with('X'))
+                    {
+                        continue;
+                    }
+                    AssetType::Crypto
+                }
+                "CURRENCY" => AssetType::Forex,
+                "EQUITY" | "ETF" | "ETN" => AssetType::Stock,
+                _ => continue,
+            };
+            let label = item
+                .longname
+                .or(item.shortname)
+                .unwrap_or_else(|| sym.clone())
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if seen.insert(sym.clone()) {
+                raw_items.push((sym, label, at, item.score.unwrap_or(0.0)));
+            }
+        }
+    }
+    if let Ok(fk) = std::env::var("FINNHUB_API_KEY")
+        && !fk.trim().is_empty()
+    {
+        let fh_host = ["finnhub", "io"].join(".");
+        let fh_url = format!(
+            "https://{}/api/v1/search?q={}&token={}",
+            fh_host,
+            term,
+            fk.trim()
+        );
+        if let Ok(fr) = client.get(&fh_url).send().await
+            && let Ok(fv) = fr.json::<serde_json::Value>().await
+            && let Some(arr) = fv.get("result").and_then(|v| v.as_array())
+        {
+            for it in arr.iter().take(15) {
+                let sym = it
+                    .get("symbol")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_uppercase();
+                let desc = it
+                    .get("description")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let typ = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if sym.is_empty()
+                    || sym.starts_with('^')
+                    || sym.contains(':')
+                    || (!sym.starts_with(&term) && !desc.to_uppercase().starts_with(&term))
                 {
                     continue;
                 }
-                let qt = item.quote_type.as_deref().unwrap_or("");
-                let at = match qt {
-                    "INDEX" | "FUTURE" => AssetType::Index,
-                    "CRYPTOCURRENCY" => AssetType::Crypto,
-                    "CURRENCY" => AssetType::Forex,
-                    "EQUITY" | "ETF" => AssetType::Stock,
+                let at = match typ {
+                    "ETP" | "ETF" | "Common Stock" | "ADR" => AssetType::Stock,
+                    "Crypto" => AssetType::Crypto,
+                    "Forex" => AssetType::Forex,
                     _ => continue,
                 };
-                let label = item
-                    .shortname
-                    .or(item.longname)
-                    .unwrap_or_else(|| sym.clone())
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                if idx == 1 && !sym.contains('.') && queries.len() <= 10 {
-                    let fw = label
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or("")
-                        .trim_matches(',');
-                    if fw.len() >= 3 && fw.to_uppercase() != term {
-                        queries.push((fw.to_string(), "DE&lang=de-DE"));
-                        queries.push((fw.to_string(), "GB&lang=en-GB"));
-                        queries.push((fw.to_string(), "IT&lang=it-IT"));
-                    }
-                }
                 if seen.insert(sym.clone()) {
-                    raw_items.push((sym, label, at));
+                    raw_items.push((sym, desc, at, 1_500.0));
                 }
             }
         }
     }
-
-    let (eu, us): (Vec<_>, Vec<_>) = raw_items.into_iter().partition(|(s, _, _)| s.contains('.'));
-    let mut mixed = Vec::new();
-    let (mut iu, mut ie) = (us.into_iter(), eu.into_iter());
-    while mixed.len() < 16 {
-        let a = iu.next();
-        let b = ie.next();
-        if a.is_none() && b.is_none() {
-            break;
+    let mut search_terms: Vec<String> = vec![term.clone()];
+    let top_stock = raw_items
+        .iter()
+        .find(|(s, _, at, _)| matches!(at, AssetType::Stock) && !s.contains('.') && s == &term)
+        .or_else(|| {
+            raw_items.iter().find(|(s, l, at, _)| {
+                let u = l.to_uppercase();
+                matches!(at, AssetType::Stock)
+                    && !s.contains('.')
+                    && s.len() <= 5
+                    && !["ETF", "ETP", "TRUST", "FUND", "INC."]
+                        .iter()
+                        .all(|_| false)
+                    && !u.contains("ETF")
+                    && !u.contains("ETP")
+                    && !u.contains("METALS")
+            })
+        });
+    let mut primary_brand = String::new();
+    if let Some((sym, lbl, _, _)) = top_stock {
+        if !search_terms.contains(sym) {
+            search_terms.push(sym.clone());
         }
-        if let Some(x) = a {
-            mixed.push(x);
+        let words: Vec<String> = lbl
+            .split(char::from(44))
+            .next()
+            .unwrap_or("")
+            .split('(')
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .filter(|w| {
+                !matches!(
+                    w.trim_end_matches('.').to_uppercase().as_str(),
+                    "INC"
+                        | "CORP"
+                        | "CORPORATION"
+                        | "LTD"
+                        | "PLC"
+                        | "AG"
+                        | "SE"
+                        | "NV"
+                        | "HOLDINGS"
+                        | "GROUP"
+                        | "THE"
+                )
+            })
+            .map(|w| w.to_uppercase())
+            .collect();
+        if !words.is_empty() {
+            primary_brand = words.join(" ");
+            let encoded = words.join("%20");
+            if encoded.len() >= 4 && !search_terms.contains(&encoded) {
+                search_terms.push(encoded);
+            }
         }
-        if let Some(x) = b
-            && mixed.len() < 16
+        let mut etp_roots: Vec<String> = vec![sym.clone()];
+        if sym.len() >= 3 {
+            etp_roots.push(sym.chars().take(3).collect());
+        }
+        if sym.len() >= 3 {
+            etp_roots.push(sym.chars().take(2).collect());
+        }
+        let wiki_host = ["en", "wikipedia", "org"].join(".");
+        let wiki_path = ["w", "api.php"].join("/");
+        let wiki_q: String = primary_brand
+            .split_whitespace()
+            .map(|w| {
+                let mut ch = w.chars();
+                match ch.next() {
+                    Some(first) => first.to_uppercase().to_string() + &ch.as_str().to_lowercase(),
+                    None => String::new(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("_");
+        let wurl = format!(
+            "https://{}/{}?action=query&titles={}&redirects=1&prop=extracts&exintro=1&explaintext=1&format=json",
+            wiki_host, wiki_path, wiki_q
+        );
+        if let Ok(r) = client
+            .get(&wurl)
+            .header(
+                "User-Agent",
+                "rust-portfolio-app/1.0 (mailto:dev@localhost)",
+            )
+            .send()
+            .await
+            && let Ok(v) = r.json::<serde_json::Value>().await
+            && let Some(pages) = v.pointer("/query/pages").and_then(|x| x.as_object())
         {
-            mixed.push(x);
+            for page in pages.values() {
+                if let Some(extract) = page.get("extract").and_then(|x| x.as_str()) {
+                    let intro: String = extract.chars().take(600).collect();
+                    for marker in [
+                        "formerly named ",
+                        "formerly known as ",
+                        "formerly ",
+                        "named ",
+                    ] {
+                        if let Some((_, rest)) = intro.split_once(marker) {
+                            let bw = rest
+                                .split_whitespace()
+                                .next()
+                                .unwrap_or("")
+                                .trim_matches(|c: char| !c.is_ascii_alphabetic())
+                                .to_uppercase();
+                            if bw.len() >= 4 && !search_terms.contains(&bw) {
+                                search_terms.push(bw.clone());
+                                let cons: String =
+                                    bw.chars().filter(|c| !"AEIOU".contains(*c)).collect();
+                                if cons.len() >= 2 {
+                                    etp_roots.push(cons.chars().take(2).collect());
+                                }
+                                if bw.len() >= 3 {
+                                    etp_roots.push(bw.chars().take(3).collect());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (s_other, l_other, at_other, _) in &raw_items {
+            if matches!(at_other, AssetType::Stock)
+                && !primary_brand.is_empty()
+                && l_other.to_uppercase().contains(&primary_brand)
+            {
+                let b_other = s_other.split('.').next().unwrap_or(s_other);
+                let alpha: String = b_other
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphabetic())
+                    .collect();
+                if alpha.len() >= 2 && alpha != *sym {
+                    etp_roots.push(alpha.chars().take(2).collect());
+                    if alpha.len() >= 3 {
+                        etp_roots.push(alpha.chars().take(3).collect());
+                    }
+                }
+            }
+        }
+        etp_roots.sort();
+        etp_roots.dedup();
+        for rt in &etp_roots {
+            for pfx in [
+                format!("3{}", rt),
+                format!("{}3", rt),
+                format!("{}3S", rt),
+                format!("3S{}", rt),
+                format!("3L{}", rt),
+            ] {
+                if !search_terms.contains(&pfx) {
+                    search_terms.push(pfx);
+                }
+            }
         }
     }
+    let extra_terms = search_terms.clone();
+    let mut w2_q = Vec::new();
+    for et in &search_terms {
+        if et.starts_with('3') || et.ends_with('3') || et.ends_with("3S") {
+            w2_q.push((et.clone(), "GB&lang=en-GB"));
+            w2_q.push((et.clone(), "DE&lang=de-DE"));
+        } else {
+            w2_q.push((et.clone(), "US&lang=en-US"));
+            w2_q.push((et.clone(), "DE&lang=de-DE"));
+            w2_q.push((et.clone(), "GB&lang=en-GB"));
+            w2_q.push((format!("Short%20{}", et), "US&lang=en-US"));
+            w2_q.push((format!("Bear%20{}", et), "US&lang=en-US"));
+        }
+    }
+    let w2_res = futures_util::future::join_all(w2_q.into_iter().map(|(q_ext, reg)| {
+        let c = client.clone();
+        let h = yf_host.clone();
+        async move {
+            let surl = format!(
+                "https://{}/v1/finance/search?q={}&region={}&quotesCount=12&newsCount=0",
+                h, q_ext, reg
+            );
+            c.get(&surl)
+                .header("User-Agent", "Mozilla/5.0")
+                .send()
+                .await
+                .ok()?
+                .json::<YahooSearchResp>()
+                .await
+                .ok()
+        }
+    }))
+    .await;
+    for sp in w2_res.into_iter().flatten() {
+        for item in sp.quotes.unwrap_or_default() {
+            let Some(sym) = item.symbol else { continue };
+            if sym.starts_with('^') || sym.contains('=') {
+                continue;
+            }
+            let at = match item.quote_type.as_deref().unwrap_or("") {
+                "EQUITY" | "ETF" | "ETN" => AssetType::Stock,
+                _ => continue,
+            };
+            let label = item
+                .longname
+                .or(item.shortname)
+                .unwrap_or_else(|| sym.clone())
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if seen.insert(sym.clone()) {
+                raw_items.push((sym, label, at, item.score.unwrap_or(0.0)));
+            }
+        }
+    }
+    let mut ranked: Vec<_> = raw_items
+        .into_iter()
+        .filter(|(sym, label, at, _)| {
+            if !matches!(at, AssetType::Stock) {
+                return true;
+            }
+            let up_l = label.to_uppercase();
+            if up_l.contains("ALPHABETA") || up_l.contains("AMAZONAS") {
+                return false;
+            }
+            if !term.contains("PREF")
+                && !term.contains("DEPOSIT")
+                && (up_l.contains("PREFERRED")
+                    || up_l.contains("DEPOSITARY")
+                    || up_l.contains("CONVERTIBLE"))
+            {
+                return false;
+            }
+            let base = sym.split('.').next().unwrap_or(sym);
+            sym == &term
+                || base == term
+                || up_l
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|w| w == term || extra_terms.iter().any(|et| w == et))
+                || (base == term)
+                || (extra_terms.iter().any(|et| {
+                    (et.starts_with('3') || et.ends_with('3') || et.ends_with("3S")) && base == et
+                }) && extra_terms
+                    .iter()
+                    .filter(|et| {
+                        !et.starts_with('3')
+                            && !et.ends_with('3')
+                            && !et.ends_with("3S")
+                            && et.len() >= 4
+                    })
+                    .any(|brand| up_l.contains(brand)))
+        })
+        .collect();
+    ranked.sort_by(|(sym_a, lbl_a, at_a, sc_a), (sym_b, lbl_b, at_b, sc_b)| {
+        let rank_tuple = |sym: &String, lbl: &String, _at: &AssetType, sc: &f64| {
+            let up_l = lbl.to_uppercase();
+            let base = sym.split('.').next().unwrap_or(sym);
+            let is_lev = up_l.contains("3X")
+                || up_l.contains("2X")
+                || up_l.contains("LEVERAGE")
+                || up_l.contains("ULTRA")
+                || up_l.contains("DAILY")
+                || up_l.contains("SHORT ")
+                || up_l.contains("BULL")
+                || up_l.contains("BEAR");
+            let is_fund = sym.contains("-USD.")
+                || up_l.contains("ECOSYSTEM")
+                || up_l.contains("AI LAB")
+                || up_l.contains("MACRO")
+                || up_l.contains("ACTIVE")
+                || up_l.contains("ETF")
+                || up_l.contains("YIELDBOOST")
+                || up_l.contains("WEEKLYPAY")
+                || up_l.contains("ENHANCED")
+                || up_l.contains("KURV")
+                || up_l.contains("ETP")
+                || up_l.contains("UCITS")
+                || up_l.contains("YIELDMAX")
+                || up_l.contains("INCOME")
+                || up_l.contains("STRATEGY")
+                || up_l.contains("CDR")
+                || up_l.contains("VALUE CHAIN")
+                || up_l.contains("DEPOSITARY");
+            let same_co = primary_brand.is_empty() || up_l.contains(&primary_brand);
+            let tier = if (sym == &term || (base == term && same_co)) && !is_lev && !is_fund {
+                0
+            } else if same_co && !is_lev && !is_fund {
+                1
+            } else if is_lev {
+                2
+            } else if !is_fund {
+                3
+            } else {
+                4
+            };
+            (tier, -(*sc as i64))
+        };
+        rank_tuple(sym_a, lbl_a, at_a, sc_a).cmp(&rank_tuple(sym_b, lbl_b, at_b, sc_b))
+    });
+    ranked.truncate(60);
+    let mut mixed: Vec<(String, String, AssetType)> =
+        ranked.into_iter().map(|(s, l, a, _)| (s, l, a)).collect();
     mixed.retain(|(s, _, at)| {
         !(*at == AssetType::Index
             && s.ends_with("=F")
             && !matches!(s.as_str(), "ES=F" | "NQ=F" | "YM=F" | "NKD=F"))
     });
+    let stock_syms: Vec<String> = mixed
+        .iter()
+        .filter(|(_, _, at)| matches!(at, AssetType::Stock))
+        .map(|(s, _, _)| s.clone())
+        .collect();
+    let figi_host = ["api", "openfigi", "com"].join(".");
+    let figi_fut = async {
+        let mut out = std::collections::HashMap::<String, (String, String)>::new();
+        if stock_syms.is_empty() {
+            return out;
+        }
+        for chunk in stock_syms.chunks(10) {
+            let jobs: Vec<serde_json::Value> = chunk
+                .iter()
+                .map(|sym| {
+                    let (base, suf) = sym.split_once('.').unwrap_or((sym.as_str(), ""));
+                    let ticker = base.replace('-', "/");
+                    let exch = match suf {
+                        "" => "US",
+                        "DE" | "F" | "MU" | "SG" => "GY",
+                        "L" => "LN",
+                        "AS" => "NA",
+                        "MI" => "IM",
+                        "PA" => "FP",
+                        "SW" => "SW",
+                        "TO" => "CN",
+                        _ => "",
+                    };
+                    if exch.is_empty() {
+                        serde_json::json!({"idType": "TICKER", "idValue": ticker})
+                    } else {
+                        serde_json::json!({"idType": "TICKER", "idValue": ticker, "exchCode": exch})
+                    }
+                })
+                .collect();
+            if let Ok(r) = client
+                .post(format!("https://{}/v3/mapping", figi_host))
+                .json(&jobs)
+                .send()
+                .await
+                && let Ok(arr) = r.json::<Vec<serde_json::Value>>().await
+            {
+                for (sym, entry) in chunk.iter().zip(arr) {
+                    if let Some(d) = entry
+                        .get("data")
+                        .and_then(|v| v.as_array())
+                        .and_then(|a| a.first())
+                    {
+                        let st = d
+                            .get("securityType")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_uppercase();
+                        let nm = d
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_uppercase();
+                        out.insert(sym.clone(), (st, nm));
+                    }
+                }
+            }
+        }
+        out
+    };
     let raw_items = mixed;
     let futs = raw_items.into_iter().map(|(sym, name, at)| {
         let c = client.clone();
@@ -2688,7 +3218,139 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
         }
     });
 
-    Json(join_all(futs).await)
+    let (raw_priced, figi_map) = tokio::join!(join_all(futs), figi_fut);
+    let mut priced: Vec<SearchItem> = raw_priced
+        .into_iter()
+        .filter(|it| it.price.is_some())
+        .collect();
+    priced.retain(|it| {
+        figi_map
+            .get(&it.symbol)
+            .map(|(st, _)| !st.contains("BOND") && !st.contains("NOTE"))
+            .unwrap_or(true)
+    });
+    let mut max_px: std::collections::HashMap<String, rust_decimal::Decimal> =
+        std::collections::HashMap::new();
+    for it in &priced {
+        if matches!(it.asset_type, AssetType::Stock)
+            && !it.symbol.contains('.')
+            && let Some(px) = it.price
+        {
+            let k = it
+                .name
+                .split('|')
+                .nth(1)
+                .unwrap_or(&it.name)
+                .to_lowercase()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect::<String>();
+            max_px
+                .entry(k)
+                .and_modify(|m| *m = (*m).max(px))
+                .or_insert(px);
+        }
+    }
+    priced.retain(|it| {
+        let base = it.symbol.split('.').next().unwrap_or(&it.symbol);
+        let k = it
+            .name
+            .split('|')
+            .nth(1)
+            .unwrap_or(&it.name)
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect::<String>();
+        !(matches!(it.asset_type, AssetType::Stock)
+            && !it.symbol.contains('.')
+            && base.len() == 5
+            && (base.ends_with('N') || base.ends_with('M'))
+            && it.price.zip(max_px.get(&k)).is_some_and(|(p, m)| {
+                *m > rust_decimal::Decimal::ZERO && p * rust_decimal::Decimal::from(3) < *m
+            }))
+    });
+    for it in &mut priced {
+        if let Some((_, fnm)) = figi_map.get(&it.symbol)
+            && !it.name.to_uppercase().contains("CLASS ")
+            && !it.name.to_uppercase().contains("PREFERRED")
+            && !it.name.to_uppercase().contains("DEPOSITARY")
+            && !fnm.contains("PREFERRED")
+            && !fnm.contains("DEPOSITARY")
+        {
+            for (pat, tag) in [
+                ("-CL A", "Class A"),
+                ("CLASS A", "Class A"),
+                ("-CL B", "Class B"),
+                ("CLASS B", "Class B"),
+                ("-CL C", "Class C"),
+                ("CLASS C", "Class C"),
+            ] {
+                if fnm.ends_with(pat) || fnm.contains(&format!("{pat} ")) {
+                    it.name = format!("{} ({})", it.name, tag);
+                    break;
+                }
+            }
+        }
+    }
+    for it in &mut priced {
+        if it.currency == "GBp" {
+            it.currency = "GBP".to_string();
+            if let Some(ref mut px) = it.price {
+                *px /= rust_decimal::Decimal::from(100);
+            }
+        }
+    }
+    let mut seen_dedup: std::collections::HashSet<String> = std::collections::HashSet::new();
+    priced.retain(|it| {
+        if !matches!(it.asset_type, AssetType::Stock) {
+            return true;
+        }
+        let exch = it.symbol.split('.').nth(1).unwrap_or("US");
+        let up = it.name.to_uppercase();
+        let dir = if up.contains("SHORT")
+            || up.contains("BEAR")
+            || up.contains("-3X")
+            || up.contains("-2X")
+        {
+            "S"
+        } else if up.contains("3X")
+            || up.contains("2X")
+            || up.contains("LONG")
+            || up.contains("BULL")
+        {
+            "L"
+        } else {
+            return true;
+        };
+        let mult = if up.contains("3X") {
+            "3"
+        } else if up.contains("2X") {
+            "2"
+        } else {
+            "1"
+        };
+        let issuer = [
+            "LEVERAGE SHARES",
+            "GRANITESHARES",
+            "WISDOMTREE",
+            "DIREXION",
+            "PROSHARES",
+            "TRADR",
+            "CORGI",
+            "SAVVYLONG",
+        ]
+        .iter()
+        .find(|iss| up.contains(**iss))
+        .copied()
+        .unwrap_or("");
+        if issuer.is_empty() {
+            return true;
+        }
+        let key = format!("{}|{}|{}|{}|{}", exch, it.currency, issuer, dir, mult);
+        seen_dedup.insert(key)
+    });
+    Json(priced)
 }
 
 async fn verify_asset_live(
@@ -2751,14 +3413,14 @@ async fn verify_asset_live(
             (dec, None, Some("24/7".into()))
         }
         AssetType::Stock => {
-            let (dec, vol, st, itype, _ccy) =
+            let (dec, vol, st, itype, _ccy, _) =
                 fetch_yahoo_quote(&client, symbol).await.ok_or_else(|| {
                     format!(
                         "Stock '{}' not found or has no active market price.",
                         symbol
                     )
                 })?;
-            if !matches!(itype.as_deref(), Some("EQUITY" | "ETF")) {
+            if !matches!(itype.as_deref(), Some("EQUITY" | "ETF" | "ETN")) {
                 return Err(format!(
                     "'{}' is a {}, not a Stock or ETF.",
                     symbol,
@@ -2772,7 +3434,7 @@ async fn verify_asset_live(
         }
         AssetType::Index => {
             let ticker = map_cfd_index(symbol).unwrap_or(symbol);
-            let (dec, vol, st, itype, _ccy) = fetch_yahoo_quote(&client, ticker)
+            let (dec, vol, st, itype, _ccy, _) = fetch_yahoo_quote(&client, ticker)
                 .await
                 .ok_or_else(|| format!("Index '{}' not found or stale.", symbol))?;
             if !matches!(itype.as_deref(), Some("INDEX" | "FUTURE")) {
@@ -3639,6 +4301,7 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
             "/api/portfolios",
             get(list_portfolios).post(create_portfolio),
         )
+        .route("/api/portfolios/{id}", delete(delete_portfolio))
         .route("/api/search", get(search_symbols))
         .route("/api/history", get(get_history))
         .route("/api/equity", get(get_equity_curve))
@@ -3691,6 +4354,7 @@ mod tests {
         let state = AppState {
             db,
             prices: Arc::new(RwLock::new(HashMap::new())),
+            prev_closes: Arc::new(RwLock::new(HashMap::new())),
             price_tx,
         };
         let app = build_router(state, 15);
@@ -3733,6 +4397,7 @@ mod tests {
         let state = AppState {
             db,
             prices: Arc::new(RwLock::new(initial_prices)),
+            prev_closes: Arc::new(RwLock::new(HashMap::new())),
             price_tx,
         };
         let app = build_router(state, 15);

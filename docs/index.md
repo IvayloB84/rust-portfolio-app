@@ -34,3 +34,7 @@
 - **CSV Portfolio & Trade History Export:** One-click CSV export of open holdings and closed trade history.
 - **Full User Account & Settings Page:** Dedicated profile & preferences screen (account details, password change, default display currency & benchmark, linked OAuth providers, and CSV import/export hub).
 - **Trailing 12M Dividend Yield & Payout:** `GET /portfolio/api/history` fetches trailing 12-month dividend distributions for stocks and surfaces `Div: X.XX% ($Y.YY/yr)` inside Box 3 on the Instrument Detail Page.
+
+## Recent Updates (Nov 29, 2026)
+- **Global Search & ETP Engine:** Dynamic cross-listed ticker & brand alias discovery, verified share-class badges, preferred stock filtering, duplicate ETP deduplication, and `GBp` → `GBP` (`£`) price normalization.
+- **Light-First TradingView UI & Mobile Layout:** Light theme as default with sliding dot theme switch, unified brand-blue gradient, TradingView typography & tabular numbers, non-overlapping chart price pills, and edge-to-edge mobile instrument detail view.

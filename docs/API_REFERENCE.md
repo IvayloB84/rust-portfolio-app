@@ -32,3 +32,15 @@
 | `GET` | `/portfolio/api/history` | `?symbol=...&asset_type=...&range=1d` | OHLC candles (with `1d -> 5d -> 1mo` fallback), 52-week range, and 14-day ATR (pips for Forex). |
 | `GET` | `/portfolio/api/news` | `?symbol=...` | Up to 24 deduplicated macro or instrument-specific headlines merged from Yahoo Finance RSS & Google News RSS. |
 | `WS` | `/portfolio/ws/prices` | Server pushes `Vec<PriceTick>` | Broadcasts live price ticks and triggers `process_symbol_triggers` on every update. |
+
+## 5. External Market Data Providers (Upstream APIs)
+- **Yahoo Finance (`query1.finance.yahoo.com` & `query2.finance.yahoo.com`):**
+  - Search & Popularity Ranking: `GET /v1/finance/search?q={term}&region={US|GB|DE|...}&quotesCount=12&newsCount=0` (uses native `score` field for popularity sorting).
+  - Live Quotes & Historical OHLCV Candles: `GET /v8/finance/chart/{symbol}?interval={1m..1d}&range={1d..1y}` (Stocks, ETFs, Leveraged ETPs, Indices, Crypto `-USD`, and FX fallback).
+  - Market & Symbol News: `GET /v1/finance/search?q={symbol}&quotesCount=0&newsCount=12`.
+- **Finnhub (`finnhub.io` & `wss://ws.finnhub.io` — configured via `FINNHUB_API_KEY` in `.env`):**
+  - Real-time US/global equity WebSocket ticks (`{"type":"subscribe","symbol":"..."}`) and REST global symbol search (`GET /api/v1/search?q={term}&token={FINNHUB_API_KEY}`).
+- **Swissquote Live Forex Feed (`forex-data-feed.swissquote.com`):**
+  - Sub-second BBO bid/ask quotes for all major/minor/exotic FX pairs (`GET /public-quotes/bboquotes/instrument/{BASE}/{QUOTE}`), paired with global FX weekend market-hours detection (`Fri 22:00 UTC` – `Sun 22:00 UTC`).
+- **Binance Public Spot Stream (`wss://stream.binance.com:9443`):**
+  - Real-time 24/7 WebSocket ticker stream (`{pair}@ticker`) for major Crypto pairs (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, etc.).
