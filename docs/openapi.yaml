@@ -174,7 +174,7 @@ paths:
           description: Matching symbols
   /portfolio/api/history:
     get:
-      summary: OHLC candles, 52-week range, and 14-day ATR
+      summary: OHLC candles (5d intraday window for 1m/5m/15m), 52-week range, 14-day ATR, and trailing 12M dividend yield
       parameters:
         - in: query
           name: symbol
@@ -199,3 +199,25 @@ paths:
       responses:
         "200":
           description: Array of news items with title, publisher, link, and pub_date
+  /portfolio/api/equity:
+    get:
+      summary: Reconstructed historical portfolio equity curve vs benchmark (^GSPC or BTC-USD)
+      parameters:
+        - in: query
+          name: range
+          schema: { type: string, default: 1mo }
+      responses:
+        "200":
+          description: Time-series portfolio equity & benchmark values
+  /portfolio/api/import/holdings:
+    post:
+      summary: Bulk import holdings from Trading 212, IBKR, or generic CSV
+      responses:
+        "200":
+          description: Imported and skipped counts
+  /portfolio/api/auth/demo:
+    post:
+      summary: Launch 1-click Live Demo Sandbox session
+      responses:
+        "200":
+          description: Demo session established
