@@ -346,7 +346,8 @@
   html.light-theme #user-btn{background:#eff6ff!important;color:#0284c7!important;border-color:rgba(2,132,199,0.5)!important}
   html.light-theme #detail-box #d-back,html.light-theme #detail-box #d-fav-btn:not(.active),html.light-theme #detail-box #d-full-btn:not(.active),html.light-theme #detail-box #drawer-btn,html.light-theme .pos-bar button,html.light-theme #user-dd button:not(#logout-btn),html.light-theme .pos-tab,html.light-theme .xtb-pill,html.light-theme #dots-btn,html.light-theme #h-back,html.light-theme #hist-bg button:not(.del),html.light-theme #news-bg button,html.light-theme #d-news-wrap button,html.light-theme #macro-news-list button,html.light-theme #news-modal-list button,html.light-theme #csv-open-btn,html.light-theme #macro-news-wrap button,html.light-theme #analytics-wrap button:not(.active),html.light-theme #macro-news-restore button{background:#f8fafc!important;color:#0f172a!important;border-color:#cbd5e1!important}
   html.light-theme #detail-box #new-pos-btn,html.light-theme #detail-box #dca-toggle,html.light-theme #detail-box #d-fav-btn.active,html.light-theme #detail-box #d-full-btn.active{background:#fef3c7!important;color:#b45309!important;border-color:#f59e0b!important}
-  html.light-theme #detail-box #close-pos-btn,html.light-theme #logout-btn{background:#fef2f2!important;color:#dc2626!important;border-color:#fecaca!important}
+  html.light-theme #detail-box #close-pos-btn:not([data-armed="1"]),html.light-theme #logout-btn{background:#fee2e2!important;color:#b91c1c!important;border-color:#fca5a5!important}
+  #detail-box #close-pos-btn[data-armed="1"]{background:#dc2626!important;color:#ffffff!important;border-color:#b91c1c!important}
   html.light-theme .pos-tab.active{background:#fef3c7!important;color:#b45309!important;border-color:#f59e0b!important}
   html.light-theme .pill:not([style*="color:"]),html.light-theme .badge{background:#f1f5f9!important;color:#334155!important;border-color:#cbd5e1!important}
   html.light-theme .pill[style*="38bdf8"],html.light-theme .pill[style*="0284c7"]{background:#eff6ff!important;color:#0284c7!important;border-color:#bae6fd!important}
@@ -707,7 +708,7 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">
           <button type="button" id="new-pos-btn" style="padding:0.64rem 0.7rem;background:#292112;color:#fbbf24;border:1px solid #f59e0b;font-weight:700;display:flex;justify-content:center;align-items:center;gap:0.35rem">+ New Position</button>
           <button type="button" id="drawer-btn" onclick="if(dcaMode&&activeHolding)setEditFields(activeHolding);toggleEditDrawer();" style="padding:0.64rem 0.7rem;background:#1e293b;color:#f8fafc;border:1px solid #475569;font-weight:600;display:flex;justify-content:center;align-items:center;gap:0.35rem"><span id="edit-title">Modify Position</span><span id="drawer-arr">▾</span></button>
-          <button type="button" id="close-pos-btn" style="grid-column:1 / -1;padding:0.62rem 0.7rem;background:#2a1519;color:#fca5a5;border:1px solid #ef4444;font-weight:600;display:flex;justify-content:center;align-items:center">Close Position</button>
+          <button type="button" id="close-pos-btn" style="grid-column:1 / -1;padding:0.62rem 0.7rem;background:rgba(239,68,68,0.16);color:#f87171;border:1px solid rgba(239,68,68,0.55);font-weight:700;display:flex;justify-content:center;align-items:center">Close Position</button>
         </div>
         <div id="edit-drawer" style="display:none;margin-top:0.6rem;background:#1e293b;border:1px solid #334155;border-radius:0.65rem;padding:0.7rem">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;font-size:0.78rem;color:#94a3b8">
@@ -1001,8 +1002,22 @@ document.getElementById('edit-save').onclick = async () => {
     setEditFields(activeHolding);
     if (typeof renderDetailStats === 'function') renderDetailStats(activeHolding, window.lastHistData || {});
     await loadHistory();
-    msgEl.style.color = '#4ade80'; msgEl.textContent = wasDca ? '✓ Position added' : '✓ Saved';
-    setTimeout(() => { if (msgEl.textContent === '✓ Saved') msgEl.textContent = ''; }, 2500);
+    const saveBtn = document.getElementById('edit-save');
+    if (saveBtn) {
+      saveBtn.textContent = wasDca ? '✓ Position Added' : '✓ Updated';
+      saveBtn.style.setProperty('background', '#16a34a', 'important');
+      saveBtn.style.setProperty('color', '#ffffff', 'important');
+    }
+    msgEl.style.color = '#16a34a'; msgEl.textContent = wasDca ? '✓ Position added' : '✓ Updated';
+    setTimeout(() => {
+      toggleEditDrawer(false);
+      msgEl.textContent = '';
+      if (saveBtn) {
+        saveBtn.textContent = 'Save Changes';
+        saveBtn.style.removeProperty('background');
+        saveBtn.style.removeProperty('color');
+      }
+    }, 650);
   }
 };
 setInterval(() => { if (!document.hidden && activeHolding) loadHistory(); }, 15000);
@@ -1013,12 +1028,12 @@ document.getElementById('close-pos-btn').onclick = async function() {
   if (this.dataset.armed !== '1') {
     this.dataset.armed = '1';
     this.textContent = isPend ? 'Confirm Cancel Order?' : 'Confirm Close Position?';
-    this.style.setProperty('background', '#7f1d1d', 'important');
+    this.style.removeProperty('background');
     clearTimeout(confirmCloseTimer);
     confirmCloseTimer = setTimeout(() => {
       this.dataset.armed = '';
       this.textContent = isPend ? 'Cancel Pending Order' : 'Close Position';
-      this.style.setProperty('background', '#2a1519', 'important');
+      this.style.removeProperty('background');
     }, 4000);
     return;
   }
@@ -1026,7 +1041,17 @@ document.getElementById('close-pos-btn').onclick = async function() {
   clearTimeout(confirmCloseTimer);
   const res = await fetch('/portfolio/api/holdings/' + activeHolding.id + '/close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
   if (!res.ok) { document.getElementById('edit-msg').textContent = await res.text(); return; }
-  closeDetail(); await load();
+  this.textContent = isPend ? '✓ Order Cancelled' : '✓ Position Closed';
+  this.style.setProperty('background', '#16a34a', 'important');
+  this.style.setProperty('color', '#ffffff', 'important');
+  this.style.setProperty('border-color', '#15803d', 'important');
+  setTimeout(async () => {
+    this.style.removeProperty('background');
+    this.style.removeProperty('color');
+    this.style.removeProperty('border-color');
+    closeDetail();
+    await load();
+  }, 650);
 };
 function closeDetail() {
   const bg0 = document.getElementById('detail-bg'), btn0 = document.getElementById('d-full-btn');
