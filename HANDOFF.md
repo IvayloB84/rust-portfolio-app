@@ -31,9 +31,16 @@
 - **Global Currency Code Standardization & Bracket-Free `+/-` UI (`crates/server/src/main.rs` & `crates/server/src/index.html`):**
   - Unified all 4 KPI cards (`Portfolio Value`, `Cost Basis`, `Unrealized Gain` with `Last day` money & `%`, and `Realized Gain` with `Total dividends`), holdings table (2-line stacked `Unrealized P&L`), Portfolio Analytics, Instrument Detail stats, Forex multi-position cards, chart flags, and Trade History to use small uppercase currency codes (`USD`, `EUR`, `GBP`, `CHF`, `JPY`) and bracket-free `+/-` signs.
   - Added `★ Favorites` filter tab before `All` on the dashboard list, `☆ Favorite` / `★ Favorited` toggle and true full-screen `⛶ Full View` mode on the Instrument Detail page, responsive auto-fit text scaling for detail stat boxes, preserved trailing decimals (`159.250`) on Forex inputs, `#F7F7F7` chart background with `#22C55E` (up) / `#EF243C` (down) palette, `5d` intraday window for `1m` Forex candles with `▲`/`▼` out-of-range SL/TP edge badges, Light Theme fixes for Trading History, Analytics Donut, Forex active position selection, and `4h` X-axis dates, plus clickable instrument header (`▾`) opening **Official Listings & Related ETPs** with 1-tap Add to Portfolio.
+- **Non-USD Crypto Crosses, Macro News & Dashboard/Responsive Polish (`crates/server/src/main.rs` & `crates/server/src/index.html` — Nov 30, 2026):**
+  - Enabled non-USD crypto crosses (`SOL-EUR`, `BTC-GBP`, etc.) across symbol validation, spot quote fetching, and live price streaming.
+  - Upgraded Economic & Market News feed (`CNBC`, `FXStreet`, `MarketWatch`, `InvestingLive`) and cleaned up leftover news placeholders on the Instrument Detail view.
+  - Standardized `" | "` separators across analytics, KPI cards, and mobile rows; aligned Allocation Breakdown symbol rows cleanly; stretched Equity Curve chart full-width (`305px` standard / `520px` `⤢ Bigger View` toggle) with auto-resize on rotation.
+  - Split Investments table into dedicated `Live Price` and `Status` columns with uniform single-line row heights and auto-fit width (no horizontal scroll), high-contrast KPI card labels with green/red `+/-` sub-values, active `EUR`/`USD` currency conversion on Forex `SL / TP` risk/reward boxes, equal-height non-overlapping mobile `Positions & Orders` cards, and tablet/landscape phone responsive layouts with spaced instrument tabs.
 
 ## 4. Current To-Do Roadmap (`project_state.csv` & `TODO.md`)
-1. **Rust Search Engine & Finnhub Integration Upgrades (Next Priority):**
+0. **Frontend Modularization & GitHub Release (Tomorrow Morning's First Task):**
+   - Split inline `<style>` and `<script>` out of `crates/server/src/index.html` into standalone static assets (`styles.css` & `app.js`) served cleanly by Axum with cache-busting versioning, then commit and push all accumulated changes to GitHub (`main`).
+1. **Rust Search Engine & Finnhub Integration Upgrades:**
    - Add local SQLite / in-memory TTL caching for `/portfolio/api/search` queries for sub-10ms repeat lookups and reduced upstream rate-limit exposure.
    - Integrate Finnhub REST symbol search (`GET /api/v1/search?q={term}&token={FINNHUB_API_KEY}`) alongside Yahoo Finance `/v1/finance/search` for faster, broader global exchange and ETP coverage.
    - Expand built-in ticker aliases and multi-exchange ISIN/underlying matching for leveraged ETPs (`3NVD`, `NVDL`, `NVDS`, etc.).

@@ -18,3 +18,6 @@
   - **Pending Activation**: Flips `Pending -> Open` when `Above` (`price >= entry`) or `Below` (`price <= entry`).
   - **Near-Trigger Alert**: Sets `near_sl` or `near_tp` when live price is within **10 pips** (`0.0010` or `0.10` for `JPY` pairs) on Forex, or **0.35%** on Stocks/Indices/Crypto.
   - **Auto-Close**: Returns `close_reason = Some(StopLoss | TakeProfit)` when price breaches `SL` or `TP`.
+
+## Multi-Currency & Non-USD Crypto Crosses
+- Supports native quote currencies (`USD`, `EUR`, `GBP`, `CHF`, `JPY`) across Stocks, Forex pairs, and non-USD Crypto crosses (`SOL-EUR`, `BTC-GBP`), converting valuations and SL/TP risk/reward into the active portfolio display currency.

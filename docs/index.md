@@ -38,3 +38,7 @@
 ## Recent Updates (Nov 29, 2026)
 - **Global Search & ETP Engine:** Dynamic cross-listed ticker & brand alias discovery, verified share-class badges, preferred stock filtering, duplicate ETP deduplication, and `GBp` → `GBP` (`£`) price normalization.
 - **Light-First TradingView UI & Mobile Layout:** Light theme as default with sliding dot theme switch, unified brand-blue gradient, TradingView typography & tabular numbers, non-overlapping chart price pills, and edge-to-edge mobile instrument detail view.
+
+### Latest Updates (Nov 30, 2026)
+- **Non-USD Crypto Pairs & Macro News:** Full support for `SOL-EUR`, `BTC-GBP`, and non-USD crypto crosses alongside multi-source macro news (`CNBC`, `FXStreet`, `MarketWatch`, `InvestingLive`).
+- **Portfolio Analytics & Responsive UI:** Edge-to-edge Equity Curve with `⤢ Bigger View` (`520px`), ` | ` separators, dedicated `Live Price` & `Status` columns, converted `EUR`/`USD` Forex `SL / TP` risk/reward boxes, high-contrast KPI cards, and tablet/landscape phone layouts.

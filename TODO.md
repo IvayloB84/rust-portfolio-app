@@ -1,7 +1,9 @@
 # Project To-Do Roadmap
 
 ## 4. Current To-Do Roadmap (`project_state.csv` & `TODO.md`)
-1. **Rust Search Engine & Finnhub Integration Upgrades (Next Priority):**
+0. **Frontend Modularization & GitHub Release (Tomorrow Morning's First Task):**
+   - Split inline CSS and JS out of `crates/server/src/index.html` into separate static files (`styles.css`, `app.js`) served by Axum, verify build/tests, and push to GitHub (`main`).
+1. **Rust Search Engine & Finnhub Integration Upgrades:**
    - Add local SQLite / in-memory TTL caching for `/portfolio/api/search` queries for sub-10ms repeat lookups and reduced upstream rate-limit exposure.
    - Integrate Finnhub REST symbol search (`GET /api/v1/search?q={term}&token={FINNHUB_API_KEY}`) alongside Yahoo Finance `/v1/finance/search` for faster, broader global exchange and ETP coverage.
    - Expand built-in ticker aliases and multi-exchange ISIN/underlying matching for leveraged ETPs (`3NVD`, `NVDL`, `NVDS`, etc.).

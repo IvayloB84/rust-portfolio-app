@@ -255,6 +255,21 @@ struct CoinbaseTicker {
     price: Option<String>,
 }
 
+fn normalize_crypto_product(sym: &str) -> String {
+    let clean = sym.trim().to_uppercase().replace(['/', '-'], "");
+    for q in [
+        "USDT", "USDC", "USD", "EUR", "GBP", "CHF", "JPY", "AUD", "CAD",
+    ] {
+        if let Some(base) = clean.strip_suffix(q)
+            && !base.is_empty()
+        {
+            let norm_q = if q == "USDT" || q == "USDC" { "USD" } else { q };
+            return format!("{}-{}", base, norm_q);
+        }
+    }
+    format!("{}-USD", clean)
+}
+
 #[derive(Deserialize)]
 struct CoinbaseSpotResp {
     data: Option<CoinbaseSpotData>,
@@ -498,15 +513,8 @@ async fn run_stock_quote_fallback(state: AppState) {
 
         let cb_host = ["api", "coinbase", "com"].join(".");
         for (sym,) in crypto_rows {
-            let clean = sym.to_uppercase().replace(['/', '-'], "");
-            let base = if clean.ends_with("USDT") && clean.len() > 4 {
-                &clean[..clean.len() - 4]
-            } else if clean.ends_with("USD") && clean.len() > 3 {
-                &clean[..clean.len() - 3]
-            } else {
-                clean.as_str()
-            };
-            let url = format!("https://{}/v2/prices/{}-USD/spot", cb_host, base);
+            let product = normalize_crypto_product(&sym);
+            let url = format!("https://{}/v2/prices/{}/spot", cb_host, product);
             if let Ok(resp) = client.get(&url).send().await
                 && let Ok(parsed) = resp.json::<CoinbaseSpotResp>().await
                 && let Some(d) = parsed.data
@@ -664,14 +672,7 @@ async fn run_binance_ws(state: AppState) {
 
                     let mut new_products = Vec::new();
                     for (sym,) in rows {
-                        let clean = sym.to_uppercase().replace(['/', '-'], "");
-                        let product = if clean.ends_with("USDT") && clean.len() > 4 {
-                            format!("{}-USD", &clean[..clean.len() - 4])
-                        } else if clean.ends_with("USD") && clean.len() > 3 {
-                            format!("{}-USD", &clean[..clean.len() - 3])
-                        } else {
-                            format!("{}-USD", clean)
-                        };
+                        let product = normalize_crypto_product(&sym);
                         cb_to_internal.insert(product.clone(), sym.clone());
                         if subscribed.insert(product.clone()) {
                             new_products.push(product.clone());
@@ -1492,6 +1493,293 @@ async fn auth_login(
     );
     resp
 }
+
+#[derive(Serialize)]
+struct AccountSummary {
+    id: i64,
+    email: String,
+    name: String,
+    provider: String,
+    created_at: String,
+    has_password: bool,
+    active_sessions: i64,
+    portfolios_count: i64,
+    holdings_count: i64,
+    trades_count: i64,
+}
+#[derive(Deserialize)]
+struct UpdateProfileInput {
+    name: String,
+}
+#[derive(Deserialize)]
+struct ChangePasswordInput {
+    current_password: Option<String>,
+    new_password: String,
+}
+#[derive(Deserialize)]
+struct DeleteAccountInput {
+    confirm: String,
+    password: Option<String>,
+}
+
+async fn get_account(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let (created_at, phash): (String, Option<String>) =
+        sqlx::query_as("SELECT created_at, password_hash FROM users WHERE id = ?")
+            .bind(user.id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| (String::new(), None));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let active_sessions: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ?")
+            .bind(user.id)
+            .bind(now)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(1);
+    let portfolios_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM portfolios WHERE user_id = ?")
+            .bind(user.id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(0);
+    let holdings_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM holdings WHERE user_id = ?")
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+    let trades_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM closed_trades WHERE user_id = ?")
+            .bind(user.id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(0);
+    Json(AccountSummary {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        provider: user.provider,
+        created_at,
+        has_password: phash.is_some(),
+        active_sessions,
+        portfolios_count,
+        holdings_count,
+        trades_count,
+    })
+    .into_response()
+}
+
+async fn update_account_profile(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(input): Json<UpdateProfileInput>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.provider == "demo" {
+        return (
+            StatusCode::FORBIDDEN,
+            "Demo account profile cannot be modified.",
+        )
+            .into_response();
+    }
+    let clean_name: String = input.name.trim().chars().take(60).collect();
+    if clean_name.is_empty() {
+        return (StatusCode::BAD_REQUEST, "Display name cannot be empty.").into_response();
+    }
+    if sqlx::query("UPDATE users SET name = ? WHERE id = ?")
+        .bind(&clean_name)
+        .bind(user.id)
+        .execute(&state.db)
+        .await
+        .is_err()
+    {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to update name.").into_response();
+    }
+    Json(AuthUser {
+        id: user.id,
+        email: user.email,
+        name: clean_name,
+        provider: user.provider,
+    })
+    .into_response()
+}
+
+async fn change_account_password(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(input): Json<ChangePasswordInput>,
+) -> impl IntoResponse {
+    use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.provider == "demo" {
+        return (
+            StatusCode::FORBIDDEN,
+            "Demo account password cannot be changed.",
+        )
+            .into_response();
+    }
+    let ok_pw = input.new_password.len() >= 8
+        && input.new_password.chars().any(|c| c.is_ascii_uppercase())
+        && input.new_password.chars().any(|c| c.is_ascii_lowercase())
+        && input.new_password.chars().any(|c| c.is_ascii_digit());
+    if !ok_pw {
+        return (
+            StatusCode::BAD_REQUEST,
+            "New password must be 8+ chars with uppercase, lowercase, and a number.",
+        )
+            .into_response();
+    }
+    let existing_hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+            .bind(user.id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .flatten();
+    if let Some(phash) = existing_hash {
+        let Ok(parsed) = PasswordHash::new(&phash) else {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Invalid hash.").into_response();
+        };
+        if Argon2::default()
+            .verify_password(
+                input.current_password.unwrap_or_default().as_bytes(),
+                &parsed,
+            )
+            .is_err()
+        {
+            return (StatusCode::UNAUTHORIZED, "Current password is incorrect.").into_response();
+        }
+    }
+    let Ok(new_hash) = Argon2::default().hash_password(input.new_password.as_bytes()) else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Hash failed.").into_response();
+    };
+    if sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+        .bind(new_hash.to_string())
+        .bind(user.id)
+        .execute(&state.db)
+        .await
+        .is_err()
+    {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to save password.",
+        )
+            .into_response();
+    }
+    if let Some(tok) = extract_session_token(&headers) {
+        let _ = sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?")
+            .bind(user.id)
+            .bind(tok)
+            .execute(&state.db)
+            .await;
+    }
+    StatusCode::OK.into_response()
+}
+
+async fn revoke_other_sessions(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if let Some(tok) = extract_session_token(&headers) {
+        let _ = sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?")
+            .bind(user.id)
+            .bind(tok)
+            .execute(&state.db)
+            .await;
+    }
+    StatusCode::OK.into_response()
+}
+
+async fn delete_account(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(input): Json<DeleteAccountInput>,
+) -> impl IntoResponse {
+    use argon2::{Argon2, PasswordHash, PasswordVerifier};
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.provider == "demo" {
+        return (StatusCode::FORBIDDEN, "Demo account cannot be deleted.").into_response();
+    }
+    if input.confirm.trim() != "DELETE" {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Type DELETE in all caps to confirm account deletion.",
+        )
+            .into_response();
+    }
+    let existing_hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+            .bind(user.id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .flatten();
+    if let Some(phash) = existing_hash {
+        let Ok(parsed) = PasswordHash::new(&phash) else {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Invalid hash.").into_response();
+        };
+        if Argon2::default()
+            .verify_password(input.password.unwrap_or_default().as_bytes(), &parsed)
+            .is_err()
+        {
+            return (StatusCode::UNAUTHORIZED, "Password is incorrect.").into_response();
+        }
+    }
+    let Ok(mut tx) = state.db.begin().await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "DB error.").into_response();
+    };
+    for q in [
+        "DELETE FROM holdings WHERE user_id = ?",
+        "DELETE FROM closed_trades WHERE user_id = ?",
+        "DELETE FROM portfolios WHERE user_id = ?",
+        "DELETE FROM sessions WHERE user_id = ?",
+        "DELETE FROM users WHERE id = ?",
+    ] {
+        if sqlx::query(q)
+            .bind(user.id)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+        {
+            let _ = tx.rollback().await;
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to wipe account.").into_response();
+        }
+    }
+    if tx.commit().await.is_err() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to commit deletion.",
+        )
+            .into_response();
+    }
+    let mut resp = StatusCode::OK.into_response();
+    resp.headers_mut()
+        .insert(SET_COOKIE, make_session_cookie("", 0).parse().unwrap());
+    resp
+}
+
 async fn auth_logout(
     State((state, _)): State<(AppState, u64)>,
     headers: HeaderMap,
@@ -2229,7 +2517,7 @@ struct SearchQuery {
     q: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 struct SearchItem {
     symbol: String,
     name: String,
@@ -2584,26 +2872,49 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
     Json(out)
 }
 
+type SearchCacheMap = std::collections::HashMap<String, (std::time::Instant, Vec<SearchItem>)>;
+static SEARCH_CACHE: std::sync::OnceLock<std::sync::Mutex<SearchCacheMap>> =
+    std::sync::OnceLock::new();
+static SEARCH_HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+
 async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
     let term = q.q.trim().to_uppercase();
     if term.len() < 2 {
         return Json(vec![]);
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .unwrap();
+    let cache =
+        SEARCH_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(g) = cache.lock()
+        && let Some((ts, cached)) = g.get(&term)
+        && ts.elapsed() < Duration::from_secs(60)
+    {
+        return Json(cached.clone());
+    }
+    let client = SEARCH_HTTP
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap()
+        })
+        .clone();
     let mut raw_items: Vec<(String, String, AssetType, f64)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
     let aliases = [
-        ("US500", "S&P 500 Futures"),
+        ("US500", "S&P 500 Index (SP500)"),
+        ("NAS100", "Nasdaq 100 Index (NDX)"),
+        ("US30", "Dow Jones 30 Index (DJI)"),
+        ("JP225", "Nikkei 225 Index"),
+        ("DE40", "DAX 40 Germany Index"),
+        ("UK100", "FTSE 100 UK Index"),
+        ("FRA40", "CAC 40 France Index"),
+        ("ESP35", "IBEX 35 Spain Index"),
+        ("EU50", "Euro Stoxx 50 Index"),
+        ("AUS200", "ASX 200 Australia Index"),
+        ("HK50", "Hang Seng Index (HSI)"),
+        ("CH20", "SMI 20 Switzerland Index"),
         ("VIX", "CBOE Volatility Index"),
-        ("NAS100", "Nasdaq 100 Futures"),
-        ("US30", "Dow Jones 30 Futures"),
-        ("JP225", "Nikkei 225 Futures"),
-        ("DE40", "DAX 40 Index"),
-        ("UK100", "FTSE 100 Index"),
     ];
     for (sym, desc) in aliases {
         if (sym.contains(&term) || desc.to_uppercase().contains(&term))
@@ -2613,7 +2924,7 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
                 sym.to_string(),
                 desc.to_string(),
                 AssetType::Index,
-                50_000.0,
+                55_000.0,
             ));
         }
     }
@@ -2642,6 +2953,12 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
                 | "SGD"
                 | "HKD"
                 | "CNH"
+                | "BGN"
+                | "RON"
+                | "BRL"
+                | "INR"
+                | "KRW"
+                | "ILS"
                 | "XAU"
                 | "XAG"
         )
@@ -2656,8 +2973,30 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
             clean_fx.clone(),
             format!("{}/{} Spot", &clean_fx[..3], &clean_fx[3..]),
             AssetType::Forex,
-            60_000.0,
+            65_000.0,
         ));
+    } else if clean_fx.len() == 3 && is_ccy(&clean_fx) {
+        let majors = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "BGN"];
+        for other in majors {
+            if other != clean_fx {
+                let pair = if matches!(
+                    clean_fx.as_str(),
+                    "EUR" | "GBP" | "AUD" | "NZD" | "XAU" | "XAG"
+                ) {
+                    format!("{}{}", clean_fx, other)
+                } else {
+                    format!("{}{}", other, clean_fx)
+                };
+                if seen.insert(pair.clone()) {
+                    raw_items.push((
+                        pair.clone(),
+                        format!("{}/{} Spot", &pair[..3], &pair[3..]),
+                        AssetType::Forex,
+                        52_000.0,
+                    ));
+                }
+            }
+        }
     }
 
     let yf_host = ["query1", "finance", "yahoo", "com"].join(".");
@@ -2673,7 +3012,30 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
             (format!("{}%202x", term), "US&lang=en-US"),
         ]
     };
-    let w1_res = futures_util::future::join_all(queries.into_iter().map(|(q_str, reg)| {
+    let fh_fut = {
+        let c = client.clone();
+        let t = term.clone();
+        async move {
+            let fk = std::env::var("FINNHUB_API_KEY").ok()?;
+            if fk.trim().is_empty() {
+                return None;
+            }
+            let fh_url = format!(
+                "https://{}/api/v1/search?q={}&token={}",
+                ["finnhub", "io"].join("."),
+                t,
+                fk.trim()
+            );
+            c.get(&fh_url)
+                .send()
+                .await
+                .ok()?
+                .json::<serde_json::Value>()
+                .await
+                .ok()
+        }
+    };
+    let yf_fut = futures_util::future::join_all(queries.into_iter().map(|(q_str, reg)| {
         let c = client.clone();
         let h = yf_host.clone();
         async move {
@@ -2690,8 +3052,8 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
                 .await
                 .ok()
         }
-    }))
-    .await;
+    }));
+    let (w1_res, fh_res) = tokio::join!(yf_fut, fh_fut);
     for sp in w1_res.into_iter().flatten() {
         for item in sp.quotes.unwrap_or_default() {
             let Some(mut sym) = item.symbol else { continue };
@@ -2716,8 +3078,8 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
             let at = match item.quote_type.as_deref().unwrap_or("") {
                 "INDEX" | "FUTURE" => AssetType::Index,
                 "CRYPTOCURRENCY" => {
-                    let base = sym.split('-').next().unwrap_or("");
-                    if !sym.ends_with("-USD")
+                    let (base, quote) = sym.split_once('-').unwrap_or((sym.as_str(), ""));
+                    if !matches!(quote, "USD" | "EUR" | "GBP" | "JPY" | "CHF" | "CAD" | "AUD")
                         || !(2..=5).contains(&base.len())
                         || !base.chars().all(|c| c.is_ascii_uppercase())
                         || (base.len() == 5 && base.ends_with('X'))
@@ -2742,68 +3104,90 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
             }
         }
     }
-    if let Ok(fk) = std::env::var("FINNHUB_API_KEY")
-        && !fk.trim().is_empty()
+    if let Some(fv) = fh_res
+        && let Some(arr) = fv.get("result").and_then(|v| v.as_array())
     {
-        let fh_host = ["finnhub", "io"].join(".");
-        let fh_url = format!(
-            "https://{}/api/v1/search?q={}&token={}",
-            fh_host,
-            term,
-            fk.trim()
-        );
-        if let Ok(fr) = client.get(&fh_url).send().await
-            && let Ok(fv) = fr.json::<serde_json::Value>().await
-            && let Some(arr) = fv.get("result").and_then(|v| v.as_array())
-        {
-            for it in arr.iter().take(15) {
-                let sym = it
-                    .get("symbol")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim()
-                    .to_uppercase();
-                let desc = it
-                    .get("description")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let typ = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                if sym.is_empty()
-                    || sym.starts_with('^')
-                    || sym.contains(':')
-                    || (!sym.starts_with(&term) && !desc.to_uppercase().starts_with(&term))
-                {
-                    continue;
-                }
-                let at = match typ {
-                    "ETP" | "ETF" | "Common Stock" | "ADR" => AssetType::Stock,
-                    "Crypto" => AssetType::Crypto,
-                    "Forex" => AssetType::Forex,
-                    _ => continue,
-                };
-                if seen.insert(sym.clone()) {
-                    raw_items.push((sym, desc, at, 1_500.0));
-                }
+        for it in arr.iter().take(15) {
+            let sym = it
+                .get("symbol")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_uppercase();
+            let desc = it
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let typ = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if sym.is_empty()
+                || sym.starts_with('^')
+                || sym.contains(':')
+                || (!sym.starts_with(&term) && !desc.to_uppercase().contains(&term))
+            {
+                continue;
+            }
+            let at = match typ {
+                "ETP" | "ETF" | "Common Stock" | "ADR" => AssetType::Stock,
+                "Crypto" => AssetType::Crypto,
+                "Forex" => AssetType::Forex,
+                _ => continue,
+            };
+            let boost = if sym == term {
+                55_000.0
+            } else if matches!(typ, "Common Stock" | "ADR") && !sym.contains('.') {
+                35_000.0
+            } else {
+                12_000.0
+            };
+            if seen.insert(sym.clone()) {
+                raw_items.push((sym, desc, at, boost));
             }
         }
     }
     let mut search_terms: Vec<String> = vec![term.clone()];
+    let is_leveraged_name = |u: &str| -> bool {
+        u.contains("2X")
+            || u.contains("3X")
+            || u.contains("4X")
+            || u.contains("-1X")
+            || u.contains("-2X")
+            || u.contains("-3X")
+            || u.contains("LEVERAGE")
+            || u.contains("ULTRA")
+            || u.contains("DAILY")
+            || u.contains("SHORT ")
+            || u.contains(" INVERSE")
+            || u.contains("BULL")
+            || u.contains("BEAR")
+            || u.contains("GRANITESHARES")
+            || u.contains("DIREXION")
+            || u.contains("PROSHARES")
+            || u.contains("WISDOMTREE")
+            || u.contains("YIELDMAX")
+            || u.contains("YIELDBOOST")
+            || u.contains("WEEKLYPAY")
+    };
     let top_stock = raw_items
         .iter()
-        .find(|(s, _, at, _)| matches!(at, AssetType::Stock) && !s.contains('.') && s == &term)
+        .find(|(s, l, at, _)| {
+            matches!(at, AssetType::Stock)
+                && !s.contains('.')
+                && s == &term
+                && !is_leveraged_name(&l.to_uppercase())
+        })
         .or_else(|| {
             raw_items.iter().find(|(s, l, at, _)| {
                 let u = l.to_uppercase();
                 matches!(at, AssetType::Stock)
                     && !s.contains('.')
                     && s.len() <= 5
-                    && !["ETF", "ETP", "TRUST", "FUND", "INC."]
-                        .iter()
-                        .all(|_| false)
+                    && !is_leveraged_name(&u)
                     && !u.contains("ETF")
                     && !u.contains("ETP")
+                    && !u.contains("TRUST")
+                    && !u.contains("FUND")
                     && !u.contains("METALS")
             })
         });
@@ -2946,6 +3330,50 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
             }
         }
     }
+    for (_, lbl, at, _) in &raw_items {
+        if matches!(at, AssetType::Stock) && is_leveraged_name(&lbl.to_uppercase()) {
+            for tok in lbl.split(|c: char| !c.is_ascii_alphanumeric()) {
+                if (3..=5).contains(&tok.len())
+                    && tok.chars().all(|c| c.is_ascii_uppercase())
+                    && !matches!(
+                        tok,
+                        "ETF"
+                            | "ETP"
+                            | "ETN"
+                            | "PLC"
+                            | "INC"
+                            | "CORP"
+                            | "LTD"
+                            | "THE"
+                            | "FOR"
+                            | "AND"
+                            | "DAILY"
+                            | "LONG"
+                            | "SHORT"
+                            | "BULL"
+                            | "BEAR"
+                            | "ULTRA"
+                            | "CLASS"
+                            | "SHARES"
+                            | "TARGET"
+                            | "INDEX"
+                            | "TRUST"
+                            | "FUND"
+                            | "DIREXION"
+                            | "PROSHARES"
+                            | "GRANITESHARES"
+                            | "WISDOMTREE"
+                            | "LEVERAGE"
+                            | "YIELDMAX"
+                            | "STRATEGY"
+                    )
+                    && !search_terms.contains(&tok.to_string())
+                {
+                    search_terms.push(tok.to_string());
+                }
+            }
+        }
+    }
     let extra_terms = search_terms.clone();
     let mut w2_q = Vec::new();
     for et in &search_terms {
@@ -3022,6 +3450,9 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
             let base = sym.split('.').next().unwrap_or(sym);
             sym == &term
                 || base == term
+                || extra_terms
+                    .iter()
+                    .any(|et| (3..=5).contains(&et.len()) && base == et)
                 || up_l
                     .split(|c: char| !c.is_ascii_alphanumeric())
                     .any(|w| w == term || extra_terms.iter().any(|et| w == et))
@@ -3043,40 +3474,40 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
         let rank_tuple = |sym: &String, lbl: &String, _at: &AssetType, sc: &f64| {
             let up_l = lbl.to_uppercase();
             let base = sym.split('.').next().unwrap_or(sym);
-            let is_lev = up_l.contains("3X")
-                || up_l.contains("2X")
-                || up_l.contains("LEVERAGE")
-                || up_l.contains("ULTRA")
-                || up_l.contains("DAILY")
-                || up_l.contains("SHORT ")
-                || up_l.contains("BULL")
-                || up_l.contains("BEAR");
+            let is_lev = is_leveraged_name(&up_l);
             let is_fund = sym.contains("-USD.")
                 || up_l.contains("ECOSYSTEM")
                 || up_l.contains("AI LAB")
                 || up_l.contains("MACRO")
                 || up_l.contains("ACTIVE")
                 || up_l.contains("ETF")
-                || up_l.contains("YIELDBOOST")
-                || up_l.contains("WEEKLYPAY")
                 || up_l.contains("ENHANCED")
                 || up_l.contains("KURV")
                 || up_l.contains("ETP")
                 || up_l.contains("UCITS")
-                || up_l.contains("YIELDMAX")
                 || up_l.contains("INCOME")
                 || up_l.contains("STRATEGY")
                 || up_l.contains("CDR")
                 || up_l.contains("VALUE CHAIN")
                 || up_l.contains("DEPOSITARY");
-            let same_co = primary_brand.is_empty() || up_l.contains(&primary_brand);
-            let tier = if (sym == &term || (base == term && same_co)) && !is_lev && !is_fund {
+            let base_dash = sym.split('-').next().unwrap_or(sym);
+            let is_exact_non_stock = !matches!(_at, AssetType::Stock)
+                && (sym == &term || sym == &clean_fx || base_dash == term || up_l.contains(&term));
+            let is_synth_crypto = sym.contains("-USD.");
+            let same_co = !primary_brand.is_empty() && up_l.contains(&primary_brand);
+            let tier = if !is_synth_crypto
+                && (is_exact_non_stock
+                    || ((sym == &term || (base == term && same_co)) && !is_lev && !is_fund))
+            {
                 0
-            } else if same_co && !is_lev && !is_fund {
+            } else if !is_synth_crypto
+                && (matches!(_at, AssetType::Forex | AssetType::Index | AssetType::Crypto)
+                    || (same_co && !is_lev && !is_fund))
+            {
                 1
-            } else if is_lev {
+            } else if !is_synth_crypto && !is_lev && !is_fund {
                 2
-            } else if !is_fund {
+            } else if !is_synth_crypto && !is_lev && is_fund {
                 3
             } else {
                 4
@@ -3221,7 +3652,10 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
     let (raw_priced, figi_map) = tokio::join!(join_all(futs), figi_fut);
     let mut priced: Vec<SearchItem> = raw_priced
         .into_iter()
-        .filter(|it| it.price.is_some())
+        .filter(|it| {
+            it.price.is_some_and(|p| p > rust_decimal::Decimal::ZERO)
+                && !it.symbol.contains("-USD.")
+        })
         .collect();
     priced.retain(|it| {
         figi_map
@@ -3350,7 +3784,16 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
         let key = format!("{}|{}|{}|{}|{}", exch, it.currency, issuer, dir, mult);
         seen_dedup.insert(key)
     });
-    Json(priced)
+    let out_res = Json(priced);
+    if !out_res.0.is_empty()
+        && let Ok(mut g) = cache.lock()
+    {
+        if g.len() > 256 {
+            g.retain(|_, (ts, _)| ts.elapsed() < Duration::from_secs(60));
+        }
+        g.insert(term, (std::time::Instant::now(), out_res.0.clone()));
+    }
+    out_res
 }
 
 async fn verify_asset_live(
@@ -3391,25 +3834,28 @@ async fn verify_asset_live(
             (dec, None, Some(forex_market_status()))
         }
         AssetType::Crypto => {
-            let base = symbol
-                .trim_end_matches("USDT")
-                .trim_end_matches("USD")
-                .trim_end_matches('-');
+            let product = normalize_crypto_product(symbol);
             let host = ["api", "coinbase", "com"].join(".");
-            let url = format!("https://{}/v2/prices/{}-USD/spot", host, base);
-            let parsed = client
-                .get(&url)
-                .send()
-                .await
-                .map_err(|_| "Crypto feed unreachable.")?
-                .json::<CoinbaseSpotResp>()
-                .await
-                .map_err(|_| "Crypto symbol not found on Coinbase.")?;
-            let amt = parsed.data.ok_or("Crypto pair not supported.")?.amount;
-            let dec = Decimal::from_str(&amt).map_err(|_| "Invalid crypto price.")?;
-            if dec <= Decimal::ZERO {
-                return Err("Crypto price must be positive.".into());
-            }
+            let url = format!("https://{}/v2/prices/{}/spot", host, product);
+            let cb_dec = if let Ok(resp) = client.get(&url).send().await
+                && let Ok(parsed) = resp.json::<CoinbaseSpotResp>().await
+                && let Some(d) = parsed.data
+                && let Ok(dec) = Decimal::from_str(&d.amount)
+                && dec > Decimal::ZERO
+            {
+                Some(dec)
+            } else {
+                None
+            };
+            let dec = if let Some(d) = cb_dec {
+                d
+            } else if let Some((yf_dec, _, _, _, _, _)) = fetch_yahoo_quote(&client, &product).await
+                && yf_dec > Decimal::ZERO
+            {
+                yf_dec
+            } else {
+                return Err(format!("Crypto pair '{}' not supported.", product));
+            };
             (dec, None, Some("24/7".into()))
         }
         AssetType::Stock => {
@@ -3813,18 +4259,235 @@ struct NewsQuery {
     symbol: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 struct NewsItem {
     title: String,
     publisher: String,
     link: String,
     pub_date: String,
+    summary: String,
+    image: Option<String>,
     #[serde(skip_serializing)]
     ts: i64,
 }
 
-fn parse_rfc2822_ts(d: &str) -> i64 {
-    let parts: Vec<&str> = d.split_whitespace().collect();
+fn decode_html_entities(s: &str) -> String {
+    let base = s
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&mdash;", "—")
+        .replace("&ndash;", "–")
+        .replace("&rsquo;", "'")
+        .replace("&lsquo;", "'")
+        .replace("&rdquo;", "\"")
+        .replace("&ldquo;", "\"");
+    let mut out = String::with_capacity(base.len());
+    let mut rest = base.as_str();
+    while let Some(idx) = rest.find("&#") {
+        out.push_str(&rest[..idx]);
+        let after = &rest[idx + 2..];
+        if let Some(semi) = after.find(';')
+            && semi <= 8
+        {
+            let num_str = &after[..semi];
+            let code = if let Some(hex) = num_str
+                .strip_prefix('x')
+                .or_else(|| num_str.strip_prefix('X'))
+            {
+                u32::from_str_radix(hex, 16).ok()
+            } else {
+                num_str.parse::<u32>().ok()
+            };
+            if let Some(ch) = code.and_then(char::from_u32) {
+                out.push(ch);
+                rest = &after[semi + 1..];
+                continue;
+            }
+        }
+        out.push_str("&#");
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn strip_block_tag(html: &str, tag: &str) -> String {
+    let open_pat = format!("<{}", tag);
+    let close_pat = format!("</{}>", tag);
+    let mut cur = html.to_string();
+    loop {
+        let lower = cur.to_ascii_lowercase();
+        let Some(start) = lower.find(&open_pat) else {
+            break;
+        };
+        let Some(end_rel) = lower[start..].find(&close_pat) else {
+            cur.truncate(start);
+            break;
+        };
+        cur.replace_range(start..start + end_rel + close_pat.len(), " ");
+    }
+    cur
+}
+
+fn clean_rss_summary(raw: &str) -> String {
+    let no_style = strip_block_tag(raw, "style");
+    let no_script = strip_block_tag(&no_style, "script");
+    let mut out = String::with_capacity(no_script.len());
+    let mut in_tag = false;
+    for ch in no_script.chars() {
+        if ch == '<' {
+            in_tag = true;
+            out.push(' ');
+        } else if ch == '>' {
+            in_tag = false;
+        } else if !in_tag {
+            out.push(ch);
+        }
+    }
+    let mut norm = decode_html_entities(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    for cut_marker in [
+        "Show Conversation",
+        "Advertisement",
+        "BACK TO TOP",
+        "A Dow Jones Company",
+        "Photo:",
+        "(Photo subject",
+        "Read more:",
+        "See also:",
+    ] {
+        if let Some(idx) = norm.find(cut_marker) {
+            norm.truncate(idx);
+            norm = norm.trim().to_string();
+        }
+    }
+
+    // Keep at most 2 real sentences, ignoring abbreviations (U.S., U.K., Mr., etc.) and decimals
+    let mut sent_cnt = 0;
+    let mut end_idx = norm.len();
+    for (i, ch) in norm.char_indices() {
+        if matches!(ch, '.' | '!' | '?') {
+            let after = &norm[i + ch.len_utf8()..];
+            let next_ok = after
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_whitespace() || c == '"' || c == '”' || c == '’');
+            if !next_ok || i < 25 {
+                continue;
+            }
+            if ch == '.' {
+                let before = &norm[..i];
+                let last_word = before.split_whitespace().last().unwrap_or("");
+                let lw = last_word.trim_start_matches(['"', '“', '(', '‘']);
+                // Skip single-letter initials / acronyms like U.S., U.K., E.U., A.I.
+                if lw.len() <= 3 && lw.chars().all(|c| c.is_ascii_alphabetic() || c == '.') {
+                    continue;
+                }
+                if matches!(
+                    lw.to_ascii_lowercase().as_str(),
+                    "mr" | "mrs"
+                        | "ms"
+                        | "dr"
+                        | "prof"
+                        | "st"
+                        | "vs"
+                        | "inc"
+                        | "corp"
+                        | "ltd"
+                        | "co"
+                        | "gov"
+                        | "sen"
+                        | "rep"
+                        | "gen"
+                        | "jan"
+                        | "feb"
+                        | "mar"
+                        | "apr"
+                        | "aug"
+                        | "sept"
+                        | "oct"
+                        | "nov"
+                        | "dec"
+                        | "est"
+                        | "approx"
+                ) {
+                    continue;
+                }
+            }
+            sent_cnt += 1;
+            if sent_cnt >= 2 {
+                end_idx = i + ch.len_utf8();
+                break;
+            }
+        }
+    }
+    let sliced = norm[..end_idx].trim();
+    if sliced.chars().count() <= 325 {
+        return sliced.to_string();
+    }
+    let mut cut: String = sliced.chars().take(320).collect();
+    if let Some(sp) = cut.rfind(' ')
+        && sp > 140
+    {
+        cut.truncate(sp);
+    }
+    format!("{}…", cut.trim_end_matches([',', ';', ':', '-', ' ']))
+}
+
+fn normalize_img_url(raw: &str, page_url: &str) -> Option<String> {
+    let u = raw.trim().replace("&amp;", "&");
+    if u.is_empty() {
+        return None;
+    }
+    if u.starts_with("http://") || u.starts_with("https://") {
+        Some(u)
+    } else if u.starts_with("//") {
+        Some(format!("https:{}", u))
+    } else if u.starts_with('/') {
+        let rest = page_url.split("://").nth(1)?;
+        let scheme = page_url.split("://").next().unwrap_or("https");
+        let host = rest.split('/').next()?;
+        Some(format!("{}://{}{}", scheme, host, u))
+    } else {
+        None
+    }
+}
+
+fn extract_rss_image(chunk: &str) -> Option<String> {
+    for pat in ["media:content", "media:thumbnail", "enclosure", "<img"] {
+        if let Some(pos) = chunk.find(pat) {
+            let sub = &chunk[pos..chunk.len().min(pos + 500)];
+            for (attr, q) in [
+                (r#"url=""#, '"'),
+                (r#"src=""#, '"'),
+                ("url='", '\''),
+                ("src='", '\''),
+            ] {
+                if let Some(a) = sub.find(attr) {
+                    let rest = &sub[a + attr.len()..];
+                    if let Some(e) = rest.find(q) {
+                        let u = rest[..e].trim();
+                        if u.starts_with("http://") || u.starts_with("https://") {
+                            return Some(u.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_rfc2822_ts(s: &str) -> i64 {
+    let parts: Vec<&str> = s.split_whitespace().collect();
     if parts.len() < 5 {
         return 0;
     }
@@ -3846,14 +4509,11 @@ fn parse_rfc2822_ts(d: &str) -> i64 {
     };
     let year: i64 = parts[3].parse().unwrap_or(0);
     let hms: Vec<i64> = parts[4].split(':').filter_map(|x| x.parse().ok()).collect();
-    if year < 1970 || day <= 0 || hms.len() < 3 {
+    if hms.len() < 3 || year < 1970 {
         return 0;
     }
-    let (y, m) = if mon <= 2 {
-        (year - 1, mon + 9)
-    } else {
-        (year, mon - 3)
-    };
+    let y = year - if mon <= 2 { 1 } else { 0 };
+    let m = mon + if mon <= 2 { 9 } else { -3 };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
     let doy = (153 * m + 2) / 5 + day - 1;
@@ -3875,22 +4535,223 @@ fn extract_tag(xml: &str, tag: &str) -> Option<String> {
         .unwrap_or(raw)
         .replace("&amp;", "&")
         .replace("&quot;", "\"")
-        .replace("&apos;", "'");
+        .replace("&apos;", "'")
+        .replace("&#39;", "'");
     Some(cleaned.trim().to_string())
 }
 
+fn extract_meta_content(html: &str, prop: &str) -> Option<String> {
+    let low = html.to_ascii_lowercase();
+    let needle = prop.to_ascii_lowercase();
+    let mut pos = 0;
+    while let Some(idx) = low[pos..].find(&needle) {
+        let abs = pos + idx;
+        let tag_start = html[..abs].rfind('<').unwrap_or(abs);
+        let tag_end = html[abs..]
+            .find('>')
+            .map(|x| abs + x + 1)
+            .unwrap_or(html.len());
+        let tag = &html[tag_start..tag_end];
+        if tag.to_ascii_lowercase().starts_with("<meta") {
+            let tlow = tag.to_ascii_lowercase();
+            if let Some(cidx) = tlow.find("content=") {
+                let rest = tag[cidx + 8..].trim_start();
+                let q = rest.chars().next()?;
+                if q == '"' || q == '\'' {
+                    let inner = &rest[1..];
+                    if let Some(endq) = inner.find(q) {
+                        let val = inner[..endq].trim();
+                        if !val.is_empty() {
+                            return Some(val.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        pos = tag_end;
+    }
+    None
+}
+
+async fn enrich_news_og(items: &mut [NewsItem]) {
+    let og_client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .timeout(Duration::from_millis(2200))
+        .build()
+        .unwrap();
+    let mut futs = Vec::new();
+    for (idx, it) in items.iter().enumerate().take(18) {
+        if it.image.is_none() || it.summary.len() < 280 {
+            let url = it.link.clone();
+            let cl = og_client.clone();
+            futs.push(tokio::spawn(async move {
+                let html = cl
+                    .get(&url)
+                    .header(
+                        "Accept",
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    )
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .send()
+                    .await
+                    .ok()?
+                    .text()
+                    .await
+                    .ok()?;
+                let is_generic = |u: &str| {
+                    let l = u.to_ascii_lowercase();
+                    l.contains("yahoo_finance_en")
+                        || l.contains("rz/stage")
+                        || l.contains("financev2")
+                        || l.contains("default-logo")
+                        || l.contains("brand-logo")
+                        || l.contains("resizefill_h48")
+                };
+                let body_slice = html.as_str();
+                let img = extract_meta_content(body_slice, "og:image")
+                    .or_else(|| extract_meta_content(body_slice, "twitter:image"))
+                    .and_then(|u| normalize_img_url(&u, &url))
+                    .filter(|u| !is_generic(u));
+
+                let extract_json_field = |key: &str| -> Option<String> {
+                    let pat = format!("\"{}\":\"", key);
+                    let mut off = 0;
+                    while let Some(rel) = body_slice[off..].find(&pat) {
+                        let start = off + rel + pat.len();
+                        let rest = &body_slice[start..body_slice.len().min(start + 8000)];
+                        let mut end = 0;
+                        let bytes = rest.as_bytes();
+                        while end < bytes.len() {
+                            if bytes[end] == b'"' && (end == 0 || bytes[end - 1] != b'\\') {
+                                break;
+                            }
+                            end += 1;
+                        }
+                        let raw = rest[..end]
+                            .replace("\\\"", "\"")
+                            .replace("\\n", " ")
+                            .replace("\\r", " ")
+                            .replace("\\u0026", "&");
+                        let cleaned = clean_rss_summary(&raw);
+                        let cl = cleaned.to_ascii_lowercase();
+                        if cleaned.len() >= 45
+                            && !cleaned.contains('{')
+                            && !cleaned.contains(".css-")
+                            && !cl.contains("cookies")
+                            && !cl.contains("javascript")
+                        {
+                            return Some(cleaned);
+                        }
+                        off = start + end;
+                    }
+                    None
+                };
+
+                let meta_desc = extract_meta_content(body_slice, "og:description")
+                    .or_else(|| extract_meta_content(body_slice, "twitter:description"))
+                    .or_else(|| extract_meta_content(body_slice, "description"))
+                    .map(|d| clean_rss_summary(&d))
+                    .filter(|d| d.len() >= 35);
+
+                let extract_article_lead = || -> Option<String> {
+                    let lower = body_slice.to_ascii_lowercase();
+                    let start_pos = lower
+                        .find("<article")
+                        .or_else(|| lower.find("<h1"))
+                        .unwrap_or(0);
+                    let mut off = start_pos;
+                    let mut paras = Vec::new();
+                    let mut total_len = 0usize;
+                    while let Some(rel) = lower[off..].find("<p") {
+                        let p_start = off + rel;
+                        let Some(gt_rel) = lower[p_start..].find('>') else {
+                            break;
+                        };
+                        let gt = p_start + gt_rel + 1;
+                        let Some(end_rel) = lower[gt..].find("</p>") else {
+                            break;
+                        };
+                        let p_end = gt + end_rel;
+                        let cleaned = clean_rss_summary(&body_slice[gt..p_end]);
+                        let cl = cleaned.to_ascii_lowercase();
+                        if cleaned.len() >= 65
+                            && cleaned.ends_with(['.', '!', '?', '"', '”'])
+                            && !cleaned.contains('{')
+                            && !cleaned.contains(".css-")
+                            && !cl.contains("cookie")
+                            && !cl.contains("subscribe")
+                            && !cl.contains("sign up")
+                            && !cl.contains("member login")
+                            && !cl.contains("search for a company")
+                            && !cl.contains("all rights reserved")
+                            && !cl.contains("privacy policy")
+                            && !cl.contains("watch live")
+                        {
+                            total_len += cleaned.len();
+                            paras.push(cleaned);
+                            if paras.len() >= 3 || total_len >= 480 {
+                                break;
+                            }
+                        }
+                        off = p_end + 4;
+                    }
+                    (!paras.is_empty()).then(|| paras.join(" "))
+                };
+                let article_lead =
+                    extract_article_lead().or_else(|| extract_json_field("description"));
+                let desc = match (meta_desc, article_lead) {
+                    (Some(m), Some(a)) if m.len() < 180 && a.len() > 60 => {
+                        let m_head = &m[..m.len().min(28)].to_ascii_lowercase();
+                        if a.to_ascii_lowercase().contains(m_head) {
+                            Some(clean_rss_summary(&a))
+                        } else {
+                            Some(clean_rss_summary(&format!("{} {}", m, a)))
+                        }
+                    }
+                    (Some(m), _) => Some(clean_rss_summary(&m)),
+                    (None, Some(a)) => Some(clean_rss_summary(&a)),
+                    (None, None) => None,
+                };
+                Some((idx, img, desc))
+            }));
+        }
+    }
+    for f in futs {
+        if let Ok(Some((idx, img, desc))) = f.await
+            && let Some(it) = items.get_mut(idx)
+        {
+            if it.image.is_none() {
+                it.image = img;
+            }
+            if let Some(d) = desc
+                && d.len() > it.summary.len()
+            {
+                it.summary = d;
+            }
+        }
+    }
+}
+
 async fn get_news(Query(nq): Query<NewsQuery>) -> Json<Vec<NewsItem>> {
-    let sym = nq.symbol.unwrap_or_default().trim().to_uppercase();
-    let is_fx = sym.len() == 6 && sym.chars().all(|c| c.is_ascii_alphabetic());
-    let rss_sym = if sym.is_empty() {
-        "^GSPC,EURUSD=X,GC=F,BTC-USD".to_string()
-    } else if is_fx {
-        format!("{}=X", sym)
-    } else {
-        sym.clone()
-    };
+    let raw_sym = nq.symbol.unwrap_or_default().trim().to_uppercase();
+    let sym = raw_sym.trim_end_matches("=X").replace(['/', '-', ' '], "");
+    let is_fx = sym.len() == 6
+        && sym.chars().all(|c| c.is_ascii_alphabetic())
+        && !sym.starts_with("BTC")
+        && !sym.starts_with("ETH")
+        && !sym.starts_with("SOL")
+        && !sym.starts_with("XRP")
+        && !sym.starts_with("XAU")
+        && !sym.starts_with("XAG");
+    let is_crypto = sym.contains("BTC")
+        || sym.contains("ETH")
+        || sym.contains("SOL")
+        || sym.contains("XRP")
+        || sym.contains("DOGE")
+        || sym.contains("ADA");
     let client = reqwest::Client::builder()
-        .user_agent("Mozilla/5.0")
+        .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
@@ -3898,96 +4759,282 @@ async fn get_news(Query(nq): Query<NewsQuery>) -> Json<Vec<NewsItem>> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    let min_ts = now_ts - 14 * 86400;
-    let mut items = Vec::new();
+    let min_ts = now_ts - 10 * 86400;
 
-    let y_base = ["https://feeds", "finance", "yahoo", "com/rss/2.0/headline"].join(".");
-    if let Ok(rss_url) = reqwest::Url::parse_with_params(
-        &y_base,
-        &[("s", rss_sym.as_str()), ("region", "US"), ("lang", "en-US")],
-    ) && let Ok(resp) = client.get(rss_url).send().await
-        && let Ok(xml) = resp.text().await
-    {
-        for chunk in xml.split("<item>").skip(1).take(24) {
-            if let (Some(title), Some(link)) =
-                (extract_tag(chunk, "title"), extract_tag(chunk, "link"))
-                && !title.is_empty()
-                && !link.is_empty()
-            {
-                let pub_date = extract_tag(chunk, "pubDate").unwrap_or_default();
-                let ts = parse_rfc2822_ts(&pub_date);
-                if ts == 0 || ts >= min_ts {
-                    items.push(NewsItem {
-                        title,
-                        publisher: "Yahoo Finance".to_string(),
-                        link,
-                        pub_date,
-                        ts,
-                    });
-                }
-            }
-        }
+    let _ = (is_fx, is_crypto);
+    let feeds: Vec<(&str, String)> = vec![
+        (
+            "CNBC",
+            "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
+                .to_string(),
+        ),
+        ("FXStreet", "https://www.fxstreet.com/rss/news".to_string()),
+        (
+            "MarketWatch",
+            "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines".to_string(),
+        ),
+        (
+            "InvestingLive",
+            "https://www.investinglive.com/feed/news".to_string(),
+        ),
+        (
+            "CNBC",
+            "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664"
+                .to_string(),
+        ),
+        (
+            "MarketWatch",
+            "https://feeds.content.dowjones.io/public/rss/mw_marketpulse".to_string(),
+        ),
+    ];
+    let mut futs = Vec::new();
+    for (pub_name, url) in feeds {
+        let cl = client.clone();
+        futs.push(tokio::spawn(async move {
+            let xml = cl.get(&url).send().await.ok()?.text().await.ok()?;
+            Some((pub_name, xml))
+        }));
     }
 
-    if items.len() < 12 {
-        let gq = if sym.is_empty() {
-            "Federal Reserve ECB inflation forex stock market when:3d".to_string()
-        } else if is_fx {
-            format!("{}/{} OR {} forex when:3d", &sym[..3], &sym[3..], sym)
-        } else {
-            format!(
-                "{} stock OR market news when:3d",
-                sym.split('.').next().unwrap_or(&sym)
-            )
-        };
-        let g_base = ["https://news", "google", "com/rss/search"].join(".");
-        if let Ok(g_url) = reqwest::Url::parse_with_params(
-            &g_base,
-            &[
-                ("q", gq.as_str()),
-                ("hl", "en-US"),
-                ("gl", "US"),
-                ("ceid", "US:en"),
-            ],
-        ) && let Ok(resp) = client.get(g_url).send().await
-            && let Ok(xml) = resp.text().await
-        {
-            for chunk in xml.split("<item>").skip(1).take(24) {
-                if let (Some(raw_title), Some(link)) =
+    let mut all_items = Vec::new();
+    for f in futs {
+        if let Ok(Some((pub_name, xml))) = f.await {
+            for chunk in xml.split("<item>").skip(1).take(25) {
+                if let (Some(title), Some(link)) =
                     (extract_tag(chunk, "title"), extract_tag(chunk, "link"))
-                    && !raw_title.is_empty()
+                    && !title.is_empty()
                     && !link.is_empty()
                 {
-                    let (title, publisher) = match raw_title.rsplit_once(" - ") {
-                        Some((t, p)) => (t.trim().to_string(), p.trim().to_string()),
-                        None => (raw_title, "Market News".to_string()),
+                    let raw_title = decode_html_entities(&title);
+                    let (title, item_pub) = if (pub_name == "FX Wire"
+                        || pub_name == "Crypto Wire"
+                        || pub_name == "Market Wire")
+                        && let Some(dash) = raw_title.rfind(" - ")
+                    {
+                        let p_src = raw_title[dash + 3..].trim();
+                        let t_clean = raw_title[..dash].trim();
+                        if !p_src.is_empty() && p_src.len() <= 38 && !t_clean.is_empty() {
+                            (t_clean.to_string(), p_src.to_string())
+                        } else {
+                            (raw_title, pub_name.to_string())
+                        }
+                    } else {
+                        (raw_title, pub_name.to_string())
                     };
+                    let tl = title.to_ascii_lowercase();
+                    if tl.contains("moneyist")
+                        || tl.contains("66-year-old")
+                        || tl.contains("nurse")
+                        || tl.contains("facing down retirement")
+                        || tl.contains("social security")
+                        || tl.contains("my husband")
+                        || tl.contains("my wife")
+                        || tl.contains("married for")
+                        || tl.contains("put my only son")
+                        || tl.contains("am i a hypocrite")
+                        || tl.contains("cramer")
+                        || tl.contains("retirement fund")
+                    {
+                        continue;
+                    }
                     let pub_date = extract_tag(chunk, "pubDate").unwrap_or_default();
                     let ts = parse_rfc2822_ts(&pub_date);
-                    if ts == 0 || ts >= min_ts {
-                        let key: String = title.to_lowercase().chars().take(48).collect();
-                        if !items
-                            .iter()
-                            .any(|x| x.title.to_lowercase().starts_with(&key))
-                        {
-                            items.push(NewsItem {
-                                title,
-                                publisher,
-                                link,
-                                pub_date,
-                                ts,
-                            });
+                    if ts > 0 && ts < min_ts {
+                        continue;
+                    }
+                    let summary = extract_tag(chunk, "description")
+                        .or_else(|| extract_tag(chunk, "content:encoded"))
+                        .map(|d| clean_rss_summary(&d))
+                        .unwrap_or_default();
+                    let img_from_html = chunk.find("<img").and_then(|i| {
+                        let r = &chunk[i..chunk.len().min(i + 500)];
+                        let pos = r.find("src=")? + 4;
+                        let after = r[pos..].trim_start();
+                        let q = after.chars().next()?;
+                        if q == '"' || q == '\'' {
+                            let inner = &after[1..];
+                            let e = inner.find(q)?;
+                            normalize_img_url(&inner[..e], &link)
+                        } else {
+                            let e = after.find([' ', '>', '"', '\'']).unwrap_or(after.len());
+                            normalize_img_url(&after[..e], &link)
                         }
+                    });
+                    let image = extract_rss_image(chunk)
+                        .and_then(|u| normalize_img_url(&u, &link))
+                        .or(img_from_html)
+                        .filter(|u| {
+                            let l = u.to_ascii_lowercase();
+                            !l.contains("yahoo_finance_en")
+                                && !l.contains("rz/stage")
+                                && !l.contains("financev2")
+                                && !l.contains("default-logo")
+                        });
+                    let key: String = title.to_lowercase().chars().take(42).collect();
+                    if !all_items
+                        .iter()
+                        .any(|x: &NewsItem| x.title.to_lowercase().starts_with(&key))
+                    {
+                        all_items.push(NewsItem {
+                            title,
+                            publisher: item_pub,
+                            link,
+                            pub_date,
+                            summary,
+                            image,
+                            ts,
+                        });
                     }
                 }
             }
         }
     }
 
-    items.sort_by_key(|a| std::cmp::Reverse(a.ts));
-    items.truncate(24);
+    let domain_filtered: Vec<NewsItem> = if is_fx {
+        all_items
+            .iter()
+            .filter(|it| {
+                let hay = format!("{} {}", it.title, it.summary).to_uppercase();
+                [
+                    "EUR",
+                    "USD",
+                    "JPY",
+                    "GBP",
+                    "CHF",
+                    "AUD",
+                    "CAD",
+                    "NZD",
+                    "CNY",
+                    "FOREX",
+                    "FX",
+                    "CURRENCY",
+                    "CURRENCIES",
+                    "DOLLAR",
+                    "EURO",
+                    "YEN",
+                    "POUND",
+                    "FED",
+                    "ECB",
+                    "BOJ",
+                    "BOE",
+                    "CENTRAL BANK",
+                    "INTEREST RATE",
+                    "INFLATION",
+                    "YIELD",
+                    "TREASURY",
+                    "TARIFF",
+                    "TRADE",
+                ]
+                .iter()
+                .any(|kw| hay.contains(kw))
+            })
+            .cloned()
+            .collect()
+    } else if is_crypto {
+        all_items
+            .iter()
+            .filter(|it| {
+                let hay = format!("{} {}", it.title, it.summary).to_uppercase();
+                [
+                    "BTC",
+                    "BITCOIN",
+                    "ETH",
+                    "ETHEREUM",
+                    "SOL",
+                    "SOLANA",
+                    "XRP",
+                    "RIPPLE",
+                    "CRYPTO",
+                    "BLOCKCHAIN",
+                    "TOKEN",
+                    "DEFI",
+                    "STABLECOIN",
+                    "BINANCE",
+                    "COINBASE",
+                    "ALTCOIN",
+                    "WEB3",
+                ]
+                .iter()
+                .any(|kw| hay.contains(kw))
+            })
+            .cloned()
+            .collect()
+    } else {
+        all_items.clone()
+    };
+    let mut all_items = if domain_filtered.len() >= 3 {
+        domain_filtered
+    } else {
+        all_items
+    };
+    all_items.sort_by_key(|a| std::cmp::Reverse(a.ts));
+    let mut by_pub: std::collections::BTreeMap<String, std::collections::VecDeque<NewsItem>> =
+        std::collections::BTreeMap::new();
+    for it in all_items {
+        by_pub
+            .entry(it.publisher.clone())
+            .or_default()
+            .push_back(it);
+    }
+    let mut all_items = Vec::new();
+    loop {
+        let mut added = false;
+        for q in by_pub.values_mut() {
+            if let Some(it) = q.pop_front() {
+                all_items.push(it);
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+
+    let mut items = if sym.is_empty() {
+        all_items
+    } else {
+        let kw1 = if is_fx {
+            sym[..3].to_string()
+        } else {
+            sym.split('.').next().unwrap_or(&sym).to_string()
+        };
+        let kw2 = if is_fx {
+            sym[3..].to_string()
+        } else {
+            String::new()
+        };
+        let matched: Vec<NewsItem> = all_items
+            .iter()
+            .filter(|it| {
+                let hay = format!("{} {}", it.title, it.summary).to_uppercase();
+                hay.contains(&kw1) || (!kw2.is_empty() && hay.contains(&kw2))
+            })
+            .cloned()
+            .collect();
+        if matched.len() >= 3 {
+            matched
+        } else {
+            all_items
+        }
+    };
+
+    items.truncate(18);
+    enrich_news_og(&mut items).await;
+
+    items.retain(|it| it.summary.len() >= 45);
+    let mut seen_imgs = std::collections::HashSet::new();
+    for it in &mut items {
+        if let Some(ref u) = it.image {
+            let sig = u.split('?').next().unwrap_or(u).to_ascii_lowercase();
+            if !seen_imgs.insert(sig) {
+                it.image = None;
+            }
+        }
+    }
+
     Json(items)
 }
+
 #[derive(Deserialize)]
 struct BulkImportRequest {
     items: Vec<CreateHoldingRequest>,
@@ -4313,6 +5360,13 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/api/auth/demo/reset", post(auth_demo_reset))
         .route("/api/auth/demo/clear", post(auth_demo_clear))
         .route("/api/auth/logout", post(auth_logout))
+        .route("/api/account", get(get_account).delete(delete_account))
+        .route(
+            "/api/account/profile",
+            axum::routing::put(update_account_profile),
+        )
+        .route("/api/account/password", post(change_account_password))
+        .route("/api/account/sessions", delete(revoke_other_sessions))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             sliding_session_cookie,
