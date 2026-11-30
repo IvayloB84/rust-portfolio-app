@@ -30,7 +30,8 @@
 | `GET` | `/portfolio/api/trades` | `?base=EUR\|USD` | Lists closed trades with `realized_pnl` (native) and `converted_pnl` (user display currency). |
 | `GET` | `/portfolio/api/search` | `?q=AAPL` | Symbol autocomplete across Yahoo Finance & static index/FX catalog. |
 | `GET` | `/portfolio/api/history` | `?symbol=...&asset_type=...&range=1d` | OHLC candles (with `1d -> 5d -> 1mo` fallback), 52-week range, and 14-day ATR (pips for Forex). |
-| `GET` | `/portfolio/api/news` | `?symbol=...` | Up to 24 deduplicated macro or instrument-specific headlines merged from Yahoo Finance RSS & Google News RSS. |
+| `GET` | `/portfolio/api/equity` | `?range=5d\|1mo\|6mo\|1y&bench=^GSPC\|BTC-USD` | Historical portfolio performance time-series overlaid against S&P 500 or BTC-USD benchmark. |
+| `GET` | `/portfolio/api/news` | `?symbol=...` | Multi-source Economic & Market News feed (`CNBC`, `FXStreet`, `MarketWatch`, `InvestingLive`, plus Yahoo Finance). |
 | `WS` | `/portfolio/ws/prices` | Server pushes `Vec<PriceTick>` | Broadcasts live price ticks and triggers `process_symbol_triggers` on every update. |
 
 ## 5. External Market Data Providers (Upstream APIs)
@@ -43,4 +44,5 @@
 - **Swissquote Live Forex Feed (`forex-data-feed.swissquote.com`):**
   - Sub-second BBO bid/ask quotes for all major/minor/exotic FX pairs (`GET /public-quotes/bboquotes/instrument/{BASE}/{QUOTE}`), paired with global FX weekend market-hours detection (`Fri 22:00 UTC` – `Sun 22:00 UTC`).
 - **Binance Public Spot Stream (`wss://stream.binance.com:9443`):**
+  - Real-time 24/7 WebSocket ticker stream (`{pair}@ticker`) for USD and non-USD crypto pairs (`BTCUSDT`, `ETHUSDT`, `SOL-EUR`, `BTC-GBP`, etc.).
   - Real-time 24/7 WebSocket ticker stream (`{pair}@ticker`) for major Crypto pairs (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, etc.).
