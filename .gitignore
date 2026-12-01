@@ -67,3 +67,5 @@ cloudflared.log
 
 # Local helper scripts
 *.sh
+HANDOFF.md
+TODO.md

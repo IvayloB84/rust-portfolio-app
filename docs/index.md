@@ -42,3 +42,6 @@
 ### Latest Updates (Nov 30, 2026)
 - **Non-USD Crypto Pairs & Macro News:** Full support for `SOL-EUR`, `BTC-GBP`, and non-USD crypto crosses alongside multi-source macro news (`CNBC`, `FXStreet`, `MarketWatch`, `InvestingLive`).
 - **Portfolio Analytics & Responsive UI:** Edge-to-edge Equity Curve with `⤢ Bigger View` (`520px`), ` | ` separators, dedicated `Live Price` & `Status` columns, converted `EUR`/`USD` Forex `SL / TP` risk/reward boxes, high-contrast KPI cards, and tablet/landscape phone layouts.
+- **Global Market Intelligence & Targeted Catalysts (`/portfolio/api/market-intel`)**: Live News, FMP/EODHD Dividends, FMP Earnings Call Transcripts, and per-instrument EET Catalyst Schedule with Forecast/Previous/Actual Δ% summary modals.
+- **Cash Ledger & TWR (`/portfolio/api/cash`)**: Multi-currency deposits, withdrawals, inter-portfolio transfers, immutable audit reversals, and Time-Weighted Return (`TWR %`).
+- **Encrypted Admin Settings & Auth**: AES-256-GCM encrypted runtime API keys (`FINNHUB_API_KEY`, `FMP_API_KEY`, `EODHD_API_KEY`), 6-digit email verification, and 5-slide visual landing showcase with Demo-to-Account migration.

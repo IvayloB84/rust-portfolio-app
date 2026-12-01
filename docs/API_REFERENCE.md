@@ -46,3 +46,12 @@
 - **Binance Public Spot Stream (`wss://stream.binance.com:9443`):**
   - Real-time 24/7 WebSocket ticker stream (`{pair}@ticker`) for USD and non-USD crypto pairs (`BTCUSDT`, `ETHUSDT`, `SOL-EUR`, `BTC-GBP`, etc.).
   - Real-time 24/7 WebSocket ticker stream (`{pair}@ticker`) for major Crypto pairs (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, etc.).
+
+## Market Intelligence, Cash Ledger & Admin Keys
+
+| Method | Path | Body / Params | Description |
+|---|---|---|---|
+| `GET` | `/portfolio/api/market-intel` | `?symbols=AAPL,USDJPY` | Return FMP/EODHD dividends, FMP earnings transcripts & targeted EET catalysts. |
+| `GET` / `POST` | `/portfolio/api/cash` | `{ portfolio_id, entry_type, amount, currency, note }` | List or record `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`, `DIVIDEND` & compute TWR %. |
+| `POST` | `/portfolio/api/cash/{id}/reverse` | — | Record an immutable audit reversal entry for a cash ledger transaction. |
+| `GET` / `PUT` | `/portfolio/api/admin/api-keys` | `{ finnhub_api_key?, fmp_api_key?, eodhd_api_key? }` | Admin-only masked status & AES-256-GCM encrypted SQLite `app_settings` storage. |
