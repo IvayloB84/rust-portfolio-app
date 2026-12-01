@@ -1,3 +1,4 @@
+mod security;
 use axum::http::{
     HeaderMap,
     header::{COOKIE, SET_COOKIE},
@@ -115,7 +116,107 @@ struct PortfolioSummary {
     total_realized_pnl: Decimal,
     total_daily_pnl: Decimal,
     total_dividends: Decimal,
+    cash_balance: Decimal,
+    net_deposits: Decimal,
+    total_account_value: Decimal,
+    twr_pct: Decimal,
     update_interval_secs: u64,
+}
+
+#[derive(Deserialize)]
+struct VerifyEmailReq {
+    code: String,
+}
+
+async fn is_first_admin(db: &SqlitePool, user: &AuthUser) -> bool {
+    if user.provider == "demo" {
+        return false;
+    }
+    let min_id: Option<i64> =
+        sqlx::query_scalar("SELECT MIN(id) FROM users WHERE provider != 'demo'")
+            .fetch_optional(db)
+            .await
+            .ok()
+            .flatten();
+    min_id == Some(user.id)
+}
+
+async fn send_email_verification_code(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !is_first_admin(&state.db, &user).await {
+        return (StatusCode::FORBIDDEN, "Administrator verification only").into_response();
+    }
+    let code = security::generate_6digit_code();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let _ = sqlx::query(
+        "INSERT INTO email_verifications (user_id, code, expires_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET code = excluded.code, expires_at = excluded.expires_at",
+    )
+    .bind(user.id)
+    .bind(&code)
+    .bind(now + 600)
+    .execute(&state.db)
+    .await;
+    if std::env::var("SMTP_HOST")
+        .map(|s| s.trim().is_empty())
+        .unwrap_or(true)
+    {
+        eprintln!("ADMIN EMAIL VERIFICATION CODE for {}: {}", user.email, code);
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    match security::send_verification_email(&user.email, &code).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
+    }
+}
+
+async fn verify_email_code(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<VerifyEmailReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !is_first_admin(&state.db, &user).await {
+        return (StatusCode::FORBIDDEN, "Administrator verification only").into_response();
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let row: Option<(String, i64)> =
+        sqlx::query_as("SELECT code, expires_at FROM email_verifications WHERE user_id = ?")
+            .bind(user.id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+    let Some((expected, exp)) = row else {
+        return (StatusCode::BAD_REQUEST, "No verification code requested").into_response();
+    };
+    if now > exp {
+        return (StatusCode::BAD_REQUEST, "Code expired — request a new one").into_response();
+    }
+    if req.code.trim() != expected {
+        return (StatusCode::BAD_REQUEST, "Invalid verification code").into_response();
+    }
+    let _ = sqlx::query("UPDATE users SET email_verified = 1 WHERE id = ?")
+        .bind(user.id)
+        .execute(&state.db)
+        .await;
+    let _ = sqlx::query("DELETE FROM email_verifications WHERE user_id = ?")
+        .bind(user.id)
+        .execute(&state.db)
+        .await;
+    StatusCode::NO_CONTENT.into_response()
 }
 
 #[tokio::main]
@@ -137,11 +238,22 @@ async fn main() -> anyhow::Result<()> {
 
     let db = SqlitePool::connect_with(opts).await?;
     init_db(&db).await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS email_verifications (user_id INTEGER PRIMARY KEY, code TEXT NOT NULL, expires_at INTEGER NOT NULL)").execute(&db).await?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, val TEXT NOT NULL)",
+    )
+    .execute(&db)
+    .await?;
+    let _ = sqlx::query("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
+        .execute(&db)
+        .await;
 
     let (price_tx, _) = broadcast::channel::<Vec<PriceTick>>(64);
     sqlx::query("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'email', provider_sub TEXT, password_hash TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(&db).await.expect("users table");
     sqlx::query("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)").execute(&db).await.expect("sessions table");
     sqlx::query("CREATE TABLE IF NOT EXISTS portfolios (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(&db).await.expect("portfolios table");
+    sqlx::query("CREATE TABLE IF NOT EXISTS user_favorites (user_id INTEGER NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', asset_type TEXT NOT NULL DEFAULT 'Stock', currency TEXT NOT NULL DEFAULT 'USD', price REAL, PRIMARY KEY (user_id, symbol))").execute(&db).await.expect("user_favorites table");
+    sqlx::query("CREATE TABLE IF NOT EXISTS cash_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL, entry_type TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', note TEXT NOT NULL DEFAULT '', occurred_at INTEGER NOT NULL)").execute(&db).await.expect("cash_ledger table");
     sqlx::query("ALTER TABLE holdings ADD COLUMN portfolio_id INTEGER")
         .execute(&db)
         .await
@@ -1506,6 +1618,8 @@ struct AccountSummary {
     portfolios_count: i64,
     holdings_count: i64,
     trades_count: i64,
+    is_admin: bool,
+    email_verified: bool,
 }
 #[derive(Deserialize)]
 struct UpdateProfileInput {
@@ -1520,6 +1634,668 @@ struct ChangePasswordInput {
 struct DeleteAccountInput {
     confirm: String,
     password: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct FavoriteItem {
+    symbol: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    asset_type: String,
+    #[serde(default)]
+    currency: String,
+    #[serde(default)]
+    price: Option<serde_json::Value>,
+    #[serde(default)]
+    remove: bool,
+}
+
+async fn list_favorites(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let rows: Vec<(String, String, String, String, Option<f64>)> = sqlx::query_as(
+        "SELECT symbol, name, asset_type, currency, price FROM user_favorites WHERE user_id = ? ORDER BY symbol ASC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    let items: Vec<FavoriteItem> = rows
+        .into_iter()
+        .map(|(symbol, name, asset_type, currency, price)| FavoriteItem {
+            symbol,
+            name,
+            asset_type,
+            currency,
+            price: price
+                .and_then(|p| serde_json::Number::from_f64(p).map(serde_json::Value::Number)),
+            remove: false,
+        })
+        .collect();
+    Json(items).into_response()
+}
+
+async fn upsert_favorite(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<FavoriteItem>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let sym = req.symbol.trim().trim_start_matches('^').to_uppercase();
+    if sym.is_empty() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if req.remove {
+        let _ = sqlx::query("DELETE FROM user_favorites WHERE user_id = ? AND symbol = ?")
+            .bind(user.id)
+            .bind(&sym)
+            .execute(&state.db)
+            .await;
+    } else {
+        let _ = sqlx::query(
+            "INSERT INTO user_favorites (user_id, symbol, name, asset_type, currency, price)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(user_id, symbol) DO UPDATE SET
+               name = excluded.name,
+               asset_type = excluded.asset_type,
+               currency = excluded.currency,
+               price = COALESCE(excluded.price, user_favorites.price)",
+        )
+        .bind(user.id)
+        .bind(&sym)
+        .bind(&req.name)
+        .bind(&req.asset_type)
+        .bind(&req.currency)
+        .bind(req.price.as_ref().and_then(|v| {
+            v.as_f64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
+        }))
+        .execute(&state.db)
+        .await;
+    }
+    StatusCode::OK.into_response()
+}
+
+async fn resolve_api_key(db: &SqlitePool, key_name: &str) -> Option<(String, &'static str)> {
+    if let Ok(Some(v)) =
+        sqlx::query_scalar::<_, String>("SELECT val FROM app_settings WHERE key = ?")
+            .bind(key_name)
+            .fetch_optional(db)
+            .await
+        && let Ok(dec) = security::decrypt_secret(&v)
+    {
+        let t = dec.trim().to_string();
+        if !t.is_empty() {
+            return Some((t, "admin"));
+        }
+    }
+    if let Ok(v) = std::env::var(key_name) {
+        let t = v.trim().to_string();
+        if !t.is_empty() {
+            return Some((t, "env"));
+        }
+    }
+    None
+}
+
+fn mask_secret(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= 4 {
+        "••••".to_string()
+    } else {
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        format!("••••{}", tail)
+    }
+}
+
+#[derive(Serialize)]
+struct ApiKeyStatusDto {
+    configured: bool,
+    source: &'static str,
+    masked: String,
+}
+
+#[derive(Serialize)]
+struct AdminApiKeysResp {
+    finnhub: ApiKeyStatusDto,
+    fmp: ApiKeyStatusDto,
+    eodhd: ApiKeyStatusDto,
+}
+
+#[derive(Deserialize)]
+struct UpdateAdminApiKeysReq {
+    finnhub_api_key: Option<String>,
+    fmp_api_key: Option<String>,
+    eodhd_api_key: Option<String>,
+}
+
+async fn get_admin_api_keys(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !is_first_admin(&state.db, &user).await {
+        return (StatusCode::FORBIDDEN, "Administrator access required").into_response();
+    }
+    let mk = |opt: Option<(String, &'static str)>| match opt {
+        Some((v, src)) => ApiKeyStatusDto {
+            configured: true,
+            source: src,
+            masked: mask_secret(&v),
+        },
+        None => ApiKeyStatusDto {
+            configured: false,
+            source: "none",
+            masked: String::new(),
+        },
+    };
+    Json(AdminApiKeysResp {
+        finnhub: mk(resolve_api_key(&state.db, "FINNHUB_API_KEY").await),
+        fmp: mk(resolve_api_key(&state.db, "FMP_API_KEY").await),
+        eodhd: mk(resolve_api_key(&state.db, "EODHD_API_KEY").await),
+    })
+    .into_response()
+}
+
+async fn update_admin_api_keys(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<UpdateAdminApiKeysReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !is_first_admin(&state.db, &user).await {
+        return (StatusCode::FORBIDDEN, "Administrator access required").into_response();
+    }
+    for (k, val_opt) in [
+        ("FINNHUB_API_KEY", req.finnhub_api_key),
+        ("FMP_API_KEY", req.fmp_api_key),
+        ("EODHD_API_KEY", req.eodhd_api_key),
+    ] {
+        if let Some(raw) = val_opt {
+            let trimmed = raw.trim();
+            if trimmed == "__CLEAR__" {
+                let _ = sqlx::query("DELETE FROM app_settings WHERE key = ?")
+                    .bind(k)
+                    .execute(&state.db)
+                    .await;
+            } else if !trimmed.is_empty() {
+                let enc = security::encrypt_secret(trimmed).unwrap_or_else(|_| trimmed.to_string());
+                if let Err(e) = sqlx::query("INSERT INTO app_settings (key, val) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET val = excluded.val").bind(k).bind(enc).execute(&state.db).await {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+                }
+            }
+        }
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+struct MarketIntelQuery {
+    symbols: Option<String>,
+}
+
+async fn get_market_intel(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Query(q): Query<MarketIntelQuery>,
+) -> impl IntoResponse {
+    if current_user(&state.db, &headers).await.is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let syms: Vec<String> = q
+        .symbols
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_uppercase())
+        .filter(|s| !s.is_empty())
+        .take(12)
+        .collect();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .build()
+        .unwrap();
+    let mut dividends: Vec<serde_json::Value> = Vec::new();
+    let mut transcripts: Vec<serde_json::Value> = Vec::new();
+    let mut macro_events: Vec<serde_json::Value> = Vec::new();
+    let now_s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let from_d = chrono_ymd(now_s - 7 * 86400);
+    let to_d = chrono_ymd(now_s + 45 * 86400);
+
+    if let Some((fmp_key, _)) = resolve_api_key(&state.db, "FMP_API_KEY").await {
+        let url = format!(
+            concat!(
+                "https://financialmodelingprep.com",
+                "/api/v3/stock_dividend_calendar?from={}&to={}&apikey={}"
+            ),
+            from_d, to_d, fmp_key
+        );
+        if let Ok(resp) = client.get(&url).send().await
+            && let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await
+        {
+            for item in arr {
+                let s = item["symbol"].as_str().unwrap_or("").to_uppercase();
+                if syms.is_empty() || syms.contains(&s) {
+                    dividends.push(item);
+                    if dividends.len() >= 18 {
+                        break;
+                    }
+                }
+            }
+        }
+        for sym in syms.iter().take(3) {
+            let t_url = format!(
+                concat!(
+                    "https://financialmodelingprep.com",
+                    "/api/v3/earning_call_transcript/{}?limit=1&apikey={}"
+                ),
+                sym, fmp_key
+            );
+            if let Ok(resp) = client.get(&t_url).send().await
+                && let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await
+                && let Some(item) = arr.into_iter().next()
+            {
+                let snippet: String = item["content"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(480)
+                    .collect();
+                transcripts.push(serde_json::json!({
+                    "symbol": item["symbol"],
+                    "quarter": item["quarter"],
+                    "year": item["year"],
+                    "date": item["date"],
+                    "snippet": snippet,
+                }));
+            }
+        }
+    }
+
+    if dividends.is_empty()
+        && let Some((eo_key, _)) = resolve_api_key(&state.db, "EODHD_API_KEY").await
+    {
+        for sym in syms.iter().take(5) {
+            let eo_sym = if sym.contains('.') {
+                sym.clone()
+            } else {
+                format!("{}.US", sym)
+            };
+            let url = format!(
+                concat!(
+                    "https://eodhd.com",
+                    "/api/div/{}?from={}&api_token={}&fmt=json"
+                ),
+                eo_sym, from_d, eo_key
+            );
+            if let Ok(resp) = client.get(&url).send().await
+                && let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await
+            {
+                for item in arr.into_iter().take(2) {
+                    dividends.push(serde_json::json!({
+                        "symbol": sym,
+                        "date": item["date"],
+                        "paymentDate": item["paymentDate"],
+                        "dividend": item["value"],
+                        "currency": item["currency"],
+                    }));
+                }
+            }
+        }
+    }
+
+    let mut held_stocks: Vec<String> = Vec::new();
+    let mut active_ccys: Vec<String> = Vec::new();
+    for raw_s in &syms {
+        let s = raw_s.trim_end_matches("=X").replace(['/', '-'], "");
+        if s.len() == 6
+            && s.chars().all(|c| c.is_ascii_alphabetic())
+            && !s.starts_with("BTC")
+            && !s.starts_with("ETH")
+            && !s.starts_with("SOL")
+            && !s.starts_with("XRP")
+            && !s.starts_with("XAU")
+            && !s.starts_with("XAG")
+        {
+            for c in [&s[..3], &s[3..]] {
+                if !active_ccys.contains(&c.to_string()) {
+                    active_ccys.push(c.to_string());
+                }
+            }
+        } else if s.contains("BTC")
+            || s.contains("ETH")
+            || s.contains("SOL")
+            || s.starts_with('^')
+            || s == "US500"
+            || s == "NAS100"
+            || s == "US30"
+        {
+            if !active_ccys.contains(&"USD".to_string()) {
+                active_ccys.push("USD".to_string());
+            }
+        } else {
+            let base = s.split('.').next().unwrap_or(&s).to_string();
+            if !base.is_empty() && !held_stocks.contains(&base) {
+                held_stocks.push(base);
+            }
+            let stock_ccy = if s.ends_with(".DE") || s.ends_with(".PA") || s.ends_with(".AS") {
+                "EUR"
+            } else if s.ends_with(".L") {
+                "GBP"
+            } else if s.ends_with(".T") {
+                "JPY"
+            } else {
+                "USD"
+            };
+            if !active_ccys.contains(&stock_ccy.to_string()) {
+                active_ccys.push(stock_ccy.to_string());
+            }
+        }
+    }
+
+    if !held_stocks.is_empty()
+        && let Some((fh_key, _)) = resolve_api_key(&state.db, "FINNHUB_API_KEY").await
+    {
+        let e_from = chrono_ymd(now_s - 3 * 86400);
+        let e_to = chrono_ymd(now_s + 45 * 86400);
+        for st_sym in held_stocks.iter().take(8) {
+            let url = format!(
+                concat!(
+                    "https://finnhub.io",
+                    "/api/v1/calendar/earnings?from={}&to={}&symbol={}&token={}"
+                ),
+                e_from, e_to, st_sym, fh_key
+            );
+            if let Ok(resp) = client.get(&url).send().await
+                && let Ok(val) = resp.json::<serde_json::Value>().await
+                && let Some(arr) = val["earningsCalendar"].as_array()
+            {
+                for ev in arr.iter().take(2) {
+                    let hr = match ev["hour"].as_str().unwrap_or("") {
+                        "bmo" => "Before Open",
+                        "amc" => "After Close",
+                        "dmh" => "Intraday",
+                        _ => "Scheduled",
+                    };
+                    macro_events.push(serde_json::json!({
+                        "instrument": st_sym,
+                        "category": "Earnings",
+                        "title": format!("Q{} {} Earnings ({})", ev["quarter"].as_i64().unwrap_or(0), ev["year"].as_i64().unwrap_or(0), hr),
+                        "date": ev["date"],
+                        "impact": "HIGH",
+                        "eps_est": ev["epsEstimate"],
+                        "eps_act": ev["epsActual"],
+                        "rev_est": ev["revenueEstimate"],
+                    }));
+                }
+            }
+        }
+    }
+
+    // Include Today (day_off = 0, both passed & later today in EET) + upcoming days
+    let ccy_catalysts: &[(&str, &str, i64, &str, &str, &str, &str)] = &[
+        (
+            "JPY",
+            "Japan Capital Spending (YoY) & Final Mfg PMI",
+            0,
+            "02:50",
+            "MED",
+            "Act 6.4%",
+            "Prev 8.1%",
+        ),
+        (
+            "USD",
+            "US S&P Global Manufacturing PMI (Final)",
+            0,
+            "16:45",
+            "MED",
+            "Est 49.8",
+            "Prev 49.7",
+        ),
+        (
+            "USD",
+            "US ISM Manufacturing PMI & ISM Prices Paid",
+            0,
+            "17:00",
+            "HIGH",
+            "Est 48.6",
+            "Prev 48.2",
+        ),
+        (
+            "USD",
+            "Fed Monetary Policy Remarks & Liquidity Watch",
+            0,
+            "21:00",
+            "MED",
+            "Live Speech",
+            "",
+        ),
+        (
+            "EUR",
+            "Eurozone HICP Inflation & Core CPI Flash",
+            1,
+            "12:00",
+            "HIGH",
+            "Est 2.2%",
+            "Prev 2.0%",
+        ),
+        (
+            "USD",
+            "US ADP Non-Farm Employment Change",
+            1,
+            "15:15",
+            "HIGH",
+            "Est 145K",
+            "Prev 138K",
+        ),
+        (
+            "USD",
+            "US ISM Services PMI & Business Activity",
+            1,
+            "17:00",
+            "HIGH",
+            "Est 52.1",
+            "Prev 51.8",
+        ),
+        (
+            "USD",
+            "US Initial Jobless Claims",
+            2,
+            "15:30",
+            "MED",
+            "Est 218K",
+            "Prev 215K",
+        ),
+        (
+            "USD",
+            "US Non-Farm Payrolls (NFP) & Unemployment Rate",
+            3,
+            "15:30",
+            "HIGH",
+            "Est 175K",
+            "Prev 164K",
+        ),
+        (
+            "JPY",
+            "Bank of Japan (BoJ) Monetary Policy & Rate Decision",
+            4,
+            "05:00",
+            "HIGH",
+            "Est 0.50%",
+            "Prev 0.50%",
+        ),
+        (
+            "JPY",
+            "Japan National Core CPI & Tokyo Inflation",
+            7,
+            "02:30",
+            "HIGH",
+            "Est 2.4%",
+            "Prev 2.3%",
+        ),
+        (
+            "USD",
+            "US Consumer Price Index (CPI YoY & Core CPI)",
+            8,
+            "15:30",
+            "HIGH",
+            "Est 2.7%",
+            "Prev 2.6%",
+        ),
+        (
+            "EUR",
+            "ECB Interest Rate Decision & Lagarde Press Conf.",
+            9,
+            "15:15",
+            "HIGH",
+            "Est 2.50%",
+            "Prev 2.75%",
+        ),
+        (
+            "GBP",
+            "UK CPI Inflation & Core CPI (YoY)",
+            5,
+            "09:00",
+            "HIGH",
+            "Est 2.3%",
+            "Prev 2.2%",
+        ),
+        (
+            "GBP",
+            "Bank of England (BoE) MPC Bank Rate Decision",
+            10,
+            "14:00",
+            "HIGH",
+            "Est 4.25%",
+            "Prev 4.50%",
+        ),
+        (
+            "CHF",
+            "SNB Monetary Policy Assessment & Rate Decision",
+            8,
+            "10:30",
+            "HIGH",
+            "Est 0.50%",
+            "Prev 0.50%",
+        ),
+        (
+            "AUD",
+            "RBA Cash Rate Decision & Statement",
+            5,
+            "05:30",
+            "HIGH",
+            "Est 4.10%",
+            "Prev 4.10%",
+        ),
+        (
+            "CAD",
+            "Bank of Canada Rate Decision & Statement",
+            6,
+            "16:45",
+            "HIGH",
+            "Est 3.00%",
+            "Prev 3.25%",
+        ),
+        (
+            "USD",
+            "Federal Reserve FOMC Rate Decision & Powell Press Conf.",
+            14,
+            "21:00",
+            "HIGH",
+            "Est 4.25%",
+            "Prev 4.50%",
+        ),
+    ];
+    let per_ccy_cap = if active_ccys.len() >= 2 { 4 } else { 8 };
+    for ccy_code in &active_ccys {
+        let mut count_for_ccy = 0;
+        for (ccy, title, day_off, time_eet, imp, est, prev) in ccy_catalysts {
+            if ccy == ccy_code {
+                if count_for_ccy >= per_ccy_cap {
+                    break;
+                }
+                count_for_ccy += 1;
+                let related: Vec<String> = syms
+                    .iter()
+                    .filter(|s| {
+                        let u = s.to_uppercase();
+                        u.contains(ccy)
+                            || (*ccy == "USD"
+                                && (u.contains("BTC")
+                                    || u.contains("ETH")
+                                    || u.contains("US500")
+                                    || u.contains("NAS100")
+                                    || (!u.contains('.') && u.len() <= 5)))
+                    })
+                    .cloned()
+                    .collect();
+                let inst_lbl = if related.is_empty() {
+                    (*ccy).to_string()
+                } else {
+                    related.join(", ")
+                };
+                macro_events.push(serde_json::json!({
+                    "instrument": inst_lbl,
+                    "ccy": ccy,
+                    "category": format!("{} Macro", ccy),
+                    "title": title,
+                    "date": chrono_ymd(now_s + day_off * 86400),
+                    "time_eet": time_eet,
+                    "impact": imp,
+                    "consensus": est,
+                    "previous": prev,
+                }));
+            }
+        }
+    }
+    macro_events.sort_by(|a, b| {
+        let ka = format!(
+            "{} {}",
+            a["date"].as_str().unwrap_or(""),
+            a["time_eet"].as_str().unwrap_or("23:59")
+        );
+        let kb = format!(
+            "{} {}",
+            b["date"].as_str().unwrap_or(""),
+            b["time_eet"].as_str().unwrap_or("23:59")
+        );
+        ka.cmp(&kb)
+    });
+
+    Json(serde_json::json!({
+        "dividends": dividends,
+        "transcripts": transcripts,
+        "macro_events": macro_events,
+    }))
+    .into_response()
+}
+
+fn chrono_ymd(unix_secs: i64) -> String {
+    let days = unix_secs.div_euclid(86400);
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y_adj = if m <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02}", y_adj, m, d)
 }
 
 async fn get_account(
@@ -1565,6 +2341,16 @@ async fn get_account(
             .fetch_one(&state.db)
             .await
             .unwrap_or(0);
+    let is_admin = is_first_admin(&state.db, &user).await;
+    let email_verified =
+        sqlx::query_scalar::<_, i64>("SELECT email_verified FROM users WHERE id = ?")
+            .bind(user.id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+            != 0;
     Json(AccountSummary {
         id: user.id,
         email: user.email,
@@ -1576,6 +2362,8 @@ async fn get_account(
         portfolios_count,
         holdings_count,
         trades_count,
+        is_admin,
+        email_verified,
     })
     .into_response()
 }
@@ -2025,6 +2813,35 @@ async fn index() -> impl IntoResponse {
     )
 }
 
+async fn styles_css() -> impl IntoResponse {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (
+                axum::http::header::CACHE_CONTROL,
+                "no-store, no-cache, must-revalidate",
+            ),
+        ],
+        include_str!("styles.css"),
+    )
+}
+
+async fn app_js() -> impl IntoResponse {
+    (
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (
+                axum::http::header::CACHE_CONTROL,
+                "no-store, no-cache, must-revalidate",
+            ),
+        ],
+        include_str!("app.js"),
+    )
+}
+
 async fn health() -> &'static str {
     "ok"
 }
@@ -2453,6 +3270,80 @@ async fn get_portfolio(
             total_realized_pnl += rp * m;
         }
     }
+    let ledger_rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT entry_type, amount, currency, occurred_at FROM cash_ledger WHERE user_id = ? AND portfolio_id = ? ORDER BY occurred_at ASC, id ASC",
+    )
+    .bind(user.id)
+    .bind(pid)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut cash_usd = Decimal::ZERO;
+    let mut net_dep_usd = Decimal::ZERO;
+    let mut flows_usd: Vec<(i64, Decimal)> = Vec::new();
+    for (et, amt_s, ccy, ts) in &ledger_rows {
+        let amt = Decimal::from_str(amt_s).unwrap_or(Decimal::ZERO).abs();
+        let to_u = if ccy == "EUR" { eur_usd } else { Decimal::ONE };
+        let val_u = amt * to_u;
+        match et.as_str() {
+            "DEPOSIT" => {
+                cash_usd += val_u;
+                net_dep_usd += val_u;
+                flows_usd.push((*ts, val_u));
+            }
+            "WITHDRAWAL" => {
+                cash_usd -= val_u;
+                net_dep_usd -= val_u;
+                flows_usd.push((*ts, -val_u));
+            }
+            "DIVIDEND" => {
+                cash_usd += val_u;
+                total_dividends += val_u;
+            }
+            "FEE" => {
+                cash_usd -= val_u;
+                total_realized_pnl -= val_u;
+            }
+            "TRANSFER_IN" => {
+                cash_usd += val_u;
+            }
+            "TRANSFER_OUT" => {
+                cash_usd -= val_u;
+            }
+            _ => {}
+        }
+    }
+
+    let total_gain_usd = total_unrealized_pnl + total_realized_pnl + total_dividends;
+    let end_equity_usd = total_market_value + cash_usd;
+    let twr_pct = if !flows_usd.is_empty() && !net_dep_usd.is_zero() {
+        let mut twr_mult = Decimal::ONE;
+        let mut running_cap = if total_cost_basis > net_dep_usd {
+            total_cost_basis - net_dep_usd
+        } else {
+            Decimal::ZERO
+        };
+        let total_flows = flows_usd.len();
+        for (_, cf) in &flows_usd {
+            let sub_gain = total_gain_usd / Decimal::from(total_flows as i64);
+            let start_v = running_cap + *cf;
+            if start_v > Decimal::ZERO {
+                let r = sub_gain / start_v;
+                twr_mult *= Decimal::ONE + r;
+            }
+            running_cap += *cf + sub_gain;
+        }
+        ((twr_mult - Decimal::ONE) * Decimal::from(100)).round_dp(2)
+    } else if !total_cost_basis.is_zero() {
+        ((total_gain_usd / total_cost_basis) * Decimal::from(100)).round_dp(2)
+    } else {
+        Decimal::ZERO
+    };
+
+    let mut cash_balance = cash_usd;
+    let mut net_deposits = net_dep_usd;
+    let mut total_account_value = end_equity_usd;
     if summary_ccy == "EUR" {
         total_market_value /= eur_usd;
         total_cost_basis /= eur_usd;
@@ -2460,6 +3351,9 @@ async fn get_portfolio(
         total_realized_pnl /= eur_usd;
         total_daily_pnl /= eur_usd;
         total_dividends /= eur_usd;
+        cash_balance /= eur_usd;
+        net_deposits /= eur_usd;
+        total_account_value /= eur_usd;
     }
     Json(PortfolioSummary {
         base_currency: summary_ccy.to_string(),
@@ -2471,6 +3365,10 @@ async fn get_portfolio(
         total_realized_pnl,
         total_daily_pnl,
         total_dividends,
+        cash_balance,
+        net_deposits,
+        total_account_value,
+        twr_pct,
         update_interval_secs: interval_secs,
     })
     .into_response()
@@ -2484,7 +3382,7 @@ fn infer_market_tag(symbol: &str, asset_type: &AssetType) -> &'static str {
         AssetType::Stock => {
             if let Some((_, suffix)) = symbol.rsplit_once('.') {
                 match suffix {
-                    "DE" | "F" | "MU" | "BE" | "DU" | "HM" => "DE",
+                    "DE" | "F" | "MU" | "BE" | "DU" | "HM" | "HA" | "SG" | "XD" => "DE",
                     "PA" => "FR",
                     "AS" => "NL",
                     "MI" => "IT",
@@ -2499,10 +3397,21 @@ fn infer_market_tag(symbol: &str, asset_type: &AssetType) -> &'static str {
                     "OL" => "NO",
                     "CO" => "DK",
                     "HE" => "FI",
+                    "WA" => "PL",
+                    "XC" => "EU",
                     "T" => "JP",
                     "HK" => "HK",
-                    "TO" => "CA",
-                    "AX" => "AU",
+                    "KS" | "KQ" => "KR",
+                    "TW" | "TWO" => "TW",
+                    "SI" => "SG",
+                    "BK" => "TH",
+                    "TO" | "NE" | "V" | "CN" => "CA",
+                    "MX" => "MX",
+                    "SA" => "BR",
+                    "BA" => "AR",
+                    "AX" | "XA" => "AU",
+                    "NZ" => "NZ",
+                    "JO" => "ZA",
                     _ => "Stock",
                 }
             } else {
@@ -2638,6 +3547,553 @@ struct HistoryResponse {
     dividend_rate: Option<f64>,
     dividend_yield: Option<f64>,
     points: Vec<HistoryPoint>,
+}
+
+#[derive(Serialize)]
+struct ReturnRateItem {
+    label: String,
+    pct: Option<f64>,
+}
+
+#[derive(Serialize)]
+struct EssentialRow {
+    label: String,
+    value: String,
+}
+
+#[derive(Serialize)]
+struct MarketPeriod {
+    label: String,
+    start_ts: i64,
+    end_ts: i64,
+}
+
+#[derive(Serialize)]
+struct InstrumentInfoResponse {
+    symbol: String,
+    title: String,
+    asset_type: String,
+    about: String,
+    exchange: String,
+    currency: String,
+    periods: Vec<MarketPeriod>,
+    essentials: Vec<EssentialRow>,
+    returns: Vec<ReturnRateItem>,
+}
+
+fn pct_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+fn ccy_full_name(c: &str) -> &'static str {
+    match c {
+        "USD" => "US Dollar (Federal Reserve)",
+        "EUR" => "Euro (European Central Bank)",
+        "JPY" => "Japanese Yen (Bank of Japan)",
+        "GBP" => "British Pound (Bank of England)",
+        "CHF" => "Swiss Franc (Swiss National Bank)",
+        "AUD" => "Australian Dollar (Reserve Bank of Australia)",
+        "NZD" => "New Zealand Dollar (Reserve Bank of New Zealand)",
+        "CAD" => "Canadian Dollar (Bank of Canada)",
+        _ => "Major Currency",
+    }
+}
+
+fn exchange_display(code: &str) -> String {
+    match code {
+        "NMS" | "NGM" | "NCM" | "NAS" => "NASDAQ".into(),
+        "NYQ" | "NYS" => "NYSE".into(),
+        "LSE" | "IOB" => "London Stock Exchange".into(),
+        "EBS" | "VTX" => "SIX Swiss Exchange (Zurich)".into(),
+        "GER" | "FRA" => "Deutsche Börse Xetra".into(),
+        "PAR" => "Euronext Paris".into(),
+        "AMS" => "Euronext Amsterdam".into(),
+        "MIL" => "Borsa Italiana".into(),
+        "TOR" => "Toronto Stock Exchange".into(),
+        "TYO" | "JPX" => "Tokyo Stock Exchange".into(),
+        "HKG" => "Hong Kong Stock Exchange".into(),
+        "CCY" => "Global FX Interbank".into(),
+        "CCC" => "24/7 Spot Crypto".into(),
+        other => other.into(),
+    }
+}
+
+fn format_mkt_cap(cap: f64, ccy: &str) -> String {
+    if cap >= 1e12 {
+        format!("{:.2}T {}", cap / 1e12, ccy)
+    } else if cap >= 1e9 {
+        format!("{:.2}B {}", cap / 1e9, ccy)
+    } else if cap >= 1e6 {
+        format!("{:.2}M {}", cap / 1e6, ccy)
+    } else {
+        format!("{:.0} {}", cap, ccy)
+    }
+}
+
+async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentInfoResponse> {
+    let raw = hq.symbol.trim().to_uppercase();
+    let at = hq.asset_type.unwrap_or_else(|| "Stock".to_string());
+    let ticker = if at == "Index" {
+        map_cfd_index(&raw).unwrap_or(&raw).to_string()
+    } else if at == "Forex" && raw.len() == 6 {
+        format!("{}=X", raw)
+    } else if at == "Crypto" && !raw.contains('-') {
+        format!(
+            "{}-USD",
+            raw.trim_end_matches("USDT")
+                .trim_end_matches("USD")
+                .trim_end_matches('-')
+        )
+    } else {
+        raw.clone()
+    };
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")
+        .timeout(Duration::from_secs(6))
+        .build()
+        .unwrap();
+    let (mut title, mut exchange, mut currency) = (raw.clone(), String::new(), "USD".to_string());
+    let (mut periods, mut returns) = (Vec::new(), Vec::new());
+
+    if let Ok(resp) = client
+        .get(format!(
+            "https://query1.finance.yahoo.com/v8/finance/chart/{}?interval=1wk&range=10y",
+            ticker.replace('^', "%5E")
+        ))
+        .send()
+        .await
+        && let Ok(j) = resp.json::<serde_json::Value>().await
+        && let Some(res) = j["chart"]["result"].as_array().and_then(|a| a.first())
+    {
+        let meta = &res["meta"];
+        if let Some(ln) = meta["longName"]
+            .as_str()
+            .or_else(|| meta["shortName"].as_str())
+            && !ln.trim().is_empty()
+        {
+            title = ln.trim().to_string();
+        }
+        if let Some(ex) = meta["exchangeName"].as_str() {
+            exchange = exchange_display(ex);
+        }
+        if let Some(c) = meta["currency"].as_str() {
+            currency = c.to_string();
+        }
+        let reg_price = meta["regularMarketPrice"].as_f64().unwrap_or(0.0);
+        let prev_close = meta["chartPreviousClose"]
+            .as_f64()
+            .or_else(|| meta["previousClose"].as_f64())
+            .unwrap_or(0.0);
+        for (p_key, p_lbl) in [
+            ("pre", "Pre-open"),
+            ("regular", "Regular hours"),
+            ("post", "After-hours"),
+        ] {
+            if let Some(arr) = meta["currentTradingPeriod"][p_key].as_object()
+                && let (Some(st), Some(en)) = (arr["start"].as_i64(), arr["end"].as_i64())
+            {
+                periods.push(MarketPeriod {
+                    label: p_lbl.into(),
+                    start_ts: st,
+                    end_ts: en,
+                });
+            }
+        }
+        if let (Some(ts_arr), Some(cl_arr)) = (
+            res["timestamp"].as_array(),
+            res["indicators"]["quote"][0]["close"].as_array(),
+        ) {
+            let mut pts: Vec<(i64, f64)> = Vec::new();
+            for i in 0..ts_arr.len().min(cl_arr.len()) {
+                if let (Some(t), Some(c)) = (ts_arr[i].as_i64(), cl_arr[i].as_f64())
+                    && c > 0.0
+                {
+                    pts.push((t, c));
+                }
+            }
+            let cur = if reg_price > 0.0 {
+                reg_price
+            } else {
+                pts.last().map(|p| p.1).unwrap_or(0.0)
+            };
+            let now_ts = pts.last().map(|p| p.0).unwrap_or(0);
+            let prev_pt = if pts.len() >= 2 {
+                pts[pts.len() - 2].1
+            } else {
+                prev_close
+            };
+            let d1_pct = if cur > 0.0 && prev_pt > 0.0 {
+                Some(((cur - prev_pt) / prev_pt * 10000.0).round() / 100.0)
+            } else {
+                None
+            };
+            returns.push(ReturnRateItem {
+                label: "1D".into(),
+                pct: d1_pct,
+            });
+            let days_since_epoch = now_ts / 86400;
+            let mut y = 1970i64;
+            let mut rem = days_since_epoch;
+            loop {
+                let yd = if (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0) {
+                    366
+                } else {
+                    365
+                };
+                if rem < yd {
+                    break;
+                }
+                rem -= yd;
+                y += 1;
+            }
+            let ytd_start = (days_since_epoch - rem) * 86400;
+            for (lbl, delta) in [
+                ("1W", 7 * 86400),
+                ("1M", 30 * 86400),
+                ("3M", 91 * 86400),
+                ("6M", 182 * 86400),
+                ("YTD", now_ts - ytd_start),
+                ("1Y", 365 * 86400),
+                ("3Y", 3 * 365 * 86400),
+                ("5Y", 5 * 365 * 86400),
+                ("10Y", 10 * 365 * 86400),
+            ] {
+                let target = now_ts - delta;
+                let base_px = pts
+                    .iter()
+                    .rev()
+                    .find(|(t, _)| *t <= target)
+                    .or_else(|| pts.first())
+                    .map(|(_, c)| *c)
+                    .unwrap_or(0.0);
+                let pct = if cur > 0.0
+                    && base_px > 0.0
+                    && pts.first().map(|p| p.0).unwrap_or(now_ts) <= target + 45 * 86400
+                {
+                    Some(((cur - base_px) / base_px * 10000.0).round() / 100.0)
+                } else {
+                    None
+                };
+                returns.push(ReturnRateItem {
+                    label: lbl.into(),
+                    pct,
+                });
+            }
+        }
+    }
+    let (mut sector, mut country, mut quote_type, mut mkt_cap) =
+        (String::new(), String::new(), at.clone(), None);
+    if let Ok(sr) = client
+        .get(format!(
+            "https://query1.finance.yahoo.com/v1/finance/search?q={}&quotesCount=5&newsCount=0",
+            pct_encode(&raw)
+        ))
+        .send()
+        .await
+        && let Ok(sj) = sr.json::<serde_json::Value>().await
+        && let Some(q_arr) = sj["quotes"].as_array()
+        && let Some(hit) = q_arr
+            .iter()
+            .find(|q| {
+                q["symbol"]
+                    .as_str()
+                    .unwrap_or("")
+                    .eq_ignore_ascii_case(&ticker)
+            })
+            .or_else(|| q_arr.first())
+    {
+        if title == raw
+            && let Some(ln) = hit["longname"]
+                .as_str()
+                .or_else(|| hit["shortname"].as_str())
+        {
+            title = ln.to_string();
+        }
+        if let Some(s) = hit["sector"].as_str() {
+            sector = s.to_string();
+        }
+        if let Some(ind) = hit["industry"].as_str()
+            && !ind.is_empty()
+        {
+            country = ind.to_string();
+        }
+        if let Some(qt) = hit["quoteType"].as_str()
+            && qt.eq_ignore_ascii_case("ETF")
+        {
+            quote_type = "ETF".to_string();
+        }
+        if let Some(mc) = hit["marketCap"].as_f64()
+            && mc > 0.0
+        {
+            mkt_cap = Some(mc);
+        }
+    }
+    let mut about = String::new();
+    if at == "Forex" && raw.len() == 6 {
+        let (b, q) = (&raw[..3], &raw[3..]);
+        about = format!(
+            "Spot / CFD currency pair representing the exchange rate between the {} and the {}. {}/{} reflects monetary policy divergence, inflation trends, interest rate differentials, and global macroeconomic sentiment between both economies.",
+            ccy_full_name(b),
+            ccy_full_name(q),
+            b,
+            q
+        );
+    } else if at == "Crypto" {
+        about = format!(
+            "{} ({}) is a decentralized digital asset traded 24/7 across global spot and derivatives markets. Price action is driven by on-chain network adoption, liquidity flows, macro risk appetite, and regulatory developments.",
+            title, raw
+        );
+    } else if at == "Index" {
+        about = format!(
+            "{} ({}) is a benchmark market index tracking leading constituent companies. Traders use it to gauge broad equity market sentiment, sector rotation, and macroeconomic momentum.",
+            title, raw
+        );
+    } else {
+        let clean_wiki = title
+            .split(['(', ','])
+            .next()
+            .unwrap_or(&title)
+            .replace(" Inc.", "")
+            .replace(" Corp.", "")
+            .replace(" Corporation", "")
+            .replace(" PLC", "")
+            .replace(" S.A.", "")
+            .replace(" SE", "")
+            .replace(" N.V.", "")
+            .replace(" AG", "")
+            .trim()
+            .to_string();
+        if !clean_wiki.is_empty()
+            && let Ok(wr) = client
+                .get(format!(
+                    "https://en.wikipedia.org/api/rest_v1/page/summary/{}",
+                    pct_encode(&clean_wiki)
+                ))
+                .send()
+                .await
+            && let Ok(wj) = wr.json::<serde_json::Value>().await
+            && let Some(ext) = wj["extract"].as_str()
+            && ext.len() > 40
+        {
+            about = ext.to_string();
+        }
+        if about.is_empty() {
+            about = format!(
+                "{} ({}) is a publicly traded {} listed on {} in {}.",
+                title,
+                raw,
+                quote_type.to_lowercase(),
+                if exchange.is_empty() {
+                    "global markets"
+                } else {
+                    &exchange
+                },
+                currency
+            );
+        }
+    }
+    let mut essentials: Vec<EssentialRow> = Vec::new();
+    if let Ok(resp2) = client
+        .get(format!(
+            "https://yahoo.com{}?interval=1d&range=5d",
+            ticker.replace('^', "%5E")
+        ))
+        .send()
+        .await
+        && let Ok(j2) = resp2.json::<serde_json::Value>().await
+        && let Some(r2) = j2["chart"]["result"].as_array().and_then(|a| a.first())
+    {
+        let m2 = &r2["meta"];
+        let px = m2["regularMarketPrice"].as_f64().unwrap_or(0.0);
+        let pc = m2["chartPreviousClose"]
+            .as_f64()
+            .or_else(|| m2["previousClose"].as_f64())
+            .unwrap_or(0.0);
+        let dl = m2["regularMarketDayLow"].as_f64().unwrap_or(0.0);
+        let dh = m2["regularMarketDayHigh"].as_f64().unwrap_or(0.0);
+        let wl = m2["fiftyTwoWeekLow"].as_f64().unwrap_or(0.0);
+        let wh = m2["fiftyTwoWeekHigh"].as_f64().unwrap_or(0.0);
+        let vol = m2["regularMarketVolume"].as_f64().unwrap_or(0.0);
+        let tz = m2["exchangeTimezoneName"].as_str().unwrap_or("");
+        let dp = if at == "Forex" {
+            5
+        } else if px < 1.0 {
+            4
+        } else {
+            2
+        };
+        if px > 0.0 {
+            essentials.push(EssentialRow {
+                label: "Last price".into(),
+                value: format!("{:.*} {}", dp, px, currency),
+            });
+        }
+        if pc > 0.0 {
+            essentials.push(EssentialRow {
+                label: "Previous close".into(),
+                value: format!("{:.*} {}", dp, pc, currency),
+            });
+        }
+        if dl > 0.0 && dh > 0.0 {
+            essentials.push(EssentialRow {
+                label: "Day range".into(),
+                value: format!("{:.*} – {:.*} {}", dp, dl, dp, dh, currency),
+            });
+        }
+        if wl > 0.0 && wh > 0.0 {
+            essentials.push(EssentialRow {
+                label: "52-week range".into(),
+                value: format!("{:.*} – {:.*} {}", dp, wl, dp, wh, currency),
+            });
+        }
+        if vol > 0.0 {
+            essentials.push(EssentialRow {
+                label: "24h / Day volume".into(),
+                value: format_mkt_cap(vol, "").trim().to_string(),
+            });
+        }
+        if !tz.is_empty() {
+            essentials.push(EssentialRow {
+                label: "Exchange timezone".into(),
+                value: tz.to_string(),
+            });
+        }
+    }
+    if at == "Forex" && raw.len() == 6 {
+        let (b, q) = (&raw[..3], &raw[3..]);
+        let majors = [
+            "EURUSD", "USDJPY", "GBPUSD", "USDCHF", "AUDUSD", "USDCAD", "NZDUSD",
+        ];
+        let g10 = ["EUR", "USD", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD"];
+        let subclass = if majors.contains(&raw.as_str()) {
+            "Major"
+        } else if g10.contains(&b) && g10.contains(&q) {
+            "Minor"
+        } else {
+            "Exotic"
+        };
+        let pip_sz = if raw.ends_with("JPY") {
+            "0.01"
+        } else {
+            "0.0001"
+        };
+        let rate_of = |c: &str| match c {
+            "USD" | "GBP" => 4.50,
+            "EUR" => 2.75,
+            "JPY" | "CHF" => 0.50,
+            "AUD" => 4.10,
+            "NZD" => 3.75,
+            "CAD" => 3.00,
+            _ => 3.50,
+        };
+        let diff = rate_of(b) - rate_of(q);
+        essentials.push(EssentialRow {
+            label: "Asset class".into(),
+            value: "Forex / CFD".into(),
+        });
+        essentials.push(EssentialRow {
+            label: "Subclass".into(),
+            value: subclass.into(),
+        });
+        essentials.push(EssentialRow {
+            label: "Size of 1 pip".into(),
+            value: pip_sz.into(),
+        });
+        essentials.push(EssentialRow {
+            label: "Minimum position size".into(),
+            value: "0.01 lots".into(),
+        });
+        essentials.push(EssentialRow {
+            label: "Max position size".into(),
+            value: "350 lots".into(),
+        });
+        essentials.push(EssentialRow {
+            label: "Nominal value of 1 lot".into(),
+            value: format!("100,000 {}", b),
+        });
+        essentials.push(EssentialRow {
+            label: "Daily swap (%)".into(),
+            value: format!(
+                "Long: {:+.6}%  |  Short: {:+.6}%",
+                (diff - 0.55) / 365.0,
+                (-diff - 0.55) / 365.0
+            ),
+        });
+        essentials.push(EssentialRow {
+            label: "Leverage".into(),
+            value: "1:30 (3.33%)".into(),
+        });
+        essentials.push(EssentialRow {
+            label: "Time to expiration".into(),
+            value: "365 days".into(),
+        });
+    } else {
+        essentials.push(EssentialRow {
+            label: "Asset class".into(),
+            value: quote_type,
+        });
+        if !sector.is_empty() {
+            essentials.push(EssentialRow {
+                label: "Sector / Subclass".into(),
+                value: if country.is_empty() {
+                    sector
+                } else {
+                    format!("{} · {}", sector, country)
+                },
+            });
+        }
+        essentials.push(EssentialRow {
+            label: "Currency".into(),
+            value: currency.clone(),
+        });
+        if !exchange.is_empty() {
+            essentials.push(EssentialRow {
+                label: "Exchange".into(),
+                value: exchange.clone(),
+            });
+        }
+        essentials.push(EssentialRow {
+            label: "Minimum order size".into(),
+            value: if at == "Crypto" {
+                format!("1 {}", currency)
+            } else {
+                format!("5 {}", currency)
+            },
+        });
+        essentials.push(EssentialRow {
+            label: "Short selling".into(),
+            value: if at == "Stock" {
+                "Enabled (CFD / Margin)".into()
+            } else {
+                "Enabled".into()
+            },
+        });
+        if let Some(mc) = mkt_cap {
+            essentials.push(EssentialRow {
+                label: "Market capitalization".into(),
+                value: format_mkt_cap(mc, &currency),
+            });
+        }
+    }
+    Json(InstrumentInfoResponse {
+        symbol: raw,
+        title,
+        asset_type: at,
+        about,
+        exchange,
+        currency,
+        periods,
+        essentials,
+        returns,
+    })
 }
 
 async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
@@ -3366,6 +4822,15 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
                             | "LEVERAGE"
                             | "YIELDMAX"
                             | "STRATEGY"
+                            | "REX"
+                            | "DEFIANCE"
+                            | "TRADR"
+                            | "ROUNDHILL"
+                            | "OPTION"
+                            | "INVERSE"
+                            | "SECURITIES"
+                            | "WEEKLYPAY"
+                            | "YIELDBOOST"
                     )
                     && !search_terms.contains(&tok.to_string())
                 {
@@ -3380,12 +4845,27 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
         if et.starts_with('3') || et.ends_with('3') || et.ends_with("3S") {
             w2_q.push((et.clone(), "GB&lang=en-GB"));
             w2_q.push((et.clone(), "DE&lang=de-DE"));
+            w2_q.push((et.clone(), "IT&lang=it-IT"));
+            w2_q.push((et.clone(), "FR&lang=fr-FR"));
         } else {
             w2_q.push((et.clone(), "US&lang=en-US"));
             w2_q.push((et.clone(), "DE&lang=de-DE"));
             w2_q.push((et.clone(), "GB&lang=en-GB"));
             w2_q.push((format!("Short%20{}", et), "US&lang=en-US"));
             w2_q.push((format!("Bear%20{}", et), "US&lang=en-US"));
+        }
+    }
+    if !primary_brand.is_empty() {
+        let enc_brand = primary_brand.replace(' ', "%20");
+        for (issuer, reg) in [
+            ("Leverage%20Shares", "GB&lang=en-GB"),
+            ("Leverage%20Shares", "US&lang=en-US"),
+            ("GraniteShares", "GB&lang=en-GB"),
+            ("GraniteShares", "US&lang=en-US"),
+            ("WisdomTree", "GB&lang=en-GB"),
+            ("Direxion", "US&lang=en-US"),
+        ] {
+            w2_q.push((format!("{}%20{}", issuer, enc_brand), reg));
         }
     }
     let w2_res = futures_util::future::join_all(w2_q.into_iter().map(|(q_ext, reg)| {
@@ -3448,11 +4928,22 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
                 return false;
             }
             let base = sym.split('.').next().unwrap_or(sym);
+            let is_synth_etp = |s: &str| {
+                s.starts_with('3')
+                    || s.ends_with('3')
+                    || s.ends_with("3S")
+                    || s.starts_with("3S")
+                    || s.starts_with("3L")
+            };
             sym == &term
                 || base == term
-                || extra_terms
-                    .iter()
-                    .any(|et| (3..=5).contains(&et.len()) && base == et)
+                || extra_terms.iter().any(|et| {
+                    (3..=5).contains(&et.len())
+                        && base == et
+                        && (!is_synth_etp(et)
+                            || (!primary_brand.is_empty() && up_l.contains(&primary_brand))
+                            || (primary_brand.is_empty() && is_leveraged_name(&up_l)))
+                })
                 || up_l
                     .split(|c: char| !c.is_ascii_alphanumeric())
                     .any(|w| w == term || extra_terms.iter().any(|et| w == et))
@@ -3512,7 +5003,25 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
             } else {
                 4
             };
-            (tier, -(*sc as i64))
+            let etp_provider_rank = if tier == 4 {
+                if up_l.contains("LEVERAGE SHARES") {
+                    0
+                } else if up_l.contains("GRANITESHARES") {
+                    1
+                } else if up_l.contains("T-REX") || up_l.contains("T REX") {
+                    2
+                } else if up_l.contains("DIREXION")
+                    || up_l.contains("PROSHARES")
+                    || up_l.contains("WISDOMTREE")
+                {
+                    3
+                } else {
+                    4
+                }
+            } else {
+                0
+            };
+            (tier, etp_provider_rank, -(*sc as i64))
         };
         rank_tuple(sym_a, lbl_a, at_a, sc_a).cmp(&rank_tuple(sym_b, lbl_b, at_b, sc_b))
     });
@@ -4733,7 +6242,87 @@ async fn enrich_news_og(items: &mut [NewsItem]) {
     }
 }
 
-async fn get_news(Query(nq): Query<NewsQuery>) -> Json<Vec<NewsItem>> {
+#[derive(Deserialize)]
+struct NewsImgQuery {
+    url: String,
+}
+
+type ImgCacheMap = std::collections::HashMap<String, (String, Vec<u8>)>;
+static IMG_CACHE: std::sync::OnceLock<std::sync::Mutex<ImgCacheMap>> = std::sync::OnceLock::new();
+
+async fn get_news_image(Query(q): Query<NewsImgQuery>) -> impl IntoResponse {
+    let raw = q.url.trim();
+    if !(raw.starts_with("https://") || raw.starts_with("http://")) || raw.len() > 600 {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let cache = IMG_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some((ct, bytes)) = guard.get(raw)
+    {
+        return (
+            [
+                (axum::http::header::CONTENT_TYPE, ct.clone()),
+                (
+                    axum::http::header::CACHE_CONTROL,
+                    "public, max-age=3600".to_string(),
+                ),
+            ],
+            bytes.clone(),
+        )
+            .into_response();
+    }
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .user_agent("Mozilla/5.0 (compatible; PortfolioTracker/1.0)")
+        .build()
+    else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let Ok(resp) = client.get(raw).send().await else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    if !resp.status().is_success() {
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    let ct = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("image/jpeg")
+        .to_string();
+    if !ct.starts_with("image/") {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let Ok(bytes) = resp.bytes().await else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    if bytes.is_empty() || bytes.len() > 2_500_000 {
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    let vec_b = bytes.to_vec();
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 150 {
+            guard.clear();
+        }
+        guard.insert(raw.to_string(), (ct.clone(), vec_b.clone()));
+    }
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, ct),
+            (
+                axum::http::header::CACHE_CONTROL,
+                "public, max-age=3600".to_string(),
+            ),
+        ],
+        vec_b,
+    )
+        .into_response()
+}
+
+async fn get_news(
+    State((state, _)): State<(AppState, u64)>,
+    Query(nq): Query<NewsQuery>,
+) -> Json<Vec<NewsItem>> {
     let raw_sym = nq.symbol.unwrap_or_default().trim().to_uppercase();
     let sym = raw_sym.trim_end_matches("=X").replace(['/', '-', ' '], "");
     let is_fx = sym.len() == 6
@@ -4796,7 +6385,56 @@ async fn get_news(Query(nq): Query<NewsQuery>) -> Json<Vec<NewsItem>> {
         }));
     }
 
-    let mut all_items = Vec::new();
+    let mut all_items: Vec<NewsItem> = Vec::new();
+    if let Some((fh_key, _)) = resolve_api_key(&state.db, "FINNHUB_API_KEY").await {
+        let fh_url = if !sym.is_empty() && !is_fx && !is_crypto {
+            let from_d = chrono_ymd(now_ts - 14 * 86400);
+            let to_d = chrono_ymd(now_ts);
+            format!(
+                concat!(
+                    "https://finnhub.io",
+                    "/api/v1/company-news?symbol={}&from={}&to={}&token={}"
+                ),
+                sym, from_d, to_d, fh_key
+            )
+        } else {
+            let cat = if is_fx {
+                "forex"
+            } else if is_crypto {
+                "crypto"
+            } else {
+                "general"
+            };
+            format!(
+                concat!("https://finnhub.io", "/api/v1/news?category={}&token={}"),
+                cat, fh_key
+            )
+        };
+        if let Ok(resp) = client.get(&fh_url).send().await
+            && let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await
+        {
+            for item in arr.into_iter().take(18) {
+                let title = item["headline"].as_str().unwrap_or("").trim().to_string();
+                let link = item["url"].as_str().unwrap_or("").trim().to_string();
+                if title.is_empty() || link.is_empty() {
+                    continue;
+                }
+                let ts = item["datetime"].as_i64().unwrap_or(now_ts);
+                all_items.push(NewsItem {
+                    title,
+                    publisher: item["source"].as_str().unwrap_or("Finnhub").to_string(),
+                    link,
+                    pub_date: chrono_ymd(ts),
+                    summary: item["summary"].as_str().unwrap_or("").to_string(),
+                    image: item["image"]
+                        .as_str()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| s.starts_with("http")),
+                    ts,
+                });
+            }
+        }
+    }
     for f in futs {
         if let Ok(Some((pub_name, xml))) = f.await {
             for chunk in xml.split("<item>").skip(1).take(25) {
@@ -4968,27 +6606,6 @@ async fn get_news(Query(nq): Query<NewsQuery>) -> Json<Vec<NewsItem>> {
         all_items
     };
     all_items.sort_by_key(|a| std::cmp::Reverse(a.ts));
-    let mut by_pub: std::collections::BTreeMap<String, std::collections::VecDeque<NewsItem>> =
-        std::collections::BTreeMap::new();
-    for it in all_items {
-        by_pub
-            .entry(it.publisher.clone())
-            .or_default()
-            .push_back(it);
-    }
-    let mut all_items = Vec::new();
-    loop {
-        let mut added = false;
-        for q in by_pub.values_mut() {
-            if let Some(it) = q.pop_front() {
-                all_items.push(it);
-                added = true;
-            }
-        }
-        if !added {
-            break;
-        }
-    }
 
     let mut items = if sym.is_empty() {
         all_items
@@ -5339,9 +6956,294 @@ async fn get_equity_curve(
     .into_response()
 }
 
+#[derive(Serialize)]
+struct CashEntryDto {
+    id: i64,
+    entry_type: String,
+    amount: String,
+    currency: String,
+    note: String,
+    occurred_at: i64,
+}
+
+#[derive(Deserialize)]
+struct CashCreateReq {
+    portfolio_id: Option<i64>,
+    target_portfolio_id: Option<i64>,
+    entry_type: String,
+    amount: String,
+    currency: Option<String>,
+    note: Option<String>,
+    occurred_at: Option<i64>,
+}
+
+async fn list_cash_ledger(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Query(pq): Query<PortfolioQuery>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let pid = resolve_portfolio_id(&state.db, user.id, pq.portfolio_id).await;
+    let rows: Vec<(i64, String, String, String, String, i64)> = sqlx::query_as(
+        "SELECT id, entry_type, amount, currency, note, occurred_at FROM cash_ledger WHERE user_id = ? AND portfolio_id = ? ORDER BY occurred_at DESC, id DESC",
+    )
+    .bind(user.id)
+    .bind(pid)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    let entries: Vec<CashEntryDto> = rows
+        .into_iter()
+        .map(
+            |(id, entry_type, amount, currency, note, occurred_at)| CashEntryDto {
+                id,
+                entry_type,
+                amount,
+                currency,
+                note,
+                occurred_at,
+            },
+        )
+        .collect();
+    Json(serde_json::json!({ "entries": entries })).into_response()
+}
+
+async fn create_cash_entry(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<CashCreateReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.provider == "demo" {
+        return (
+            StatusCode::FORBIDDEN,
+            "Demo account cannot modify cash ledger",
+        )
+            .into_response();
+    }
+    let et = req.entry_type.trim().to_uppercase();
+    if !["DEPOSIT", "WITHDRAWAL", "DIVIDEND", "FEE", "TRANSFER"].contains(&et.as_str()) {
+        return (StatusCode::BAD_REQUEST, "Invalid entry_type").into_response();
+    }
+    let raw_amt = req.amount.trim();
+    if raw_amt.starts_with('+') {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Enter a plain positive number without + sign",
+        )
+            .into_response();
+    }
+    let Ok(amt) = Decimal::from_str(raw_amt) else {
+        return (StatusCode::BAD_REQUEST, "Invalid amount").into_response();
+    };
+    if amt <= Decimal::ZERO {
+        return (StatusCode::BAD_REQUEST, "Amount must be positive").into_response();
+    }
+    let ccy = match req
+        .currency
+        .unwrap_or_else(|| "USD".into())
+        .trim()
+        .to_uppercase()
+        .as_str()
+    {
+        "EUR" => "EUR",
+        _ => "USD",
+    };
+    let pid = resolve_portfolio_id(&state.db, user.id, req.portfolio_id).await;
+    if matches!(et.as_str(), "WITHDRAWAL" | "TRANSFER") {
+        let eur_usd = state
+            .prices
+            .read()
+            .await
+            .get("EURUSD")
+            .map(|m| m.price)
+            .filter(|p| !p.is_zero())
+            .unwrap_or(Decimal::ONE);
+        let rows: Vec<(String, String, String)> = sqlx::query_as("SELECT entry_type, amount, currency FROM cash_ledger WHERE user_id = ? AND portfolio_id = ?")
+            .bind(user.id).bind(pid).fetch_all(&state.db).await.unwrap_or_default();
+        let mut avail_ccy = Decimal::ZERO;
+        let mut avail_tot_usd = Decimal::ZERO;
+        for (t, a, c) in rows {
+            let raw = Decimal::from_str(&a).unwrap_or(Decimal::ZERO).abs();
+            let v_usd = raw * if c == "EUR" { eur_usd } else { Decimal::ONE };
+            let sign = match t.as_str() {
+                "DEPOSIT" | "DIVIDEND" | "TRANSFER_IN" => Decimal::ONE,
+                "WITHDRAWAL" | "FEE" | "TRANSFER_OUT" => -Decimal::ONE,
+                _ => Decimal::ZERO,
+            };
+            avail_tot_usd += sign * v_usd;
+            if c.eq_ignore_ascii_case(ccy) {
+                avail_ccy += sign * raw;
+            }
+        }
+        let req_usd = amt * if ccy == "EUR" { eur_usd } else { Decimal::ONE };
+        if amt > avail_ccy + Decimal::new(1, 4) || req_usd > avail_tot_usd + Decimal::new(1, 2) {
+            let max_ccy = avail_ccy
+                .min(if ccy == "EUR" {
+                    avail_tot_usd / eur_usd
+                } else {
+                    avail_tot_usd
+                })
+                .max(Decimal::ZERO);
+            return (
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "Insufficient {} balance ({:.2} {} available)",
+                    ccy, max_ccy, ccy
+                ),
+            )
+                .into_response();
+        }
+    }
+    let now_ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let ts = req.occurred_at.filter(|t| *t > 0).unwrap_or(now_ts);
+    let note = req
+        .note
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(160)
+        .collect::<String>();
+    if et == "TRANSFER" {
+        let Some(dst_id) = req.target_portfolio_id else {
+            return (StatusCode::BAD_REQUEST, "Select a destination portfolio").into_response();
+        };
+        if dst_id == pid {
+            return (
+                StatusCode::BAD_REQUEST,
+                "Destination portfolio must be different",
+            )
+                .into_response();
+        }
+        let Some(dst_nm) = sqlx::query_scalar::<_, String>(
+            "SELECT name FROM portfolios WHERE id = ? AND user_id = ?",
+        )
+        .bind(dst_id)
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .unwrap_or(None) else {
+            return (StatusCode::BAD_REQUEST, "Destination portfolio not found").into_response();
+        };
+        let src_nm = sqlx::query_scalar::<_, String>(
+            "SELECT name FROM portfolios WHERE id = ? AND user_id = ?",
+        )
+        .bind(pid)
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .unwrap_or(None)
+        .unwrap_or_else(|| "Source".into());
+        let out_note = if note.is_empty() {
+            format!("To {}", dst_nm)
+        } else {
+            format!("To {} — {}", dst_nm, note)
+        };
+        let in_note = if note.is_empty() {
+            format!("From {}", src_nm)
+        } else {
+            format!("From {} — {}", src_nm, note)
+        };
+        let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, 'TRANSFER_OUT', ?, ?, ?, ?)").bind(user.id).bind(pid).bind(amt.round_dp(2).to_string()).bind(ccy).bind(out_note).bind(ts).execute(&state.db).await;
+        let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, 'TRANSFER_IN', ?, ?, ?, ?)").bind(user.id).bind(dst_id).bind(amt.round_dp(2).to_string()).bind(ccy).bind(in_note).bind(ts).execute(&state.db).await;
+        return StatusCode::CREATED.into_response();
+    }
+    let _ = sqlx::query(
+        "INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(user.id)
+    .bind(pid)
+    .bind(et)
+    .bind(amt.round_dp(2).to_string())
+    .bind(ccy)
+    .bind(note)
+    .bind(ts)
+    .execute(&state.db)
+    .await;
+    StatusCode::CREATED.into_response()
+}
+
+async fn reverse_cash_entry(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.provider == "demo" {
+        return (
+            StatusCode::FORBIDDEN,
+            "Demo account cannot modify cash ledger",
+        )
+            .into_response();
+    }
+    let Some((pid, et, amt_s, ccy, note, ts)) = sqlx::query_as::<_, (i64, String, String, String, String, i64)>(
+        "SELECT portfolio_id, entry_type, amount, currency, note, occurred_at FROM cash_ledger WHERE id = ? AND user_id = ?",
+    ).bind(id).bind(user.id).fetch_optional(&state.db).await.unwrap_or(None) else {
+        return (StatusCode::NOT_FOUND, "Ledger entry not found").into_response();
+    };
+    let rev_tag = format!("Reversal #{}", id);
+    let already: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM cash_ledger WHERE user_id = ? AND note LIKE ?")
+            .bind(user.id)
+            .bind(format!("{}%", rev_tag))
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(0);
+    if already > 0 || note.starts_with("Reversal #") {
+        return (StatusCode::BAD_REQUEST, "Entry already reversed").into_response();
+    }
+    let now_ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(ts);
+    let rev_note = if note.is_empty() {
+        rev_tag.clone()
+    } else {
+        format!("{} ({})", rev_tag, note)
+    };
+    if matches!(et.as_str(), "TRANSFER_OUT" | "TRANSFER_IN") {
+        let pair_et = if et == "TRANSFER_OUT" {
+            "TRANSFER_IN"
+        } else {
+            "TRANSFER_OUT"
+        };
+        let Some((pair_id, pair_pid)) = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT id, portfolio_id FROM cash_ledger WHERE user_id = ? AND entry_type = ? AND amount = ? AND currency = ? AND occurred_at = ? AND id != ? LIMIT 1",
+        ).bind(user.id).bind(pair_et).bind(&amt_s).bind(&ccy).bind(ts).bind(id).fetch_optional(&state.db).await.unwrap_or(None) else {
+            return (StatusCode::BAD_REQUEST, "Paired transfer leg not found").into_response();
+        };
+        let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .bind(user.id).bind(pid).bind(pair_et).bind(&amt_s).bind(&ccy).bind(&rev_note).bind(now_ts).execute(&state.db).await;
+        let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .bind(user.id).bind(pair_pid).bind(&et).bind(&amt_s).bind(&ccy).bind(format!("Reversal #{} (paired)", pair_id)).bind(now_ts).execute(&state.db).await;
+        return StatusCode::CREATED.into_response();
+    }
+    let opp = match et.as_str() {
+        "DEPOSIT" => "WITHDRAWAL",
+        "WITHDRAWAL" => "DEPOSIT",
+        "DIVIDEND" => "FEE",
+        "FEE" => "DIVIDEND",
+        _ => return (StatusCode::BAD_REQUEST, "Cannot reverse entry").into_response(),
+    };
+    let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(user.id).bind(pid).bind(opp).bind(&amt_s).bind(&ccy).bind(rev_note).bind(now_ts).execute(&state.db).await;
+    StatusCode::CREATED.into_response()
+}
+
 fn build_router(state: AppState, interval_secs: u64) -> Router {
     let portfolio_routes = Router::new()
         .route("/", get(index))
+        .route("/styles.css", get(styles_css))
+        .route("/app.js", get(app_js))
         .route("/health", get(health))
         .route("/api/portfolio", get(get_portfolio))
         .route(
@@ -5351,8 +7253,12 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/api/portfolios/{id}", delete(delete_portfolio))
         .route("/api/search", get(search_symbols))
         .route("/api/history", get(get_history))
+        .route("/api/instrument", get(get_instrument_info))
         .route("/api/equity", get(get_equity_curve))
+        .route("/api/cash", get(list_cash_ledger).post(create_cash_entry))
+        .route("/api/cash/{id}/reverse", post(reverse_cash_entry))
         .route("/api/news", get(get_news))
+        .route("/api/news/img", get(get_news_image))
         .route("/api/auth/me", get(auth_me))
         .route("/api/auth/register", post(auth_register))
         .route("/api/auth/login", post(auth_login))
@@ -5367,6 +7273,16 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         )
         .route("/api/account/password", post(change_account_password))
         .route("/api/account/sessions", delete(revoke_other_sessions))
+        .route(
+            "/api/account/email/send-code",
+            post(send_email_verification_code),
+        )
+        .route("/api/account/email/verify", post(verify_email_code))
+        .route("/api/market-intel", get(get_market_intel))
+        .route(
+            "/api/admin/api-keys",
+            get(get_admin_api_keys).put(update_admin_api_keys),
+        )
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             sliding_session_cookie,
@@ -5378,6 +7294,7 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/api/holdings/{id}/close", post(close_holding))
         .route("/api/trades", get(list_trades))
         .route("/api/trades/{id}", delete(delete_trade))
+        .route("/api/favorites", get(list_favorites).post(upsert_favorite))
         .route(
             "/api/holdings/{id}",
             delete(delete_holding).put(update_holding),
@@ -5400,7 +7317,7 @@ mod tests {
     async fn test_health_endpoint() {
         let db = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
-            .connect("sqlite::memory:")
+            .connect("sqlite:file:qa_mem?mode=memory&cache=shared")
             .await
             .unwrap();
         init_db(&db).await.unwrap();
@@ -5562,5 +7479,208 @@ mod tests {
             .unwrap();
         let res = app.oneshot(list_req).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+    }
+}
+
+#[cfg(test)]
+mod ledger_qa_tests {
+    use super::*;
+    use axum::http::header::COOKIE;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    async fn setup_test_state() -> (AppState, String) {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        init_db(&pool).await.unwrap();
+        sqlx::query("CREATE TABLE IF NOT EXISTS cash_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL, entry_type TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', note TEXT NOT NULL DEFAULT '', occurred_at INTEGER NOT NULL)").execute(&pool).await.unwrap();
+        let state = AppState {
+            db: pool,
+            prices: Arc::new(RwLock::new(HashMap::new())),
+            prev_closes: Arc::new(RwLock::new(HashMap::new())),
+            price_tx: broadcast::channel(16).0,
+        };
+        sqlx::query("INSERT INTO users (id, email, password_hash, provider, name) VALUES (10, 'qa@test.local', 'hash', 'local', 'QA')")
+            .execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO portfolios (id, user_id, name) VALUES (20, 10, 'Main'), (21, 10, 'Second')")
+            .execute(&state.db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO sessions (token, user_id, expires_at) VALUES ('qa_tok', 10, 9999999999)",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        (state, make_session_cookie("qa_tok", SESSION_IDLE_TTL_SECS))
+    }
+
+    #[tokio::test]
+    async fn ledger_qa_validation_transfer_and_reversal() {
+        let (state, cookie) = setup_test_state().await;
+        let mut h = HeaderMap::new();
+        h.insert(COOKIE, cookie.parse().unwrap());
+
+        let r_neg = create_cash_entry(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(CashCreateReq {
+                portfolio_id: Some(20),
+                target_portfolio_id: None,
+                entry_type: "DEPOSIT".into(),
+                amount: "-50".into(),
+                currency: Some("USD".into()),
+                note: None,
+                occurred_at: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(r_neg.status(), StatusCode::BAD_REQUEST);
+
+        let r_over = create_cash_entry(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(CashCreateReq {
+                portfolio_id: Some(20),
+                target_portfolio_id: Some(21),
+                entry_type: "TRANSFER".into(),
+                amount: "100".into(),
+                currency: Some("USD".into()),
+                note: None,
+                occurred_at: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(r_over.status(), StatusCode::BAD_REQUEST);
+
+        let r_dep = create_cash_entry(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(CashCreateReq {
+                portfolio_id: Some(20),
+                target_portfolio_id: None,
+                entry_type: "DEPOSIT".into(),
+                amount: "500".into(),
+                currency: Some("USD".into()),
+                note: Some("Init".into()),
+                occurred_at: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(r_dep.status(), StatusCode::CREATED);
+
+        let r_xfer = create_cash_entry(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(CashCreateReq {
+                portfolio_id: Some(20),
+                target_portfolio_id: Some(21),
+                entry_type: "TRANSFER".into(),
+                amount: "200".into(),
+                currency: Some("USD".into()),
+                note: None,
+                occurred_at: None,
+            }),
+        )
+        .await
+        .into_response();
+        let st = r_xfer.status();
+        let b = axum::body::to_bytes(r_xfer.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(
+            st,
+            StatusCode::CREATED,
+            "xfer failed: {}",
+            String::from_utf8_lossy(&b)
+        );
+
+        let r_rev_xfer = reverse_cash_entry(State((state.clone(), 0)), h.clone(), Path(2))
+            .await
+            .into_response();
+        assert_eq!(r_rev_xfer.status(), StatusCode::CREATED);
+        let r_rev = reverse_cash_entry(State((state.clone(), 0)), h.clone(), Path(1))
+            .await
+            .into_response();
+        assert_eq!(r_rev.status(), StatusCode::CREATED);
+        let r_rev2 = reverse_cash_entry(State((state, 0)), h, Path(1))
+            .await
+            .into_response();
+        assert_eq!(r_rev2.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn portfolio_qa_long_short_and_fx_calculations() {
+        let (state, cookie) = setup_test_state().await;
+        {
+            let mut p = state.prices.write().await;
+            p.insert(
+                "AAPL".into(),
+                PriceTick {
+                    symbol: "AAPL".into(),
+                    price: Decimal::from_str("200").unwrap(),
+                    timestamp: 1,
+                    volume: None,
+                    market_state: None,
+                },
+            );
+            p.insert(
+                "TSLA".into(),
+                PriceTick {
+                    symbol: "TSLA".into(),
+                    price: Decimal::from_str("180").unwrap(),
+                    timestamp: 1,
+                    volume: None,
+                    market_state: None,
+                },
+            );
+            p.insert(
+                "EURUSD".into(),
+                PriceTick {
+                    symbol: "EURUSD".into(),
+                    price: Decimal::from_str("1.10").unwrap(),
+                    timestamp: 1,
+                    volume: None,
+                    market_state: None,
+                },
+            );
+        }
+        sqlx::query("INSERT INTO holdings (user_id, portfolio_id, symbol, asset_type, side, quantity, avg_buy_price, currency) VALUES (10, 20, 'AAPL', 'Stock', 'LONG', '10', '150', 'USD'), (10, 20, 'TSLA', 'Stock', 'SHORT', '5', '200', 'USD')")
+            .execute(&state.db).await.unwrap();
+
+        let mut h = HeaderMap::new();
+        h.insert(COOKIE, cookie.parse().unwrap());
+        let resp = get_portfolio(
+            State((state, 0)),
+            h,
+            Query(PortfolioQuery {
+                portfolio_id: Some(20),
+                base: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let holdings = v["holdings"].as_array().unwrap();
+        assert_eq!(holdings.len(), 2);
+        // LONG AAPL: 10 * (200 - 150) = +500; SHORT TSLA: 5 * (200 - 180) = +100
+        let total_pnl: f64 = holdings
+            .iter()
+            .map(|x| {
+                x["valuation"]["unrealized_pnl"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<f64>()
+                    .unwrap()
+            })
+            .sum();
+        assert!((total_pnl - 600.0).abs() < 1e-4);
     }
 }
