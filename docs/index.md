@@ -45,3 +45,8 @@
 - **Global Market Intelligence & Targeted Catalysts (`/portfolio/api/market-intel`)**: Live News, FMP/EODHD Dividends, FMP Earnings Call Transcripts, and per-instrument EET Catalyst Schedule with Forecast/Previous/Actual Δ% summary modals.
 - **Cash Ledger & TWR (`/portfolio/api/cash`)**: Multi-currency deposits, withdrawals, inter-portfolio transfers, immutable audit reversals, and Time-Weighted Return (`TWR %`).
 - **Encrypted Admin Settings & Auth**: AES-256-GCM encrypted runtime API keys (`FINNHUB_API_KEY`, `FMP_API_KEY`, `EODHD_API_KEY`), 6-digit email verification, and 5-slide visual landing showcase with Demo-to-Account migration.
+- **Investor Intelligence Hub (`#create-portfolio-view`)**: 2-column registered-user landing hub featuring Global Market Pulse (`PTS`/`USD`/`%` units + 1-tap chart/trade), Portfolio Dividend & Catalyst Calendar, Daily Movers & Currency Exposure, and Interviews & Market Headlines.
+
+
+## Latest Backup Checkpoint (`2026-12-02`)
+- Snapshot ID: `xtb-swap-and-live-calendar-20261202` (`/home/$USER/backups/` + Cloudflare R2 `backups/2026/12/`)

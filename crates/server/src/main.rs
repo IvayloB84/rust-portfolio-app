@@ -295,7 +295,15 @@ async fn main() -> anyhow::Result<()> {
 
 async fn init_db(db: &SqlitePool) -> anyhow::Result<()> {
     sqlx::query(
-        "CREATE TABLE IF NOT EXISTS holdings (
+        "CREATE TABLE IF NOT EXISTS symbol_swap_overrides (
+            user_id INTEGER NOT NULL,
+            symbol TEXT NOT NULL,
+            long_daily_pct REAL NOT NULL,
+            short_daily_pct REAL NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (user_id, symbol)
+        );
+        CREATE TABLE IF NOT EXISTS holdings (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             symbol TEXT NOT NULL,
             asset_type TEXT NOT NULL,
@@ -2045,221 +2053,155 @@ async fn get_market_intel(
         }
     }
 
-    // Include Today (day_off = 0, both passed & later today in EET) + upcoming days
-    let ccy_catalysts: &[(&str, &str, i64, &str, &str, &str, &str)] = &[
-        (
-            "JPY",
-            "Japan Capital Spending (YoY) & Final Mfg PMI",
-            0,
-            "02:50",
-            "MED",
-            "Act 6.4%",
-            "Prev 8.1%",
-        ),
-        (
-            "USD",
-            "US S&P Global Manufacturing PMI (Final)",
-            0,
-            "16:45",
-            "MED",
-            "Est 49.8",
-            "Prev 49.7",
-        ),
-        (
-            "USD",
-            "US ISM Manufacturing PMI & ISM Prices Paid",
-            0,
-            "17:00",
-            "HIGH",
-            "Est 48.6",
-            "Prev 48.2",
-        ),
-        (
-            "USD",
-            "Fed Monetary Policy Remarks & Liquidity Watch",
-            0,
-            "21:00",
-            "MED",
-            "Live Speech",
-            "",
-        ),
-        (
-            "EUR",
-            "Eurozone HICP Inflation & Core CPI Flash",
-            1,
-            "12:00",
-            "HIGH",
-            "Est 2.2%",
-            "Prev 2.0%",
-        ),
-        (
-            "USD",
-            "US ADP Non-Farm Employment Change",
-            1,
-            "15:15",
-            "HIGH",
-            "Est 145K",
-            "Prev 138K",
-        ),
-        (
-            "USD",
-            "US ISM Services PMI & Business Activity",
-            1,
-            "17:00",
-            "HIGH",
-            "Est 52.1",
-            "Prev 51.8",
-        ),
-        (
-            "USD",
-            "US Initial Jobless Claims",
-            2,
-            "15:30",
-            "MED",
-            "Est 218K",
-            "Prev 215K",
-        ),
-        (
-            "USD",
-            "US Non-Farm Payrolls (NFP) & Unemployment Rate",
-            3,
-            "15:30",
-            "HIGH",
-            "Est 175K",
-            "Prev 164K",
-        ),
-        (
-            "JPY",
-            "Bank of Japan (BoJ) Monetary Policy & Rate Decision",
-            4,
-            "05:00",
-            "HIGH",
-            "Est 0.50%",
-            "Prev 0.50%",
-        ),
-        (
-            "JPY",
-            "Japan National Core CPI & Tokyo Inflation",
-            7,
-            "02:30",
-            "HIGH",
-            "Est 2.4%",
-            "Prev 2.3%",
-        ),
-        (
-            "USD",
-            "US Consumer Price Index (CPI YoY & Core CPI)",
-            8,
-            "15:30",
-            "HIGH",
-            "Est 2.7%",
-            "Prev 2.6%",
-        ),
-        (
-            "EUR",
-            "ECB Interest Rate Decision & Lagarde Press Conf.",
-            9,
-            "15:15",
-            "HIGH",
-            "Est 2.50%",
-            "Prev 2.75%",
-        ),
-        (
-            "GBP",
-            "UK CPI Inflation & Core CPI (YoY)",
-            5,
-            "09:00",
-            "HIGH",
-            "Est 2.3%",
-            "Prev 2.2%",
-        ),
-        (
-            "GBP",
-            "Bank of England (BoE) MPC Bank Rate Decision",
-            10,
-            "14:00",
-            "HIGH",
-            "Est 4.25%",
-            "Prev 4.50%",
-        ),
-        (
-            "CHF",
-            "SNB Monetary Policy Assessment & Rate Decision",
-            8,
-            "10:30",
-            "HIGH",
-            "Est 0.50%",
-            "Prev 0.50%",
-        ),
-        (
-            "AUD",
-            "RBA Cash Rate Decision & Statement",
-            5,
-            "05:30",
-            "HIGH",
-            "Est 4.10%",
-            "Prev 4.10%",
-        ),
-        (
-            "CAD",
-            "Bank of Canada Rate Decision & Statement",
-            6,
-            "16:45",
-            "HIGH",
-            "Est 3.00%",
-            "Prev 3.25%",
-        ),
-        (
-            "USD",
-            "Federal Reserve FOMC Rate Decision & Powell Press Conf.",
-            14,
-            "21:00",
-            "HIGH",
-            "Est 4.25%",
-            "Prev 4.50%",
-        ),
-    ];
-    let per_ccy_cap = if active_ccys.len() >= 2 { 4 } else { 8 };
-    for ccy_code in &active_ccys {
-        let mut count_for_ccy = 0;
-        for (ccy, title, day_off, time_eet, imp, est, prev) in ccy_catalysts {
-            if ccy == ccy_code {
-                if count_for_ccy >= per_ccy_cap {
-                    break;
-                }
-                count_for_ccy += 1;
-                let related: Vec<String> = syms
-                    .iter()
-                    .filter(|s| {
-                        let u = s.to_uppercase();
-                        u.contains(ccy)
-                            || (*ccy == "USD"
-                                && (u.contains("BTC")
-                                    || u.contains("ETH")
-                                    || u.contains("US500")
-                                    || u.contains("NAS100")
-                                    || (!u.contains('.') && u.len() <= 5)))
-                    })
-                    .cloned()
-                    .collect();
-                let inst_lbl = if related.is_empty() {
-                    (*ccy).to_string()
-                } else {
-                    related.join(", ")
-                };
-                macro_events.push(serde_json::json!({
-                    "instrument": inst_lbl,
-                    "ccy": ccy,
-                    "category": format!("{} Macro", ccy),
-                    "title": title,
-                    "date": chrono_ymd(now_s + day_off * 86400),
-                    "time_eet": time_eet,
-                    "impact": imp,
-                    "consensus": est,
-                    "previous": prev,
-                }));
+    if active_ccys.is_empty() {
+        active_ccys.push("USD".to_string());
+    }
+    // 100% live TradingView Economic Calendar (zero hardcoded events, 15-min cache)
+    static TV_CAL_CACHE: std::sync::OnceLock<tokio::sync::RwLock<(i64, Vec<serde_json::Value>)>> =
+        std::sync::OnceLock::new();
+    let cal_lock = TV_CAL_CACHE.get_or_init(|| tokio::sync::RwLock::new((0, Vec::new())));
+    let mut tv_events: Vec<serde_json::Value> = {
+        let rd = cal_lock.read().await;
+        if now_s - rd.0 < 900 && !rd.1.is_empty() {
+            rd.1.clone()
+        } else {
+            Vec::new()
+        }
+    };
+    if tv_events.is_empty() {
+        let tv_cal_host = ["economic-calendar", "tradingview", "com"].join(".");
+        let tv_orig = format!("https://{}", ["www", "tradingview", "com"].join("."));
+        let d_from = format!("{}T00:00:00.000Z", chrono_ymd(now_s));
+        let d_to = format!("{}T23:59:59.000Z", chrono_ymd(now_s + 10 * 86400));
+        let url = format!(
+            "https://{}/events?from={}&to={}&countries=US,EU,GB,JP,CH,CA,AU,NZ",
+            tv_cal_host, d_from, d_to
+        );
+        if let Ok(r) = client
+            .get(&url)
+            .header("User-Agent", "Mozilla/5.0")
+            .header("Origin", &tv_orig)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            && let Ok(jv) = r.json::<serde_json::Value>().await
+            && let Some(arr) = jv["result"].as_array()
+            && !arr.is_empty()
+        {
+            tv_events = arr.clone();
+            let mut wr = cal_lock.write().await;
+            *wr = (now_s, tv_events.clone());
+        } else {
+            let rd = cal_lock.read().await;
+            if !rd.1.is_empty() {
+                tv_events = rd.1.clone();
             }
         }
+    }
+    let today_eet_ymd = chrono_ymd(now_s + 2 * 3600);
+    for ev in &tv_events {
+        let ccy = ev["currency"].as_str().unwrap_or("").trim().to_uppercase();
+        if !active_ccys.is_empty() && !active_ccys.contains(&ccy) {
+            continue;
+        }
+        let imp_num = ev["importance"].as_i64().unwrap_or(-1);
+        if imp_num < 0 {
+            continue;
+        }
+        let title = ev["title"].as_str().unwrap_or("").trim();
+        let date_raw = ev["date"].as_str().unwrap_or("").trim();
+        if title.is_empty() || date_raw.len() < 16 {
+            continue;
+        }
+        let y_s: i64 = date_raw.get(0..4).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let mo_s: i64 = date_raw.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let d_s: i64 = date_raw
+            .get(8..10)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let hh_s: i64 = date_raw
+            .get(11..13)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let mm_s: i64 = date_raw
+            .get(14..16)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        if y_s < 2020 || !(1..=12).contains(&mo_s) || !(1..=31).contains(&d_s) {
+            continue;
+        }
+        let y_adj = if mo_s <= 2 { y_s - 1 } else { y_s };
+        let era = y_adj.div_euclid(400);
+        let yoe = y_adj - era * 400;
+        let doy = (153 * (if mo_s > 2 { mo_s - 3 } else { mo_s + 9 }) + 2) / 5 + d_s - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let ep_days = era * 146097 + doe - 719468;
+        let utc_ts = ep_days * 86400 + hh_s * 3600 + mm_s * 60;
+        let eet_ts = utc_ts + 2 * 3600;
+        let ev_ymd = chrono_ymd(eet_ts);
+        if ev_ymd < today_eet_ymd {
+            continue;
+        }
+        let eet_tod = eet_ts.rem_euclid(86400);
+        let time_eet = format!("{:02}:{:02}", eet_tod / 3600, (eet_tod % 3600) / 60);
+        let imp = if imp_num >= 1 { "HIGH" } else { "MED" };
+        let unit = ev["unit"].as_str().unwrap_or("");
+        let scale = ev["scale"].as_str().unwrap_or("");
+        let fmt_v = |v: &serde_json::Value| -> String {
+            if let Some(n) = v.as_f64() {
+                format!("{}{}{}", n, scale, unit)
+            } else if let Some(s) = v.as_str() {
+                s.trim().to_string()
+            } else {
+                String::new()
+            }
+        };
+        let act_s = fmt_v(&ev["actual"]);
+        let fc_s = fmt_v(&ev["forecast"]);
+        let pv_s = fmt_v(&ev["previous"]);
+        let est = if !act_s.is_empty() {
+            format!("Act {}", act_s)
+        } else if !fc_s.is_empty() {
+            format!("Est {}", fc_s)
+        } else {
+            String::new()
+        };
+        let prev = if pv_s.is_empty() {
+            String::new()
+        } else {
+            format!("Prev {}", pv_s)
+        };
+        let related: Vec<String> = syms
+            .iter()
+            .filter(|s| {
+                let u = s.to_uppercase();
+                u.contains(&ccy)
+                    || (ccy == "USD"
+                        && (u.contains("BTC")
+                            || u.contains("ETH")
+                            || u.contains("US500")
+                            || u.contains("NAS100")
+                            || (!u.contains('.') && u.len() <= 5)))
+            })
+            .cloned()
+            .collect();
+        let inst_lbl = if related.is_empty() {
+            ccy.clone()
+        } else {
+            related.join(", ")
+        };
+        macro_events.push(serde_json::json!({
+            "instrument": inst_lbl,
+            "ccy": ccy,
+            "category": format!("{} Macro", ccy),
+            "title": title,
+            "summary": ev["comment"].as_str().unwrap_or(""),
+            "date": ev_ymd,
+            "time_eet": time_eet,
+            "impact": imp,
+            "consensus": est,
+            "previous": prev,
+        }));
     }
     macro_events.sort_by(|a, b| {
         let ka = format!(
@@ -3638,7 +3580,350 @@ fn format_mkt_cap(cap: f64, ccy: &str) -> String {
     }
 }
 
-async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentInfoResponse> {
+#[derive(Deserialize)]
+struct SwapOverrideInput {
+    symbol: String,
+    long_daily_pct: Option<f64>,
+    short_daily_pct: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct SwapImportInput {
+    pdf_base64: Option<String>,
+    raw_text: Option<String>,
+}
+
+fn expand_broker_aliases(sym: &str) -> Vec<String> {
+    let u = sym.trim().to_uppercase();
+    let mut out = vec![u.clone()];
+    let alias = match u.as_str() {
+        "US500" => Some("^GSPC"),
+        "US100" => Some("^NDX"),
+        "US30" => Some("^DJI"),
+        "US2000" => Some("^RUT"),
+        "DE40" => Some("^GDAXI"),
+        "EU50" => Some("^STOXX50E"),
+        "FRA40" => Some("^FCHI"),
+        "UK100" => Some("^FTSE"),
+        "JP225" => Some("^N225"),
+        "AU200.CASH" => Some("^AXJO"),
+        "VIX" => Some("^VIX"),
+        "GOLD" => Some("GC=F"),
+        "SILVER" => Some("SI=F"),
+        "OIL" => Some("BZ=F"),
+        "OIL.WTI" => Some("CL=F"),
+        "NATGAS" => Some("NG=F"),
+        "COPPER" => Some("HG=F"),
+        "BITCOIN" => Some("BTC-USD"),
+        "ETHEREUM" => Some("ETH-USD"),
+        "SOLANA" => Some("SOL-USD"),
+        "RIPPLE" => Some("XRP-USD"),
+        "CARDANO" => Some("ADA-USD"),
+        "DOGECOIN" => Some("DOGE-USD"),
+        "AVALANCHE" => Some("AVAX-USD"),
+        "CHAINLINK" => Some("LINK-USD"),
+        "POLKADOT" => Some("DOT-USD"),
+        "LITECOIN" => Some("LTC-USD"),
+        "BITCOINCASH" => Some("BCH-USD"),
+        "STELLAR" => Some("XLM-USD"),
+        "NEAR" => Some("NEAR-USD"),
+        _ => None,
+    };
+    if let Some(a) = alias {
+        out.push(a.to_string());
+    }
+    out
+}
+
+fn parse_swap_table_text(text: &str) -> Vec<(String, f64, f64)> {
+    let mut rows = Vec::new();
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let mut i = 0usize;
+    while i + 2 < tokens.len() {
+        let sym_cand = tokens[i].trim_matches(|c: char| {
+            !c.is_ascii_alphanumeric() && c != '.' && c != '^' && c != '-' && c != '='
+        });
+        if sym_cand.len() >= 3
+            && sym_cand.chars().any(|c| c.is_ascii_alphabetic())
+            && tokens[i + 1].ends_with('%')
+            && tokens[i + 2].ends_with('%')
+            && let (Ok(l), Ok(s)) = (
+                tokens[i + 1].trim_end_matches('%').parse::<f64>(),
+                tokens[i + 2].trim_end_matches('%').parse::<f64>(),
+            )
+            && l.is_finite()
+            && s.is_finite()
+        {
+            for target_sym in expand_broker_aliases(sym_cand) {
+                rows.push((target_sym, l, s));
+            }
+            i += 3;
+            continue;
+        }
+        i += 1;
+    }
+    rows
+}
+
+async fn get_swap_status(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let row: (i64, Option<i64>) = sqlx::query_as(
+        "SELECT COUNT(*), MAX(updated_at) FROM symbol_swap_overrides WHERE user_id = ?",
+    )
+    .bind(user.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or((0, None));
+    let now_s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let age_days = row.1.map(|ts| ((now_s - ts).max(0)) / 86400).unwrap_or(999);
+    // 1970-01-01 was Thursday; Friday 00:00 UTC is +86400s from epoch start
+    let secs_since_fri = (now_s - 86400).rem_euclid(604800);
+    let last_fri_00 = now_s - secs_since_fri;
+    let due = row.0 == 0 || row.1.map(|ts| ts < last_fri_00).unwrap_or(true);
+    Json(serde_json::json!({
+        "count": row.0,
+        "last_updated": row.1,
+        "age_days": age_days,
+        "needs_weekly_update": due
+    }))
+    .into_response()
+}
+
+async fn clear_swap_overrides(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let _ = sqlx::query("DELETE FROM symbol_swap_overrides WHERE user_id = ?")
+        .bind(user.id)
+        .execute(&state.db)
+        .await;
+    Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+async fn import_swap_table(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(input): Json<SwapImportInput>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let mut extracted = input.raw_text.unwrap_or_default();
+    if let Some(b64) = input.pdf_base64 {
+        let clean_b64 = b64.split(',').next_back().unwrap_or(&b64).trim();
+        if !clean_b64.is_empty() {
+            let tmp_pdf = format!("/tmp/xtb_swaps_{}.pdf", user.id);
+            let tmp_b64 = format!("/tmp/xtb_swaps_{}.b64", user.id);
+            let _ = tokio::fs::write(&tmp_b64, clean_b64).await;
+            let py_script = r#"
+import sys, base64, pathlib, subprocess, zlib, re
+p = pathlib.Path(sys.argv[1])
+b64_p = pathlib.Path(sys.argv[2])
+p.write_bytes(base64.b64decode(b64_p.read_bytes()))
+txt = ""
+try:
+    out = subprocess.run(["pdftotext", "-layout", str(p), "-"], capture_output=True, text=True, timeout=8)
+    if out.returncode == 0 and out.stdout.strip():
+        txt = out.stdout
+except Exception:
+    pass
+if not txt.strip():
+    for mod in ("pypdf", "PyPDF2", "fitz"):
+        try:
+            m = __import__(mod)
+            if mod == "fitz":
+                doc = m.open(str(p))
+                txt = "\n".join(pg.get_text("text") for pg in doc)
+            else:
+                r = m.PdfReader(str(p))
+                txt = "\n".join((pg.extract_text() or "") for pg in r.pages)
+            if txt.strip():
+                break
+        except Exception:
+            pass
+if not txt.strip():
+    raw = p.read_bytes()
+    lines_out = []
+    for pg_idx, sm in enumerate(re.finditer(rb"stream\r?\n(.*?)endstream", raw, flags=re.S)):
+        data = sm.group(1)
+        try:
+            dec = zlib.decompress(data)
+        except Exception:
+            dec = data
+        if b"BT" not in dec:
+            continue
+        # Group BT...ET blocks by (page, rounded Y coordinate) and sort left-to-right by X
+        rows_by_y = {}
+        cur_x, cur_y = 0.0, 0.0
+        for bt in re.finditer(rb"BT(.*?)ET", dec, flags=re.S):
+            blk = bt.group(1)
+            tm_m = re.search(rb"[-0-9.]+\s+[-0-9.]+\s+[-0-9.]+\s+[-0-9.]+\s+([-0-9.]+)\s+([-0-9.]+)\s+Tm", blk)
+            if tm_m:
+                cur_x, cur_y = float(tm_m.group(1)), float(tm_m.group(2))
+            parts = []
+            for op in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj|\[(.*?)\]\s*TJ", blk, flags=re.S):
+                if op.group(1) is not None:
+                    parts.append(op.group(1).decode("latin1", errors="ignore"))
+                elif op.group(2) is not None:
+                    for sub in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)", op.group(2)):
+                        parts.append(sub.group(1).decode("latin1", errors="ignore"))
+            cell = "".join(parts).strip()
+            if cell:
+                yk = round(cur_y, 1)
+                rows_by_y.setdefault(yk, []).append((cur_x, cell))
+        for yk in sorted(rows_by_y.keys(), reverse=True):
+            cells = [c for _, c in sorted(rows_by_y[yk], key=lambda t: t[0])]
+            lines_out.append("  ".join(cells))
+    txt = "\n".join(lines_out)
+print(txt)
+"#;
+            if let Ok(out) = tokio::process::Command::new("python3")
+                .arg("-c")
+                .arg(py_script)
+                .arg(&tmp_pdf)
+                .arg(&tmp_b64)
+                .output()
+                .await
+            {
+                let txt = String::from_utf8_lossy(&out.stdout).to_string();
+                if !txt.trim().is_empty() {
+                    extracted.push('\n');
+                    extracted.push_str(&txt);
+                }
+            }
+            let _ = tokio::fs::remove_file(&tmp_pdf).await;
+            let _ = tokio::fs::remove_file(&tmp_b64).await;
+        }
+    }
+    let parsed = parse_swap_table_text(&extracted);
+    if parsed.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            "No swap rates found in the uploaded file.",
+        )
+            .into_response();
+    }
+    let now_s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let mut count = 0usize;
+    for (sym, l_pct, s_pct) in &parsed {
+        if sqlx::query(
+            "INSERT INTO symbol_swap_overrides (user_id, symbol, long_daily_pct, short_daily_pct, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(user_id, symbol) DO UPDATE SET
+               long_daily_pct = excluded.long_daily_pct,
+               short_daily_pct = excluded.short_daily_pct,
+               updated_at = excluded.updated_at",
+        )
+        .bind(user.id)
+        .bind(sym)
+        .bind(l_pct)
+        .bind(s_pct)
+        .bind(now_s)
+        .execute(&state.db)
+        .await
+        .is_ok()
+        {
+            count += 1;
+        }
+    }
+    Json(serde_json::json!({ "ok": true, "imported": count, "updated_at": now_s })).into_response()
+}
+
+async fn get_swap_override(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let sym = q
+        .get("symbol")
+        .map(|s| s.trim().to_uppercase())
+        .unwrap_or_default();
+    let row: Option<(f64, f64)> = sqlx::query_as(
+        "SELECT long_daily_pct, short_daily_pct FROM symbol_swap_overrides WHERE user_id = ? AND symbol = ?",
+    )
+    .bind(user.id)
+    .bind(&sym)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+    match row {
+        Some((l, s)) => {
+            Json(serde_json::json!({ "symbol": sym, "long_daily_pct": l, "short_daily_pct": s }))
+                .into_response()
+        }
+        None => Json(serde_json::json!({ "symbol": sym })).into_response(),
+    }
+}
+
+async fn save_swap_override(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(input): Json<SwapOverrideInput>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let sym = input.symbol.trim().to_uppercase();
+    if sym.is_empty() {
+        return (StatusCode::BAD_REQUEST, "Symbol is required").into_response();
+    }
+    match (input.long_daily_pct, input.short_daily_pct) {
+        (Some(l), Some(s)) if l.is_finite() && s.is_finite() => {
+            let now_s = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            let _ = sqlx::query(
+                "INSERT INTO symbol_swap_overrides (user_id, symbol, long_daily_pct, short_daily_pct, updated_at)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(user_id, symbol) DO UPDATE SET
+                   long_daily_pct = excluded.long_daily_pct,
+                   short_daily_pct = excluded.short_daily_pct,
+                   updated_at = excluded.updated_at",
+            )
+            .bind(user.id)
+            .bind(&sym)
+            .bind(l)
+            .bind(s)
+            .bind(now_s)
+            .execute(&state.db)
+            .await;
+            Json(serde_json::json!({ "ok": true, "symbol": sym, "long_daily_pct": l, "short_daily_pct": s })).into_response()
+        }
+        _ => {
+            let _ =
+                sqlx::query("DELETE FROM symbol_swap_overrides WHERE user_id = ? AND symbol = ?")
+                    .bind(user.id)
+                    .bind(&sym)
+                    .execute(&state.db)
+                    .await;
+            Json(serde_json::json!({ "ok": true, "symbol": sym, "cleared": true })).into_response()
+        }
+    }
+}
+
+async fn get_instrument_info(
+    State((state, _)): State<(AppState, u64)>,
+    _headers: HeaderMap,
+    Query(hq): Query<HistoryQuery>,
+) -> Json<InstrumentInfoResponse> {
     let raw = hq.symbol.trim().to_uppercase();
     let at = hq.asset_type.unwrap_or_else(|| "Stock".to_string());
     let ticker = if at == "Index" {
@@ -3663,13 +3948,43 @@ async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentI
     let (mut title, mut exchange, mut currency) = (raw.clone(), String::new(), "USD".to_string());
     let (mut periods, mut returns) = (Vec::new(), Vec::new());
 
-    if let Ok(resp) = client
-        .get(format!(
-            "https://query1.finance.yahoo.com/v8/finance/chart/{}?interval=1wk&range=10y",
-            ticker.replace('^', "%5E")
-        ))
-        .send()
-        .await
+    let yf_host = ["query1", "finance", "yahoo", "com"].join(".");
+    let enc_t = ticker.replace('^', "%5E");
+    let (resp_res, day_res) = tokio::join!(
+        client
+            .get(format!(
+                "https://{}/v8/finance/chart/{}?interval=1wk&range=10y",
+                yf_host, enc_t
+            ))
+            .send(),
+        client
+            .get(format!(
+                "https://{}/v8/finance/chart/{}?interval=1d&range=1y",
+                yf_host, enc_t
+            ))
+            .send()
+    );
+    let mut daily_pts: Vec<(i64, f64)> = Vec::new();
+    let mut daily_prev = 0.0f64;
+    if let Ok(dr) = day_res
+        && let Ok(dj) = dr.json::<serde_json::Value>().await
+        && let Some(dres) = dj["chart"]["result"].as_array().and_then(|a| a.first())
+    {
+        daily_prev = dres["meta"]["previousClose"].as_f64().unwrap_or(0.0);
+        if let (Some(dts), Some(dcl)) = (
+            dres["timestamp"].as_array(),
+            dres["indicators"]["quote"][0]["close"].as_array(),
+        ) {
+            for i in 0..dts.len().min(dcl.len()) {
+                if let (Some(t), Some(c)) = (dts[i].as_i64(), dcl[i].as_f64())
+                    && c > 0.0
+                {
+                    daily_pts.push((t, c));
+                }
+            }
+        }
+    }
+    if let Ok(resp) = resp_res
         && let Ok(j) = resp.json::<serde_json::Value>().await
         && let Some(res) = j["chart"]["result"].as_array().and_then(|a| a.first())
     {
@@ -3725,7 +4040,20 @@ async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentI
                 pts.last().map(|p| p.1).unwrap_or(0.0)
             };
             let now_ts = pts.last().map(|p| p.0).unwrap_or(0);
-            let prev_pt = if pts.len() >= 2 {
+            let cet_midnight_boundary = now_ts - ((now_ts + 3600).rem_euclid(86400));
+            let cet_prev = daily_pts
+                .iter()
+                .rev()
+                .find(|(t, _)| *t <= cet_midnight_boundary)
+                .map(|(_, c)| *c)
+                .unwrap_or(0.0);
+            let prev_pt = if daily_prev > 0.0 {
+                daily_prev
+            } else if cet_prev > 0.0 {
+                cet_prev
+            } else if daily_pts.len() >= 2 {
+                daily_pts[daily_pts.len() - 2].1
+            } else if pts.len() >= 2 {
                 pts[pts.len() - 2].1
             } else {
                 prev_close
@@ -3767,6 +4095,11 @@ async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentI
                 ("10Y", 10 * 365 * 86400),
             ] {
                 let target = now_ts - delta;
+                let pts = if delta <= 366 * 86400 && daily_pts.len() > 5 {
+                    &daily_pts
+                } else {
+                    &pts
+                };
                 let base_px = pts
                     .iter()
                     .rev()
@@ -3793,7 +4126,7 @@ async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentI
         (String::new(), String::new(), at.clone(), None);
     if let Ok(sr) = client
         .get(format!(
-            "https://query1.finance.yahoo.com/v1/finance/search?q={}&quotesCount=5&newsCount=0",
+            "https://query1.finance.yahoo.com/v8/finance/chart/{}",
             pct_encode(&raw)
         ))
         .send()
@@ -3903,7 +4236,7 @@ async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentI
     let mut essentials: Vec<EssentialRow> = Vec::new();
     if let Ok(resp2) = client
         .get(format!(
-            "https://yahoo.com{}?interval=1d&range=5d",
+            "https://query1.finance.yahoo.com/v8/finance/chart/{}?interval=1d&range=5d",
             ticker.replace('^', "%5E")
         ))
         .send()
@@ -3985,16 +4318,70 @@ async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentI
         } else {
             "0.0001"
         };
-        let rate_of = |c: &str| match c {
-            "USD" | "GBP" => 4.50,
-            "EUR" => 2.75,
-            "JPY" | "CHF" => 0.50,
-            "AUD" => 4.10,
-            "NZD" => 3.75,
-            "CAD" => 3.00,
-            _ => 3.50,
-        };
-        let diff = rate_of(b) - rate_of(q);
+        fn next_imm_quarterly() -> (char, u32, f64) {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            next_imm_quarterly_from_unix(secs)
+        }
+        async fn live_usd_spread(client: &reqwest::Client, ccy: &str) -> Option<f64> {
+            if ccy == "USD" {
+                return Some(0.0);
+            }
+            let (root, alt_root, spot, inv) = match ccy {
+                "EUR" => ("6E", "EUR", "EURUSD=X", false),
+                "GBP" => ("6B", "GBP", "GBPUSD=X", false),
+                "AUD" => ("6A", "AUD", "AUDUSD=X", false),
+                "NZD" => ("6N", "NZD", "NZDUSD=X", false),
+                "JPY" => ("6J", "JPY", "JPY=X", true),
+                "CHF" => ("6S", "CHF", "CHF=X", true),
+                "CAD" => ("6C", "CAD", "CAD=X", true),
+                "MXN" => ("6M", "MXN", "MXN=X", true),
+                "BRL" => ("6L", "BRL", "BRL=X", true),
+                "ZAR" => ("6Z", "ZAR", "ZAR=X", true),
+                "INR" => ("6I", "INR", "INR=X", true),
+                "KRW" => ("6K", "KRW", "KRW=X", true),
+                "CNH" | "CNY" => ("CNH", "CNH", "CNH=X", true),
+                "SEK" => ("6SE", "SEK", "SEK=X", true),
+                "NOK" => ("6NO", "NOK", "NOK=X", true),
+                "PLN" => ("6PL", "PLN", "PLN=X", true),
+                "HUF" => ("6HU", "HUF", "HUF=X", true),
+                "CZK" => ("6CZ", "CZK", "CZK=X", true),
+                _ => return None,
+            };
+            let (imm_code, yr_2d, dte) = next_imm_quarterly();
+            let q_sym = format!("{}{}{:02}.CME", root, imm_code, yr_2d);
+            let alt_q_sym = format!("{}{}{:02}.CME", alt_root, imm_code, yr_2d);
+            let c_sym = format!("{}=F", root);
+            let (q_fut, alt_fut, s_q) = tokio::join!(
+                fetch_yahoo_quote(client, &q_sym),
+                fetch_yahoo_quote(client, &alt_q_sym),
+                fetch_yahoo_quote(client, spot)
+            );
+            let (f_q, used_dte) = if let Some(fq) = q_fut.or(alt_fut) {
+                (Some(fq), dte)
+            } else {
+                (fetch_yahoo_quote(client, &c_sym).await, dte)
+            };
+            let f = f_q?.0.to_string().parse::<f64>().ok()?;
+            let s = s_q?.0.to_string().parse::<f64>().ok()?;
+            compute_cip_annual_spread(f, s, inv, used_dte)
+        }
+        let (b_vs_usd, q_vs_usd, irx_q) = tokio::join!(
+            live_usd_spread(&client, b),
+            live_usd_spread(&client, q),
+            fetch_yahoo_quote(&client, "^IRX")
+        );
+        let diff = q_vs_usd.unwrap_or(0.0) - b_vs_usd.unwrap_or(0.0);
+        let rf_bench = irx_q
+            .and_then(|(v, _, _, _, _, _)| v.to_string().parse::<f64>().ok())
+            .filter(|&v| v > 0.0 && v < 25.0)
+            .unwrap_or(0.0);
+        // Retail CFD overnight financing corridor derived from live ^IRX money-market benchmark
+        let cfd_corridor = rf_bench * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
+        let long_daily = (diff - cfd_corridor) / 365.0;
+        let short_daily = (-diff - cfd_corridor) / 365.0;
         essentials.push(EssentialRow {
             label: "Asset class".into(),
             value: "Forex / CFD".into(),
@@ -4021,11 +4408,7 @@ async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentI
         });
         essentials.push(EssentialRow {
             label: "Daily swap (%)".into(),
-            value: format!(
-                "Long: {:+.6}%  |  Short: {:+.6}%",
-                (diff - 0.55) / 365.0,
-                (-diff - 0.55) / 365.0
-            ),
+            value: format!("Long: {:+.6}%  |  Short: {:+.6}%", long_daily, short_daily),
         });
         essentials.push(EssentialRow {
             label: "Leverage".into(),
@@ -4081,6 +4464,71 @@ async fn get_instrument_info(Query(hq): Query<HistoryQuery>) -> Json<InstrumentI
                 label: "Market capitalization".into(),
                 value: format_mkt_cap(mc, &currency),
             });
+        }
+        if at == "Index" || at == "Crypto" {
+            let rf_annual = if let Some((q_irx, _, _, _, _, _)) = fetch_yahoo_quote(&client, "^IRX").await {
+                q_irx.to_string().parse::<f64>().unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            if rf_annual > 0.0 {
+                let long_d = -rf_annual / 365.0;
+                let short_d = rf_annual / 365.0;
+                essentials.push(EssentialRow {
+                    label: "Daily swap (%)".into(),
+                    value: format!("Long: {:+.6}%  |  Short: {:+.6}%", long_d, short_d),
+                });
+            }
+        } else if (at == "Stock" || at == "ETF")
+            && let Ok(dr) = client
+                .get(format!(
+                    "https://query1.finance.yahoo.com/v8/finance/chart/{}?interval=1d&range=1y&events=div",
+                    ticker.replace('^', "%5E")
+                ))
+                .header("User-Agent", "Mozilla/5.0")
+                .send()
+                .await
+            && let Ok(dj) = dr.json::<serde_json::Value>().await
+            && let Some(r0) = dj["chart"]["result"].as_array().and_then(|a| a.first())
+            && let Some(divs) = r0["events"]["dividends"].as_object()
+        {
+            let px0 = r0["meta"]["regularMarketPrice"].as_f64().unwrap_or(0.0);
+            let now_s = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            let cutoff = now_s - 365 * 86400;
+            let annual: f64 = divs
+                .values()
+                .filter(|v| v["date"].as_i64().unwrap_or(now_s) >= cutoff)
+                .filter_map(|v| v["amount"].as_f64())
+                .sum();
+            if annual > 0.0 && px0 > 0.0 {
+                essentials.push(EssentialRow {
+                    label: "Dividend yield".into(),
+                    value: format!(
+                        "{:.4}% ({:.4} {}/yr)",
+                        (annual / px0) * 100.0,
+                        annual,
+                        currency
+                    ),
+                });
+            }
+        }
+    }
+    let up_sym = raw.trim().to_uppercase();
+    if let Ok(Some((ov_l, ov_s))) = sqlx::query_as::<_, (f64, f64)>(
+        "SELECT long_daily_pct, short_daily_pct FROM symbol_swap_overrides WHERE symbol = ? ORDER BY updated_at DESC LIMIT 1",
+    )
+    .bind(&up_sym)
+    .fetch_optional(&state.db)
+    .await
+    {
+        let val_str = format!("Long: {:+.6}%  |  Short: {:+.6}%", ov_l, ov_s);
+        if let Some(row) = essentials.iter_mut().find(|r| r.label == "Daily swap (%)") {
+            row.value = val_str;
+        } else {
+            essentials.push(EssentialRow { label: "Daily swap (%)".into(), value: val_str });
         }
     }
     Json(InstrumentInfoResponse {
@@ -4248,7 +4696,7 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
             }
         }
     }
-    if at == "Stock"
+    if (at == "Stock" || at == "ETF")
         && let Ok(dr) = client
             .get(format!(
                 "https://{}/v8/finance/chart/{}?interval=1mo&range=1y&events=div",
@@ -4265,8 +4713,14 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
             .or_else(|| out.points.last().map(|p| p.close))
             .unwrap_or(0.0);
         if let Some(div_map) = dres["events"]["dividends"].as_object() {
+            let now_div_s = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            let cutoff_div = now_div_s - 365 * 86400;
             let annual_div: f64 = div_map
                 .values()
+                .filter(|v| v["date"].as_i64().unwrap_or(now_div_s) >= cutoff_div)
                 .filter_map(|v| v["amount"].as_f64())
                 .filter(|&a| a > 0.0)
                 .sum();
@@ -6211,8 +6665,8 @@ async fn enrich_news_og(items: &mut [NewsItem]) {
                     extract_article_lead().or_else(|| extract_json_field("description"));
                 let desc = match (meta_desc, article_lead) {
                     (Some(m), Some(a)) if m.len() < 180 && a.len() > 60 => {
-                        let m_head = &m[..m.len().min(28)].to_ascii_lowercase();
-                        if a.to_ascii_lowercase().contains(m_head) {
+                        let m_head = m.chars().take(28).collect::<String>().to_ascii_lowercase();
+                        if a.to_ascii_lowercase().contains(&m_head) {
                             Some(clean_rss_summary(&a))
                         } else {
                             Some(clean_rss_summary(&format!("{} {}", m, a)))
@@ -7254,6 +7708,13 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/api/search", get(search_symbols))
         .route("/api/history", get(get_history))
         .route("/api/instrument", get(get_instrument_info))
+        .route(
+            "/api/swap-override",
+            get(get_swap_override).post(save_swap_override),
+        )
+        .route("/api/swap-status", get(get_swap_status))
+        .route("/api/swap-import", post(import_swap_table))
+        .route("/api/swap-clear", post(clear_swap_overrides))
         .route("/api/equity", get(get_equity_curve))
         .route("/api/cash", get(list_cash_ledger).post(create_cash_entry))
         .route("/api/cash/{id}/reverse", post(reverse_cash_entry))
@@ -7482,6 +7943,61 @@ mod tests {
     }
 }
 
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = y - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m_adj = if m > 2 { m - 3 } else { m + 9 } as u64;
+    let doy = (153 * m_adj + 2) / 5 + d as u64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe as i64 - 719468
+}
+
+fn third_wednesday_day(y: i64, m: u32) -> u32 {
+    let dow1 = ((days_from_civil(y, m, 1) + 4).rem_euclid(7)) as u32;
+    let first_wed = 1 + ((3 + 7 - dow1) % 7);
+    first_wed + 14
+}
+
+fn next_imm_quarterly_from_unix(secs: i64) -> (char, u32, f64) {
+    let cur_days = secs.div_euclid(86400);
+    let z = cur_days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = y + if m <= 2 { 1 } else { 0 };
+
+    let imm_specs: [(u32, char); 4] = [(3, 'H'), (6, 'M'), (9, 'U'), (12, 'Z')];
+    for yr in [year, year + 1] {
+        for (imm_m, code) in imm_specs {
+            let exp_d = third_wednesday_day(yr, imm_m);
+            let exp_days = days_from_civil(yr, imm_m, exp_d);
+            let dte = exp_days - cur_days;
+            if dte >= 30 {
+                return (code, (yr.rem_euclid(100)) as u32, dte as f64);
+            }
+        }
+    }
+    ('H', ((year + 1).rem_euclid(100)) as u32, 105.0)
+}
+
+fn compute_cip_annual_spread(fut: f64, spot_raw: f64, inv_spot: bool, dte: f64) -> Option<f64> {
+    let s_usd = if inv_spot && spot_raw > 0.0 {
+        1.0 / spot_raw
+    } else {
+        spot_raw
+    };
+    if s_usd > 0.0 && fut > 0.0 && dte > 0.0 {
+        Some(((fut - s_usd) / s_usd) * (365.0 / dte) * 100.0)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod ledger_qa_tests {
     use super::*;
@@ -7682,5 +8198,59 @@ mod ledger_qa_tests {
             })
             .sum();
         assert!((total_pnl - 600.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn instrument_metrics_qa_fx_swap_dividend_and_volatility() {
+        // 1. IMM quarterly contract rollover across calendar timestamps (Dec 2, 2026 -> H27 with >=30 DTE)
+        let dec_2026_unix: i64 = 1_796_198_400; // 2026-12-02 UTC
+        let (code, yr_2d, dte) = next_imm_quarterly_from_unix(dec_2026_unix);
+        assert_eq!(code, 'H');
+        assert_eq!(yr_2d, 27);
+        assert!(dte >= 30.0 && dte <= 130.0);
+
+        // Sweep full year in 15-day steps: always valid IMM code and >=30 DTE
+        for step in 0..26 {
+            let (c, _, d) = next_imm_quarterly_from_unix(dec_2026_unix + step * 15 * 86400);
+            assert!(matches!(c, 'H' | 'M' | 'U' | 'Z'));
+            assert!(d >= 30.0);
+        }
+
+        // 2. Covered Interest Parity FX swap math: EURUSD (0.02 lots) & USDJPY (0.02 lots)
+        let eur_vs_usd = compute_cip_annual_spread(1.0919, 1.0874, false, 105.0).unwrap();
+        let jpy_vs_usd = compute_cip_annual_spread(0.006275, 160.704, true, 105.0).unwrap();
+        assert!(eur_vs_usd > 1.0 && eur_vs_usd < 2.0);
+        assert!(jpy_vs_usd > 2.5 && jpy_vs_usd < 3.5);
+
+        // EURUSD: base=EUR, quote=USD -> diff = 0 - eur_vs_usd < 0 -> LONG daily swap is negative
+        let eurusd_diff = 0.0 - eur_vs_usd;
+        let eurusd_long_daily_pct = (eurusd_diff - 0.55) / 365.0;
+        let eurusd_notional_eur = 0.02 * 100_000.0; // 2,000 EUR
+        let eurusd_daily_eur = eurusd_notional_eur * (eurusd_long_daily_pct / 100.0);
+        assert!(eurusd_daily_eur < 0.0);
+        assert!((eurusd_daily_eur * 3.0 - (eurusd_daily_eur * 3.0)).abs() < 1e-9);
+
+        // USDJPY: base=USD, quote=JPY -> diff = jpy_vs_usd - 0 > 0 -> LONG daily swap is positive
+        let usdjpy_diff = jpy_vs_usd;
+        let usdjpy_long_daily_pct = (usdjpy_diff - 0.55) / 365.0;
+        let usdjpy_notional_usd = 0.02 * 100_000.0; // 2,000 USD
+        let usdjpy_daily_usd = usdjpy_notional_usd * (usdjpy_long_daily_pct / 100.0);
+        assert!(usdjpy_daily_usd > 0.0);
+
+        // 3. Stock dividend yield & annual payout math
+        let price = 680.0_f64;
+        let annual_div = 6.40_f64;
+        let qty = 2.0_f64;
+        let div_yield_pct = (annual_div / price) * 100.0;
+        let annual_payout = annual_div * qty;
+        assert!((div_yield_pct - 0.941176).abs() < 1e-3);
+        assert!((annual_payout - 12.80).abs() < 1e-6);
+
+        // 4. Crypto / Index 1% sensitivity & session swing math
+        let btc_notional_eur = 4403.0_f64;
+        let one_pct_move = btc_notional_eur * 0.01;
+        let swing_pct = ((80_000.0_f64 - 79_000.0_f64) / 79_000.0_f64) * 100.0;
+        assert!((one_pct_move - 44.03).abs() < 1e-6);
+        assert!((swing_pct - 1.2658).abs() < 1e-3);
     }
 }

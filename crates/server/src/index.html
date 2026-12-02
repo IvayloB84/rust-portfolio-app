@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261201z2">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261202q">
 </head>
 <body>
   <div id="boot-screen" style="text-align:center;padding:4rem 1rem;color:#94a3b8;font-size:0.9rem">Loading session...</div>
@@ -184,7 +184,7 @@
       </div>
     </div>
   </div>
-  <style>@media(max-width:768px){#portfolio-bar-desktop{display:none!important}}</style>
+  <style>@media(max-width:768px){#portfolio-bar-desktop{display:none!important}#d-stats{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:0.5rem!important}#d-pos-list [data-pid]{display:flex!important;flex-direction:row!important;justify-content:space-between!important;align-items:center!important;gap:0.45rem!important}#d-pos-list .pid-left{min-width:0!important;flex:1!important;font-size:0.74rem!important}#d-pos-list .pid-pnl{flex-shrink:0!important;text-align:right!important;font-size:0.74rem!important}}</style>
   <div id="portfolio-bar" style="display:none;align-items:center;justify-content:space-between;gap:0.6rem;background:#1e293b;border:1px solid #334155;border-radius:0.7rem;padding:0.5rem 0.75rem;margin-bottom:0.8rem">
     <div style="display:flex;align-items:center;gap:0.45rem;flex:1;min-width:0">
       <span style="font-size:0.76rem;color:#94a3b8;font-weight:600;white-space:nowrap">Portfolio:</span>
@@ -275,25 +275,28 @@
           </div>
           <span class="pill" style="margin:0;color:#3b82f6;border-color:rgba(59,130,246,0.45)">Admin Only</span>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0.75rem">
+        <div style="display:flex;flex-direction:column;gap:0.85rem">
           <div>
+            <div class="acct-sub" style="font-size:0.76rem;margin-bottom:0.25rem">Finnhub powers live company news headlines, market sentiment, and macro event calendars.</div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.3rem">
               <label class="acct-lbl" for="adm-fh-inp" style="margin:0">Finnhub API Key (News &amp; Macro)</label>
-              <span id="adm-fh-st" class="acct-sub" style="font-size:0.72rem">Checking...</span>
+              <span id="adm-fh-st" class="acct-sub" style="font-size:0.74rem;font-weight:600">Checking...</span>
             </div>
             <input id="adm-fh-inp" type="password" autocomplete="off" placeholder="Paste new FINNHUB_API_KEY...">
           </div>
           <div>
+            <div class="acct-sub" style="font-size:0.76rem;margin-bottom:0.25rem">Financial Modeling Prep (FMP) provides historical dividend schedules, yields, and earnings call transcripts.</div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.3rem">
               <label class="acct-lbl" for="adm-fmp-inp" style="margin:0">FMP API Key (Dividends &amp; Transcripts)</label>
-              <span id="adm-fmp-st" class="acct-sub" style="font-size:0.72rem">Checking...</span>
+              <span id="adm-fmp-st" class="acct-sub" style="font-size:0.74rem;font-weight:600">Checking...</span>
             </div>
             <input id="adm-fmp-inp" type="password" autocomplete="off" placeholder="Paste new FMP_API_KEY...">
           </div>
           <div>
+            <div class="acct-sub" style="font-size:0.76rem;margin-bottom:0.25rem">EOD Historical Data (EODHD) expands symbol search and fundamentals across international stock exchanges.</div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.3rem">
               <label class="acct-lbl" for="adm-eo-inp" style="margin:0">EODHD API Key (Global Exchanges)</label>
-              <span id="adm-eo-st" class="acct-sub" style="font-size:0.72rem">Checking...</span>
+              <span id="adm-eo-st" class="acct-sub" style="font-size:0.74rem;font-weight:600">Checking...</span>
             </div>
             <input id="adm-eo-inp" type="password" autocomplete="off" placeholder="Paste new EODHD_API_KEY...">
           </div>
@@ -305,6 +308,27 @@
             <button type="button" id="adm-keys-save-btn" onclick="saveAdminApiKeys()" style="width:auto;padding:0.48rem 1rem;background:#3b82f6;color:#fff;border:none;font-weight:700;font-size:0.82rem">Save API Keys</button>
           </div>
         </div>
+      </div>
+      <div id="acct-swap-card" class="acct-card" style="display:none;border-color:rgba(14,165,233,0.45);margin-bottom:0.85rem">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem">
+          <div>
+            <h3 style="margin:0 0 0.2rem">Weekly Broker Swap Table (XTB Swap Points PDF)</h3>
+            <div class="acct-sub">Upload your weekly XTB <strong>Swap Points Table</strong> PDF every Monday to apply exact overnight Long/Short swap rates across all Forex, Indices, Commodities &amp; Crypto CFDs.</div>
+          </div>
+          <span id="adm-swap-st" class="pill" style="margin:0;color:#94a3b8;border-color:rgba(148,163,184,0.4)">Checking...</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.65rem">
+          <label for="adm-swap-file" class="acct-btn-sec" style="width:auto;padding:0.5rem 0.9rem;font-size:0.82rem;cursor:pointer;display:inline-flex;align-items:center;gap:0.4rem;margin:0">
+            <span>Choose XTB PDF...</span>
+          </label>
+          <input id="adm-swap-file" type="file" accept=".pdf,.txt,.csv" style="display:none" onchange="onSwapFilePicked(this)">
+          <span id="adm-swap-fname" class="acct-sub" style="font-size:0.8rem;flex:1;min-width:140px">No file selected</span>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+            <button type="button" id="adm-swap-clr-btn" class="acct-btn-sec" onclick="clearWeeklySwaps()" style="width:auto;padding:0.48rem 0.85rem;font-size:0.8rem">Reset to Live Market</button>
+            <button type="button" id="adm-swap-btn" onclick="uploadWeeklySwapPdf()" style="width:auto;padding:0.48rem 1rem;background:#0284c7;color:#fff;border:none;font-weight:700;font-size:0.82rem">Upload &amp; Apply Swaps</button>
+          </div>
+        </div>
+        <div id="adm-swap-msg" style="font-size:0.82rem;font-weight:600;min-height:1.1rem"></div>
       </div>
       <div class="acct-grid">
         <div id="acct-sec-card" class="acct-card">
@@ -393,6 +417,28 @@
         <div class="card"><small>Cost Basis</small><strong id="hub-cost">0.00 USD</strong><span id="hub-cost-sub" class="kpi-sub">Total return +0 USD (0.00%)</span></div>
         <div class="card"><small>Unrealized Gain</small><strong id="hub-pnl">$0.00</strong><span id="hub-day" class="kpi-sub">Last day $0.00 (0.00%)</span></div>
         <div class="card"><small>Realized Gain</small><strong id="hub-rpnl">$0.00</strong><span id="hub-div" class="kpi-sub">Total dividends $0.00</span></div>
+      </div>
+    </div>
+    <div id="inv-hub-wrap" class="inv-hub-grid">
+      <div class="inv-col">
+        <div class="inv-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.75rem"><div><strong style="font-size:0.98rem">1. Global Market Pulse</strong><span style="display:block;font-size:0.74rem;color:#64748b">Live indices, rates, commodities &amp; FX · Click any tile to inspect or trade</span></div><button type="button" onclick="loadInvestorHub(true)" style="width:auto;padding:0.32rem 0.68rem;font-size:0.76rem;border-radius:0.5rem;border:1px solid #cbd5e1;background:transparent;color:inherit;font-weight:600">↻ Refresh</button></div>
+          <div id="hub-pulse-grid" class="pulse-grid"><div style="font-size:0.8rem;color:#64748b">Loading live benchmarks...</div></div>
+        </div>
+        <div class="inv-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.75rem"><div><strong style="font-size:0.98rem">2. Portfolio Dividend &amp; Catalyst Calendar</strong><span style="display:block;font-size:0.74rem;color:#64748b">Upcoming ex-dividend payouts &amp; high-impact EET events for your holdings</span></div><span id="hub-cat-badge" style="font-size:0.72rem;font-weight:700;color:#0284c7">Local Time (EET)</span></div>
+          <div id="hub-cat-list" style="display:flex;flex-direction:column;gap:0.45rem"><div style="font-size:0.8rem;color:#64748b">Loading catalysts &amp; dividends...</div></div>
+        </div>
+        <div class="inv-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.75rem"><div><strong style="font-size:0.98rem">3. Daily Movers &amp; Currency Exposure</strong><span style="display:block;font-size:0.74rem;color:#64748b">Today’s top portfolio contributors &amp; underlying FX exposure</span></div></div>
+          <div id="hub-movers-box" style="display:flex;flex-direction:column;gap:0.65rem"><div style="font-size:0.8rem;color:#64748b">Calculating movers &amp; exposure...</div></div>
+        </div>
+      </div>
+      <div class="inv-col">
+        <div class="inv-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.75rem"><div><strong style="font-size:0.98rem">Interviews &amp; Market Headlines</strong><span style="display:block;font-size:0.74rem;color:#64748b">Executive earnings calls &amp; breaking market news</span></div></div>
+          <div id="hub-news-list" style="display:flex;flex-direction:column;gap:0.55rem"><div style="font-size:0.8rem;color:#64748b">Loading interviews &amp; headlines...</div></div>
+        </div>
       </div>
     </div>
   </div>
