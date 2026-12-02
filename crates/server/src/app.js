@@ -135,8 +135,8 @@ function enterNewPosMode() {
   dcaMode = true;
   const qEl = document.getElementById('edit-qty'), pEl = document.getElementById('edit-px');
   const qLbl = document.getElementById('edit-qty-lbl'); if (qLbl) qLbl.textContent = activeHolding.asset_type === 'Forex' ? 'Volume' : 'Quantity';
-  document.getElementById('edit-title').textContent = 'New Position (' + activeHolding.symbol + ')';
-  const dSub = document.getElementById('drawer-sub'); if (dSub) dSub.textContent = 'New Order / Position on ' + activeHolding.symbol;
+  document.getElementById('edit-title').textContent = 'New Position (' + String(activeHolding.symbol || '').replace(/^\^+/, '') + ')';
+  const dSub = document.getElementById('drawer-sub'); if (dSub) dSub.textContent = 'New Order / Position on ' + String(activeHolding.symbol || '').replace(/^\^+/, '');
   document.getElementById('dca-toggle').textContent = 'Back to Current';
   const npb = document.getElementById('new-pos-btn'); if (npb) npb.textContent = 'Editing New';
   const sw = document.getElementById('edit-side-wrap'); if (sw) { sw.style.display = 'block'; document.getElementById('edit-side').value = activeHolding.side || 'LONG'; }
@@ -553,8 +553,8 @@ async function openRelatedListings() {
     const subCol = isLt ? '#475569' : '#94a3b8';
     return '<div class="rel-item" onclick="pickRelatedItem(' + idx + ')" style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;padding:0.65rem 0.78rem;background:' + cardBg + ';border:1px solid ' + cardBd + ';border-radius:0.6rem;cursor:pointer">' +
       '<div style="min-width:0;flex:1">' +
-        '<div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap"><strong style="font-size:0.9rem;color:' + symCol + '">' + it.symbol + '</strong>' + (tag ? '<span class="pill mkt" style="margin:0;background:rgba(2,132,199,0.15);color:#38bdf8;border-color:rgba(2,132,199,0.4)">' + tag + '</span>' : '') + levBadge + (isCur ? '<span class="pill cnt" style="margin:0;background:rgba(245,158,11,0.15);color:#fbbf24;border-color:rgba(217,119,6,0.45)">CURRENT</span>' : '') + '</div>' +
-        '<div style="font-size:0.78rem;color:' + subCol + ';margin-top:0.18rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (title || it.symbol) + '</div>' +
+        '<div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap"><strong style="font-size:0.9rem;color:' + symCol + '">' + String(it.symbol || '').replace(/^\^+/, '') + '</strong>' + (tag ? '<span class="pill mkt" style="margin:0;background:rgba(2,132,199,0.15);color:#38bdf8;border-color:rgba(2,132,199,0.4)">' + tag + '</span>' : '') + levBadge + (isCur ? '<span class="pill cnt" style="margin:0;background:rgba(245,158,11,0.15);color:#fbbf24;border-color:rgba(217,119,6,0.45)">CURRENT</span>' : '') + '</div>' +
+        '<div style="font-size:0.78rem;color:' + subCol + ';margin-top:0.18rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (title || String(it.symbol || '').replace(/^\^+/, '')) + '</div>' +
       '</div>' +
       '<div style="text-align:right;flex-shrink:0"><strong style="font-size:0.88rem;color:' + symCol + '">' + px + '</strong><div style="font-size:0.68rem;color:#0284c7;font-weight:600;margin-top:0.1rem">+ Add to portfolio</div></div>' +
     '</div>';
@@ -588,6 +588,35 @@ async function openDetail(id) {
     const isRt = h.asset_type === 'Crypto' || h.asset_type === 'Forex';
     fn.textContent = isRt ? 'Real-time stream' : 'Delayed market data (~15m) | Real-time feed option coming soon';
     fn.style.color = isRt ? '#15803d' : '';
+  }
+  window.instSpecCache = window.instSpecCache || {};
+  if (!window.instSpecCache[h.symbol]) {
+    Promise.all([
+      fetch('/portfolio/api/instrument?symbol=' + encodeURIComponent(h.symbol) + '&asset_type=' + encodeURIComponent(h.asset_type || '')).then(r => r.ok ? r.json() : null),
+      fetch('/portfolio/api/swap-override?symbol=' + encodeURIComponent(h.symbol)).then(r => r.ok ? r.json() : null)
+    ]).then(([spec, ov]) => {
+      if (spec) {
+        if (ov && ov.long_daily_pct != null && ov.short_daily_pct != null) {
+          const row = (spec.essentials || []).find(x => String(x.label || '').toLowerCase().includes('daily swap'));
+          const valStr = 'Long: ' + (ov.long_daily_pct >= 0 ? '+' : '') + Number(ov.long_daily_pct).toFixed(6) + '%  |  Short: ' + (ov.short_daily_pct >= 0 ? '+' : '') + Number(ov.short_daily_pct).toFixed(6) + '% (Broker)';
+          if (row) row.value = valStr;
+          else (spec.essentials = spec.essentials || []).push({ label: 'Daily swap (%)', value: valStr });
+        }
+        window.instSpecCache[h.symbol] = spec;
+        const swRow = (spec.essentials || []).find(x => String(x.label || '').toLowerCase().includes('daily swap'));
+        if (swRow && swRow.value) {
+          const lm = String(swRow.value).match(/Long:\s*([+-]?\d+(?:\.\d+)?)%/i);
+          const sm = String(swRow.value).match(/Short:\s*([+-]?\d+(?:\.\d+)?)%/i);
+          if (lm && sm) {
+            window.fxSwapCache = window.fxSwapCache || {};
+            window.fxSwapCache[h.symbol] = { longPct: parseFloat(lm[1]), shortPct: parseFloat(sm[1]) };
+          }
+        }
+        if (activeHolding && activeHolding.id === id) {
+          loadHistory();
+        }
+      }
+    }).catch(() => {});
   }
   await loadHistory();
   setTimeout(() => { if (activeHolding && activeHolding.id === id) loadHistory(); }, 260);
@@ -626,7 +655,7 @@ async function fetchYearPerf(sym, at) {
     return ref > 0 ? ((last - ref) / ref) * 100 : null;
   };
   const res = {
-    d1: r.prev_close > 0 ? ((last - r.prev_close) / r.prev_close) * 100 : pickAgo(1),
+    d1: pickAgo(1),
     w1: pickAgo(5),
     m1: pickAgo(21),
     y1: ((last - pts[0].close) / (pts[0].close || 1)) * 100,
@@ -683,15 +712,20 @@ async function renderDetailIntel(h, d) {
       '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.75rem"><strong style="font-size:0.78rem">Performance &amp; 52W Range</strong><span style="color:#94a3b8">' + (lo > 0 ? lo.toFixed(dp) + ' – ' + hi.toFixed(dp) : '') + '</span></div>' +
       '<div class="tv-rng-track"><div class="tv-rng-dot" style="left:' + pct52.toFixed(1) + '%"></div></div>' +
       '<div class="tv-perf-grid">' +
-        '<div class="tv-perf-cell"><div style="font-size:0.65rem;color:#94a3b8">1D</div>' + fmtRet(yp?.d1) + '</div>' +
-        '<div class="tv-perf-cell"><div style="font-size:0.65rem;color:#94a3b8">1W</div>' + fmtRet(yp?.w1) + '</div>' +
-        '<div class="tv-perf-cell"><div style="font-size:0.65rem;color:#94a3b8">1M</div>' + fmtRet(yp?.m1) + '</div>' +
-        '<div class="tv-perf-cell"><div style="font-size:0.65rem;color:#94a3b8">1Y</div>' + fmtRet(yp?.y1) + '</div>' +
+        (() => {
+          const _sp = (window.instSpecCache || {})[h.symbol];
+          const rMap = new Map(((_sp && Array.isArray(_sp.returns)) ? _sp.returns : []).map(r => [r.label, r.pct]));
+          const g = (lbl, fb) => rMap.has(lbl) && rMap.get(lbl) != null ? Number(rMap.get(lbl)) : fb;
+          return '<div class="tv-perf-cell"><div style="font-size:0.65rem;color:#94a3b8">1D</div>' + fmtRet(g('1D', yp?.d1)) + '</div>' +
+                 '<div class="tv-perf-cell"><div style="font-size:0.65rem;color:#94a3b8">1W</div>' + fmtRet(g('1W', yp?.w1)) + '</div>' +
+                 '<div class="tv-perf-cell"><div style="font-size:0.65rem;color:#94a3b8">1M</div>' + fmtRet(g('1M', yp?.m1)) + '</div>' +
+                 '<div class="tv-perf-cell"><div style="font-size:0.65rem;color:#94a3b8">1Y</div>' + fmtRet(g('1Y', yp?.y1)) + '</div>';
+        })() +
       '</div>' +
     '</div>' +
-    '<div class="tv-intel-card" id="' + calBoxId + '"><div style="font-size:0.75rem;color:#94a3b8">Loading ' + escH(h.symbol) + ' upcoming catalysts...</div></div>';
+    '<div class="tv-intel-card" id="' + calBoxId + '"><div style="font-size:0.75rem;color:#94a3b8">Loading ' + escH(String(h.symbol || '').replace(/^\^+/, '')) + ' upcoming catalysts...</div></div>';
+  const cKey = String(h.symbol || '').toUpperCase();
   (async () => {
-    const cKey = String(h.symbol || '').toUpperCase();
     const cached = window.instCalCache[cKey];
     if (cached && (Date.now() - cached.ts) < 300000) return cached.data;
     const r = await fetch('/portfolio/api/market-intel?symbols=' + encodeURIComponent(h.symbol));
@@ -701,39 +735,120 @@ async function renderDetailIntel(h, d) {
   })().then(md => {
     const cEl = document.getElementById(calBoxId);
     if (!cEl || !md) return;
-    const evs = (md.macro_events || []).slice(0, 8);
+    const evs = (md.macro_events || []).slice(0, 16);
     window.lastCatalystEvents = evs;
+    window.calExpandedMap = window.calExpandedMap || {};
     if (!evs.length) { cEl.remove(); return; }
-    cEl.innerHTML =
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.45rem">' +
-        '<strong style="font-size:0.8rem">Catalysts &amp; Schedule · ' + escH(h.symbol) + '</strong>' +
-        '<span style="font-size:0.68rem;opacity:0.72">Local Time (EET)</span>' +
-      '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:0.35rem">' +
-      evs.map((e, eIdx) => {
-        const dt = fmtCatalystDateTime(e.date, e.time_eet);
-        const statusBadge = dt.isToday
-          ? (dt.passed
-              ? '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:4px;background:rgba(16,185,129,0.14);color:#059669;font-weight:700">✓ PASSED</span>'
-              : '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:4px;background:rgba(245,158,11,0.16);color:#d97706;font-weight:700">LATER TODAY</span>')
-          : '';
-        const est = typeof e.eps_est === 'number'
-          ? ('EPS Est $' + e.eps_est.toFixed(2))
-          : [e.consensus, e.previous].filter(Boolean).join(' · ');
-        return '<div class="tv-perf-cell" onclick="openCatalystSummary(' + eIdx + ')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:0.55rem;padding:0.48rem 0.62rem;text-align:left;opacity:' + (dt.passed ? '0.68' : '1') + '">' +
-          '<div style="min-width:0;flex:1">' +
-            '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">' +
-              ccyPillHtml(e.ccy || e.instrument, e.impact) +
-              '<span style="font-size:0.79rem;font-weight:600">' + escH(e.title || '') + '</span>' +
-              statusBadge +
-            '</div>' +
-            '<div style="font-size:0.71rem;opacity:0.74;margin-top:0.18rem">' + escH(dt.label) + '</div>' +
+    const step = window.innerWidth <= 640 ? 3 : 4;
+    window.calShownMap = window.calShownMap || {};
+    const shownCount = Math.min(evs.length, Math.max(step, window.calShownMap[cKey] || step));
+    const hasMore = shownCount < evs.length;
+    const rowsHtml = evs.map((e, eIdx) => {
+      const dt = fmtCatalystDateTime(e.date, e.time_eet);
+      const statusBadge = dt.isToday
+        ? (dt.passed
+            ? '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:4px;background:rgba(16,185,129,0.14);color:#059669;font-weight:700">✓ PASSED</span>'
+            : '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:4px;background:rgba(245,158,11,0.16);color:#d97706;font-weight:700">LATER TODAY</span>')
+        : '';
+      const est = typeof e.eps_est === 'number'
+        ? ('EPS Est $' + e.eps_est.toFixed(2))
+        : [e.consensus, e.previous].filter(Boolean).join(' · ');
+      const showRow = eIdx < shownCount;
+      return '<div class="tv-perf-cell cal-extra-row" data-cidx="' + eIdx + '" onclick="openCatalystSummary(' + eIdx + ')" style="display:' + (showRow ? 'flex' : 'none') + ';cursor:pointer;justify-content:space-between;align-items:center;gap:0.55rem;padding:0.52rem 0.65rem;text-align:left;opacity:' + (dt.passed ? '0.68' : '1') + '">' +
+        '<div style="min-width:0;flex:1">' +
+          '<div style="display:flex;align-items:center;gap:0.42rem;flex-wrap:wrap">' +
+            ccyPillHtml(e.ccy || e.instrument, e.impact) +
+            '<span style="font-size:0.8rem;font-weight:600">' + escH(e.title || '') + '</span>' +
+            statusBadge +
           '</div>' +
-          '<div style="font-size:0.74rem;font-weight:700;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums">' + escH(est) + '</div>' +
-        '</div>';
-      }).join('') +
+          '<div style="font-size:0.72rem;opacity:0.75;margin-top:0.2rem">' + escH(dt.label) + '</div>' +
+        '</div>' +
+        '<div style="font-size:0.75rem;font-weight:700;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums">' + escH(est) + '</div>' +
       '</div>';
+    }).join('');
+    const footerCtrl = hasMore
+      ? '<div class="cal-foot-wrap" style="display:flex;justify-content:center;margin-top:0.65rem"><button type="button" class="acct-btn-sec" data-ckey="' + escH(cKey) + '" data-step="' + step + '" onclick="toggleCatalystMore(this)" style="width:auto;min-width:160px;padding:0.52rem 1.45rem;font-size:0.84rem;font-weight:700">See more</button></div>'
+      : (evs.length > step
+          ? '<div class="cal-foot-wrap" style="text-align:center;margin-top:0.65rem;font-size:0.76rem;font-weight:600;opacity:0.68">End of schedule</div>'
+          : '');
+    cEl.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.48rem">' +
+        '<strong style="font-size:0.82rem">Catalysts &amp; Schedule · ' + escH(String(h.symbol || '').replace(/^\^+/, '')) + '</strong>' +
+        '<span style="font-size:0.7rem;opacity:0.74">Local Time (EET)</span>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:0.38rem">' + rowsHtml + '</div>' + footerCtrl;
   }).catch(() => {});
+}
+window.toggleCatalystMore = function(btn) {
+  const card = btn.closest('.tv-intel-card');
+  if (!card) return;
+  const step = parseInt(btn.dataset.step || '4', 10);
+  const ck = btn.dataset.ckey || '';
+  const rows = card.querySelectorAll('.cal-extra-row');
+  window.calShownMap = window.calShownMap || {};
+  const cur = window.calShownMap[ck] || step;
+  const nxt = Math.min(rows.length, cur + step);
+  if (ck) window.calShownMap[ck] = nxt;
+  rows.forEach((r, idx) => { r.style.display = idx < nxt ? 'flex' : 'none'; });
+  if (nxt >= rows.length) {
+    const foot = btn.closest('.cal-foot-wrap');
+    if (foot) foot.outerHTML = '<div class="cal-foot-wrap" style="text-align:center;margin-top:0.65rem;font-size:0.76rem;font-weight:600;opacity:0.68">End of schedule</div>';
+  }
+};
+
+window.promptBrokerSwap = async function(sym) {
+  const cur = (window.fxSwapCache || {})[sym] || {};
+  const lIn = prompt('Enter your broker Daily Swap % for ' + sym + ' LONG (e.g. -0.008317), or leave blank to reset to live market rate:', cur.longPct != null ? cur.longPct : '');
+  if (lIn === null) return;
+  if (lIn.trim() === '') {
+    await fetch('/portfolio/api/swap-override', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, long_daily_pct: null, short_daily_pct: null }) });
+    delete (window.instSpecCache || {})[sym]; delete (window.fxSwapCache || {})[sym];
+    if (activeHolding) openDetail(activeHolding.id);
+    return;
+  }
+  const sIn = prompt('Enter your broker Daily Swap % for ' + sym + ' SHORT (e.g. -0.000014):', cur.shortPct != null ? cur.shortPct : '');
+  if (sIn === null) return;
+  const lVal = parseFloat(lIn), sVal = parseFloat(sIn);
+  if (!Number.isFinite(lVal) || !Number.isFinite(sVal)) { alert('Please enter valid numeric percentages (e.g. -0.008317).'); return; }
+  await fetch('/portfolio/api/swap-override', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, long_daily_pct: lVal, short_daily_pct: sVal }) });
+  delete (window.instSpecCache || {})[sym];
+  if (activeHolding) openDetail(activeHolding.id);
+};
+
+function friendlyError(raw, status) {
+  const s = String(raw || '').trim();
+  if (status === 401 || /unauthorized|login|session/i.test(s)) return 'Your session expired — please sign in again.';
+  if (status === 404 || /not found|unknown symbol/i.test(s)) return 'Instrument not found — verify the ticker symbol and try again.';
+  if (/failed to fetch|networkerror|timeout|econnrefused/i.test(s)) return 'Connection issue — please check your network and retry.';
+  if (/quantity|volume|positive/i.test(s)) return 'Please enter a valid positive volume or quantity.';
+  if (/price|entry/i.test(s)) return 'Please enter a valid entry or limit price.';
+  if (/stop.?loss|take.?profit/i.test(s)) return 'Check your Stop Loss / Take Profit levels against the entry direction.';
+  if (status >= 500) return 'Server hiccup while processing your request — please try again in a moment.';
+  return s.replace(/^Error:\s*/i, '') || 'Something went wrong — please check your inputs and try again.';
+}
+
+window.fxSwapCache = window.fxSwapCache || {};
+function fmtOrderSwapSub(x, livePx) {
+  if (!x || x.asset_type !== 'Forex') return '';
+  const rates = window.fxSwapCache[x.symbol];
+  if (!rates) return '';
+  const isShort = (x.side || 'LONG') === 'SHORT';
+  const dailyPct = isShort ? rates.shortPct : rates.longPct;
+  const qNum = Number(x.quantity) || 0;
+  if (qNum <= 0) return '';
+  const units = qNum * 100000;
+  const curP = Number(livePx || x.current_price || x.avg_buy_price || 0);
+  const bC = x.symbol.length === 6 ? x.symbol.slice(0, 3) : '';
+  const rFx = Number(window.lastEurUsdRate || 1) || 1;
+  const notionalUsd = units * (bC === 'USD' ? 1 : (bC === 'EUR' ? rFx : curP));
+  const rawUsd = notionalUsd * (dailyPct / 100);
+  const swapCcy = baseSel.value === 'NATIVE' ? (window.activePortfolioCurrency || 'EUR') : baseSel.value;
+  const eff = swapCcy === 'EUR' ? rawUsd / rFx : rawUsd;
+  const wed = eff * 3;
+  const sgn = eff >= 0 ? '+' : '-';
+  const cls = eff >= 0 ? 'pos' : 'neg';
+  const wedPart = window.innerWidth > 680 ? (' · Wed ' + sgn + fmtCcy(Math.abs(wed).toFixed(2), swapCcy)) : '';
+  return '<div style="font-size:0.69rem;font-weight:600;margin-top:0.14rem;opacity:0.92">Swap <span class="' + cls + '">' + sgn + fmtCcy(Math.abs(eff).toFixed(2), swapCcy) + '/d</span>' + wedPart + '</div>';
 }
 
 function fmtPosRowRight(x, livePx) {
@@ -743,8 +858,9 @@ function fmtPosRowRight(x, livePx) {
   const qNum = Number(x.quantity) || 0, uNum = isFxP ? qNum * 100000 : qNum;
   const signedDiff = curP && epP ? (isShortX ? (epP - curP) : (curP - epP)) : 0;
   const dStrP = curP && epP ? (isFxP ? (Math.abs(curP - epP) / pSzP).toFixed(1) + 'p' : ((Math.abs(curP - epP) / epP) * 100).toFixed(2) + '%') : '';
+  const swapSub = fmtOrderSwapSub(x, curP);
   if (x.status === 'PENDING') {
-    return '<span style="color:#facc15">PENDING' + (dStrP ? ' | ' + dStrP + ' to trigger' : '') + '</span>';
+    return '<span style="color:#facc15">PENDING' + (dStrP ? ' | ' + dStrP + ' to trigger' : '') + '</span>' + swapSub;
   }
   let rawPnl = signedDiff * uNum;
   const rFxP = Number(window.lastEurUsdRate || 1) || 1;
@@ -757,7 +873,7 @@ function fmtPosRowRight(x, livePx) {
     const usdPnl = x.currency === 'EUR' ? rawPnl * rFxP : rawPnl;
     rawPnl = dispCode === 'EUR' ? usdPnl / rFxP : usdPnl;
   }
-  return '<span class="' + (rawPnl >= 0 ? 'pos' : 'neg') + '">' + (dStrP ? (rawPnl >= 0 ? '+' : '-') + dStrP + ' | ' : '') + fmtCcy((rawPnl >= 0 ? '+' : '-') + fmtPnl(rawPnl), dispCode) + '</span>';
+  return '<span class="' + (rawPnl >= 0 ? 'pos' : 'neg') + '">' + (dStrP ? (rawPnl >= 0 ? '+' : '-') + dStrP + ' | ' : '') + fmtCcy((rawPnl >= 0 ? '+' : '-') + fmtPnl(rawPnl), dispCode) + '</span>' + swapSub;
 }
 async function loadHistory() {
   if (!activeHolding) return;
@@ -769,6 +885,7 @@ async function loadHistory() {
   const pts = d.points || [];
   const svg = document.getElementById('d-chart');
   
+  try {
   if (pts.length > 1) {
     const dp = h.asset_type === 'Forex' ? 3 : 2;
     const isMob = window.innerWidth <= 680;
@@ -977,10 +1094,11 @@ async function loadHistory() {
   } else {
     svg.innerHTML = '<text x="250" y="90" fill="#94a3b8" text-anchor="middle" font-size="13">No chart points for this range</text>';
   }
+  } catch (_chartErr) { console.warn('Chart render notice:', _chartErr); }
   const sameSym = Object.values(holdingsMap).filter(x => x.symbol === h.symbol);
   const plEl = document.getElementById('d-pos-list');
-  if (plEl) {
-    plEl.innerHTML = sameSym.length > 0 ? '<div style="font-size:0.82rem;font-weight:600;color:#e2e8f0;margin-bottom:0.15rem">Positions &amp; Orders on ' + h.symbol + ' (' + sameSym.length + ') — tap to select</div>' + sameSym.map(x => {
+  if (plEl) { plEl.style.display = sameSym.length > 0 ? 'flex' : 'none';
+    plEl.innerHTML = sameSym.length > 0 ? '<div style="font-size:0.82rem;font-weight:600;color:#e2e8f0;margin-bottom:0.15rem">Positions &amp; Orders on ' + String(h.symbol || '').replace(/^\^+/, '') + ' (' + sameSym.length + ') — tap to select</div>' + sameSym.map(x => {
       const act = x.id === h.id, isShortX = (x.side || 'LONG') === 'SHORT';
       const isFxP = x.asset_type === 'Forex', pSzP = x.symbol.endsWith('JPY') ? 0.01 : 0.0001;
       const curP = Number(h.current_price || x.current_price || 0), epP = Number(x.avg_buy_price) || 0;
@@ -998,11 +1116,12 @@ async function loadHistory() {
         const usdPnl = x.currency === 'EUR' ? rawPnl * rFxP : rawPnl;
         rawPnl = dispCode === 'EUR' ? usdPnl / rFxP : usdPnl;
       }
-      const rightTxt = x.status === 'PENDING'
+      const swapSub = fmtOrderSwapSub(x, curP);
+      const rightTxt = (x.status === 'PENDING'
         ? '<span style="color:#facc15">PENDING' + (dStrP ? ' | ' + dStrP + ' to trigger' : '') + '</span>'
-        : '<span class="' + (rawPnl >= 0 ? 'pos' : 'neg') + '">' + (dStrP ? (rawPnl >= 0 ? '+' : '-') + dStrP + ' | ' : '') + fmtCcy((rawPnl >= 0 ? '+' : '-') + fmtPnl(rawPnl), dispCode) + '</span>';
+        : '<span class="' + (rawPnl >= 0 ? 'pos' : 'neg') + '">' + (dStrP ? (rawPnl >= 0 ? '+' : '-') + dStrP + ' | ' : '') + fmtCcy((rawPnl >= 0 ? '+' : '-') + fmtPnl(rawPnl), dispCode) + '</span>') + swapSub;
       const epFmt = Number(x.avg_buy_price).toFixed(isFxP ? (x.symbol.endsWith('JPY') ? 3 : 5) : 2);
-      return '<div data-pid="' + x.id + '" class="' + (act ? 'pos-act' : '') + '" onclick="openDetail(' + x.id + ')" style="display:flex;justify-content:space-between;align-items:center;gap:0.55rem;width:100%;box-sizing:border-box;font-variant-numeric:tabular-nums;padding:0.58rem 0.72rem;border-radius:0.55rem;cursor:pointer;background:' + (act ? '#1e293b' : '#0f172a') + ';border:1.5px solid ' + (act ? '#f59e0b' : '#1e293b') + '"><div class="pid-left" style="font-size:0.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><strong>' + (x.side || 'LONG') + '</strong> | ' + x.quantity + ' @ ' + fmtCcy(epFmt, hCcy(x)) + '</div><div class="pid-pnl" style="font-size:0.8rem;font-weight:700;white-space:nowrap;flex-shrink:0">' + rightTxt + '</div></div>';
+      return '<div data-pid="' + x.id + '" class="' + (act ? 'pos-act' : '') + '" onclick="openDetail(' + x.id + ')" style="display:flex;justify-content:space-between;align-items:center;gap:0.55rem;width:100%;box-sizing:border-box;font-variant-numeric:tabular-nums;padding:0.58rem 0.72rem;border-radius:0.55rem;cursor:pointer;background:' + (act ? '#1e293b' : '#0f172a') + ';border:1.5px solid ' + (act ? '#f59e0b' : '#1e293b') + '"><div class="pid-left" style="font-size:0.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><strong>' + (x.side || 'LONG') + '</strong> | ' + x.quantity + ' @ ' + (window.innerWidth <= 680 && isFxP ? epFmt : fmtCcy(epFmt, hCcy(x))) + '</div><div class="pid-pnl" style="font-size:0.8rem;font-weight:700;white-space:nowrap;flex-shrink:0;text-align:right">' + rightTxt + '</div></div>';
     }).join('') : '';
   }
   const isFx = h.asset_type === 'Forex';
@@ -1052,25 +1171,59 @@ async function loadHistory() {
     : (isIndex
       ? ('<span style="white-space:nowrap">' + mvStr + '</span><br><span style="font-size:0.84em;font-weight:500;color:#cbd5e1;white-space:nowrap">±' + fmtCcy(toAcct(units * 10).toFixed(2), pnlCode) + ' / 10 pts</span>')
       : ('<span style="white-space:nowrap">' + mvStr + '</span><br><span style="font-size:0.84em;font-weight:500;color:#cbd5e1;white-space:nowrap">Cost ' + fmtCcy(fmt(costVal), pnlCode) + '</span>'));
-  const cbRates = { USD: 4.50, GBP: 4.50, EUR: 2.75, JPY: 0.50, CHF: 0.50, AUD: 4.10, NZD: 3.75, CAD: 3.00 };
   const fxBaseCcy = isFx && h.symbol.length === 6 ? h.symbol.slice(0, 3) : '';
   const fxQuoteCcy = isFx && h.symbol.length === 6 ? h.symbol.slice(3) : '';
-  const rateDiff = (cbRates[fxBaseCcy] ?? 3.5) - (cbRates[fxQuoteCcy] ?? 3.5);
-  const rawDailySwapUsd = isFx ? (((h.side === 'SHORT' ? -rateDiff : rateDiff) - 0.55) / 100) * (qtyNum * 100000) / 365 : 0;
-  const dailySwapAcct = baseSel.value === 'EUR' ? rawDailySwapUsd / rFx : rawDailySwapUsd;
-  const swapCcy = baseSel.value === 'NATIVE' ? 'USD' : baseSel.value;
-  const swapSign = dailySwapAcct >= 0 ? '+' : '-';
-  const wedSwapAcct = dailySwapAcct * 3;
+  const spec = (window.instSpecCache || {})[h.symbol];
+  const ess = Array.isArray(spec?.essentials) ? spec.essentials : [];
+  const getEss = k => (ess.find(x => String(x.label || '').toLowerCase().includes(k)) || {}).value || '';
+  const swapEss = getEss('daily swap') || getEss('swap');
+  const divEss = getEss('dividend');
+  let specDivYld = divYld, specDivRate = divRate;
+  if (!hasDiv && divEss) {
+    const mPct = String(divEss).match(/([0-9.]+)\s*%/);
+    const mAmt = String(divEss).match(/\(([0-9.]+)\s*[A-Z]{3}/i);
+    if (mPct) specDivYld = parseFloat(mPct[1]) || 0;
+    if (mAmt) specDivRate = parseFloat(mAmt[1]) || (curNum * specDivYld / 100);
+  }
+  const hasAnyDiv = hasDiv || specDivYld > 0;
+  let dailyPct = 0;
+  let hasSwap = isFx;
+  if (swapEss) {
+    const parts = String(swapEss).split('|');
+    const mLong = String(parts[0] || '').match(/([+-]?[0-9.]+)\s*%/);
+    const mShort = String(parts[1] || '').match(/([+-]?[0-9.]+)\s*%/);
+    const longPct = mLong ? (parseFloat(mLong[1]) || 0) : 0;
+    const shortPct = mShort ? (parseFloat(mShort[1]) || 0) : 0;
+    if (mLong || mShort) {
+      window.fxSwapCache[h.symbol] = { longPct, shortPct };
+      dailyPct = h.side === 'SHORT' ? shortPct : longPct;
+      hasSwap = true;
+      document.querySelectorAll('#d-pos-list [data-pid]').forEach(el => {
+        const x = holdingsMap[el.dataset.pid]; if (!x) return;
+        const rEl = el.querySelector('.pid-pnl');
+        const nxt = fmtPosRowRight(x, h.current_price || x.current_price);
+        if (rEl && rEl.innerHTML !== nxt) rEl.innerHTML = nxt;
+      });
+    }
+  }
+  const effQty = qtyNum > 0 ? qtyNum : 1;
+  const swapUnits = isFx ? (effQty * 100000) : effQty; const notionalUsd = isFx ? (swapUnits * (fxBaseCcy === 'USD' ? 1 : (fxBaseCcy === 'EUR' ? rFx : curNum))) : (swapUnits * curNum * (h.currency === 'EUR' ? rFx : 1));
+  const rawDailySwapUsd = hasSwap ? (notionalUsd * (dailyPct / 100)) : 0;
+  const swapCcy = baseSel.value === 'NATIVE' ? (window.activePortfolioCurrency || 'EUR') : baseSel.value;
+  const effDailySwap = swapCcy === 'EUR' ? rawDailySwapUsd / rFx : rawDailySwapUsd;
   const sessHi = pts.length > 0 ? Math.max(...pts.map(x => x.high)) : 0;
   const sessLo = pts.length > 0 ? Math.min(...pts.map(x => x.low)) : 0;
   const sessSwing = sessHi > 0 && sessLo > 0 ? (sessHi - sessLo) : 0;
   const sessSwingPct = sessLo > 0 ? (sessSwing / sessLo) * 100 : 0;
   const onePctMove = toAcct(units * curNum * 0.01);
-  const b3Lbl = isFx ? (h.status === 'PENDING' ? 'Est. Swap on Fill' : 'Est. Swap (' + (h.side || 'LONG') + ')') : (hasDiv ? 'Dividend Yield' : 'Sensitivity | Swing');
-  const b3Val = isFx
-    ? ('<span class="' + (dailySwapAcct >= 0 ? 'pos' : 'neg') + '" style="white-space:nowrap">' + swapSign + fmtCcy(Math.abs(dailySwapAcct).toFixed(2), swapCcy) + ' / day</span><br><span style="font-size:0.84em;font-weight:500;color:#cbd5e1;white-space:nowrap">Wed 3× ' + swapSign + fmtCcy(Math.abs(wedSwapAcct).toFixed(2), swapCcy) + '</span>')
-    : (hasDiv
-      ? ('<span class="pos" style="white-space:nowrap">' + divYld.toFixed(2) + '% yield</span><br><span style="font-size:0.84em;font-weight:500;color:#cbd5e1;white-space:nowrap">' + fmtCcy((divRate * qtyNum).toFixed(2), hCcy(h)) + ' / yr est.</span>')
+  const effSign = effDailySwap >= 0 ? '+' : '-';
+  const effWed = effDailySwap * 3;
+  const lotTag = isFx ? (' (' + effQty + (effQty === 1 ? ' lot)' : ' lots)')) : ''; const b3Lbl = hasSwap ? ('<span onclick="event.stopPropagation();promptBrokerSwap(\'' + h.symbol + '\')" style="cursor:pointer;text-decoration:underline dotted" title="Click to set your broker exact Daily Swap %">' + (qtyNum <= 0 ? 'Est. Swap on Fill' + lotTag : 'Est. Swap ' + (h.side || 'LONG') + lotTag) + ' ✎</span>') : (hasAnyDiv ? 'Dividend Yield' : 'Sensitivity | Swing');
+  const swapDp = 2;
+  const b3Val = hasSwap
+    ? ('<span class="' + (effDailySwap >= 0 ? 'pos' : 'neg') + '" style="white-space:nowrap">' + effSign + fmtCcy(Math.abs(effDailySwap).toFixed(swapDp), swapCcy) + ' / day</span><br><span style="font-size:0.84em;font-weight:500;color:#cbd5e1;white-space:nowrap">Wed 3× | ' + effSign + fmtCcy(Math.abs(effWed).toFixed(swapDp), swapCcy) + '</span>')
+    : (hasAnyDiv
+      ? (() => { const isShDiv = h.side === 'SHORT'; const dCash = (specDivRate || (curNum * specDivYld / 100)) * effQty; const dSgn = isShDiv ? '-' : '+'; return '<span class="' + (isShDiv ? 'neg' : 'pos') + '" style="white-space:nowrap">' + specDivYld.toFixed(2) + '% yield</span><br><span style="font-size:0.84em;font-weight:500;color:#cbd5e1;white-space:nowrap">' + dSgn + fmtCcy(dCash.toFixed(2), hCcy(h)) + ' / yr est.</span>'; })()
       : ('<span style="white-space:nowrap">±' + fmtCcy(onePctMove.toFixed(2), pnlCode) + ' / 1%</span><br><span style="font-size:0.84em;font-weight:500;color:#cbd5e1;white-space:nowrap">' + (sessSwing > 0 ? ('Swing ' + (isIndex ? sessSwing.toFixed(1) + ' pts' : sessSwingPct.toFixed(2) + '%')) : '1% price move') + '</span>'));
   const slNum = h.stop_loss != null ? Number(h.stop_loss) : 0, tpNum = h.take_profit != null ? Number(h.take_profit) : 0;
   const fmtPips = p => p >= 10000 ? Math.round(p / 1000) + 'kp' : (p >= 1000 ? (p / 1000).toFixed(1) + 'kp' : (p >= 10 ? Math.round(p) + 'p' : p.toFixed(1) + 'p'));
@@ -1100,7 +1253,7 @@ async function loadHistory() {
     '<div class="d-stat"><small>' + b3Lbl + '</small><strong id="d-box3-val">' + b3Val + '</strong></div>' +
     '<div class="d-stat"><small>' + b4Lbl + '</small><strong>' + b4Val + '</strong></div>';
   const stBox = document.getElementById('d-stats');
-  if (stBox) {
+  if (stBox) { stBox.style.display = 'grid';
     if (stBox.innerHTML !== nextStatsHtml) stBox.innerHTML = nextStatsHtml;
     requestAnimationFrame(() => {
       stBox.querySelectorAll('.d-stat').forEach(box => {
@@ -1923,7 +2076,7 @@ document.getElementById('add-form').onsubmit = async e => {
     const addDirErr = checkSlTpDir(document.getElementById('side').value, Number(cleanDec(buyIn.value)), cleanDec(document.getElementById('stop_loss').value), cleanDec(document.getElementById('take_profit').value));
     if (addDirErr) { errEl.textContent = addDirErr; return; }
     const res = await fetch('/portfolio/api/holdings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: symIn.value, asset_type: document.getElementById('asset_type').value, side: document.getElementById('side').value, quantity: cleanDec(document.getElementById('quantity').value), avg_buy_price: cleanDec(buyIn.value), stop_loss: cleanDec(document.getElementById('stop_loss').value) || null, take_profit: cleanDec(document.getElementById('take_profit').value) || null, currency: window.pickedCurrency || '', portfolio_id: window.activePortfolioId }) });
-    if (!res.ok) { errEl.textContent = await res.text(); return; }
+    if (!res.ok) { errEl.textContent = friendlyError(await res.text(), res.status); return; }
     e.target.reset(); window.pickedCurrency = ''; addForm.classList.add('mob-hidden'); mobAddBtn.textContent = '+ Add Instrument'; load();
   } finally { btn.disabled = false; btn.textContent = 'Add'; }
 };
@@ -3289,6 +3442,28 @@ async function submitEmailVerifyCode() {
   await loadAccountSummary();
 }
 
+async function checkWeeklySwapBanner() {
+  try {
+    const r = await fetch('/portfolio/api/swap-status');
+    if (!r.ok) return;
+    const st = await r.json();
+    let el = document.getElementById('weekly-swap-warn-banner');
+    if (st.needs_weekly_update) {
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'weekly-swap-warn-banner';
+        el.style.cssText = 'background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.55);color:#fbbf24;padding:0.65rem 1rem;border-radius:0.6rem;margin:0.6rem auto;max-width:1180px;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;font-size:0.83rem;font-weight:600';
+        const host = document.querySelector('.container') || document.body;
+        host.insertBefore(el, host.firstChild);
+      }
+      el.innerHTML = '<span>Weekly XTB Swap Points Table update due (Friday 00:00 cycle) — upload the new PDF to keep swap rates exact.</span>' +
+        '<button type="button" onclick="openAccountSettingsPage()" style="padding:0.35rem 0.75rem;border-radius:0.4rem;border:1px solid #f59e0b;background:#d97706;color:#fff;font-size:0.78rem;font-weight:700;cursor:pointer">Upload XTB PDF</button>';
+    } else if (el) {
+      el.remove();
+    }
+  } catch (_) {}
+}
+
 async function loadAdminApiKeys() {
   const card = document.getElementById('acct-admin-card');
   if (!card) return;
@@ -3300,6 +3475,94 @@ async function loadAdminApiKeys() {
   document.getElementById('adm-fh-st').textContent = fmt(d.finnhub);
   document.getElementById('adm-fmp-st').textContent = fmt(d.fmp);
   document.getElementById('adm-eo-st').textContent = fmt(d.eodhd);
+  const swapCard = document.getElementById('acct-swap-card');
+  if (swapCard) swapCard.style.display = 'flex';
+  await refreshSwapStatusBadge();
+    await checkWeeklySwapBanner();
+}
+function onSwapFilePicked(inp) {
+  const fnEl = document.getElementById('adm-swap-fname');
+  const msg = document.getElementById('adm-swap-msg');
+  if (msg) msg.textContent = '';
+  if (fnEl) {
+    fnEl.textContent = (inp && inp.files && inp.files[0]) ? inp.files[0].name : 'No file selected';
+    fnEl.style.color = (inp && inp.files && inp.files[0]) ? '#e2e8f0' : '';
+  }
+}
+async function refreshSwapStatusBadge() {
+  const el = document.getElementById('adm-swap-st');
+  if (!el) return;
+  try {
+    const sr = await fetch('/portfolio/api/swap-status');
+    if (!sr.ok) return;
+    const st = await sr.json();
+    if (st.count <= 0) {
+      el.style.color = '#f59e0b';
+      el.style.borderColor = 'rgba(245,158,11,0.45)';
+      el.textContent = 'Not uploaded · Using live market estimates';
+    } else if (st.needs_weekly_update) {
+      el.style.color = '#f59e0b';
+      el.style.borderColor = 'rgba(245,158,11,0.45)';
+      el.textContent = 'Weekly Update Due (' + st.age_days + 'd old · ' + st.count + ' pairs)';
+    } else {
+      const dtTxt = st.last_updated ? new Date(st.last_updated * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+      el.style.color = '#10b981';
+      el.style.borderColor = 'rgba(16,185,129,0.45)';
+      el.textContent = 'Active · ' + st.count + ' pairs' + (dtTxt ? ' (' + dtTxt + ')' : '');
+    }
+  } catch (_) {}
+}
+async function clearWeeklySwaps() {
+  const msg = document.getElementById('adm-swap-msg');
+  const btn = document.getElementById('adm-swap-clr-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch('/portfolio/api/swap-clear', { method: 'POST' });
+    if (r.ok) {
+      window.instSpecCache = {};
+      window.fxSwapCache = {};
+      if (msg) { msg.style.color = '#3b82f6'; msg.textContent = 'Cleared broker overrides — reverted to live market swap rates.'; }
+      await refreshSwapStatusBadge();
+    await checkWeeklySwapBanner();
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+async function uploadWeeklySwapPdf() {
+  const inp = document.getElementById('adm-swap-file');
+  const msg = document.getElementById('adm-swap-msg');
+  const btn = document.getElementById('adm-swap-btn');
+  if (!inp || !inp.files || !inp.files[0]) {
+    if (msg) { msg.style.color = '#f59e0b'; msg.textContent = 'Click "Choose XTB PDF..." to select your Swap Points Table PDF first.'; }
+    return;
+  }
+  const file = inp.files[0];
+  if (btn) { btn.disabled = true; btn.textContent = 'Importing PDF...'; }
+  if (msg) msg.textContent = '';
+  try {
+    const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+    const r = await fetch('/portfolio/api/swap-import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pdf_base64: dataUrl })
+    });
+    if (!r.ok) {
+      if (msg) { msg.style.color = '#ef4444'; msg.textContent = await r.text(); }
+      return;
+    }
+    const d = await r.json();
+    window.instSpecCache = {};
+    window.fxSwapCache = {};
+    if (msg) { msg.style.color = '#10b981'; msg.textContent = 'Applied ' + d.imported + ' swap rates from ' + file.name + '!'; }
+    inp.value = '';
+    onSwapFilePicked(inp);
+    await refreshSwapStatusBadge();
+    await checkWeeklySwapBanner();
+  } finally {
+    if (btn) btn.disabled = false;
+    btn.textContent = 'Upload & Apply Swaps';
+  }
 }
 async function saveAdminApiKeys() {
   const msg = document.getElementById('adm-keys-msg');
@@ -3487,7 +3750,7 @@ function ccyPillHtml(ccy, imp) {
     : (c === 'GBP' ? 'background:rgba(168,85,247,0.14);color:#c084fc;border-color:rgba(168,85,247,0.4)'
     : (c === 'USD' ? 'background:rgba(59,130,246,0.14);color:#60a5fa;border-color:rgba(59,130,246,0.4)'
     : 'background:rgba(16,185,129,0.14);color:#34d399;border-color:rgba(16,185,129,0.4)')));
-  const dot = imp === 'HIGH' ? '<span style="color:#f59e0b;margin-left:3px">●</span>' : '';
+  const upImp = String(imp || '').toUpperCase(); const dot = upImp === 'HIGH' ? '<span style="color:#f59e0b;margin-left:4px">●</span>' : (upImp === 'MED' || upImp === 'MEDIUM' ? '<span style="color:#38bdf8;margin-left:4px">●</span>' : '');
   return `<span class="pill" style="margin:0;padding:0.12rem 0.45rem;font-size:0.68rem;font-weight:800;${pal}">${escH(c || 'EARN')}${dot}</span>`;
 }
 
@@ -3556,3 +3819,127 @@ setInterval(() => {
   const scr = document.getElementById('auth-screen');
   if (!document.hidden && !window.heroHover && scr && scr.style.display !== 'none') stepHeroSlide(1);
 }, 9500);
+
+window.hubLoadedTs = 0;
+const PULSE_BENCHMARKS = [
+  { sym: '^GSPC', label: 'S&P 500', asset_type: 'Index', ccy: 'USD' },
+  { sym: '^NDX', label: 'NASDAQ 100', asset_type: 'Index', ccy: 'USD' },
+  { sym: '^GDAXI', label: 'DAX 40', asset_type: 'Index', ccy: 'EUR' },
+  { sym: '^VIX', label: 'VIX Fear', asset_type: 'Index', ccy: 'USD' },
+  { sym: '^TNX', label: 'US 10Y Yield', asset_type: 'Index', ccy: 'USD' },
+  { sym: 'GC=F', label: 'Gold', asset_type: 'Index', ccy: 'USD' },
+  { sym: 'EURUSD=X', label: 'EUR / USD', asset_type: 'Forex', ccy: 'USD' },
+  { sym: 'BTC-USD', label: 'Bitcoin', asset_type: 'Crypto', ccy: 'USD' }
+];
+async function loadInvestorHub(force) {
+  const pulseEl = document.getElementById('hub-pulse-grid');
+  if (!pulseEl) return;
+  if (!force && (Date.now() - window.hubLoadedTs) < 60000) return;
+  window.hubLoadedTs = Date.now();
+  renderHubMoversAndExposure(); setTimeout(renderHubMoversAndExposure, 800);
+  Promise.all(PULSE_BENCHMARKS.map(async b => {
+    try {
+      const r = await fetch('/portfolio/api/history?symbol=' + encodeURIComponent(b.sym) + '&range=5d');
+      const d = r.ok ? await r.json() : null;
+      const pts = (d && d.points) || [];
+      const last = pts.length ? pts[pts.length - 1].close : null;
+      const prev = pts.length > 1 ? pts[pts.length - 2].close : last;
+      const chg = (last && prev && prev !== 0) ? ((last - prev) / prev) * 100 : 0;
+      return { ...b, last, chg };
+    } catch (_) { return { ...b, last: null, chg: 0 }; }
+  })).then(items => {
+    pulseEl.innerHTML = items.map(it => {
+      const pxStr = it.last == null ? '—' : (it.sym === '^TNX' ? it.last.toFixed(2) + '%' : ((it.asset_type === 'Forex' ? it.last.toFixed(4) : it.last.toLocaleString(undefined, { maximumFractionDigits: 2 })) + ' ' + it.ccy));
+      const col = it.sym === '^VIX' ? (it.last > 22 ? '#ef4444' : '#10b981') : (it.chg >= 0 ? '#10b981' : '#ef4444');
+      const sign = it.chg >= 0 ? '+' : '';
+      return '<div class="pulse-tile" onclick="openHubInstrument(\'' + escH(it.sym) + '\',\'' + escH(it.label) + '\',\'' + escH(it.asset_type) + '\',\'' + escH(it.ccy) + '\',' + (it.last || 0) + ')"><div style="display:flex;justify-content:space-between;align-items:center;gap:0.25rem"><span style="font-size:0.72rem;font-weight:700;opacity:0.78">' + escH(it.label) + '</span><span style="font-size:0.7rem;font-weight:700;color:' + col + '">' + sign + it.chg.toFixed(2) + '%</span></div><strong style="display:block;font-size:0.96rem;margin-top:0.25rem;font-variant-numeric:tabular-nums">' + escH(pxStr) + '</strong></div>';
+    }).join('');
+  });
+  loadHubCatalystsAndNews();
+}
+function openHubInstrument(sym, name, assetType, ccy, price) {
+  const norm = sym === 'EURUSD=X' ? 'EURUSD' : sym;
+  const existing = Object.values(holdingsMap || {}).find(h => h && !String(h.id).startsWith('__pulse_') && (h.symbol === norm || h.symbol === sym));
+  if (existing) { openDetail(existing.id); return; }
+  const pid = '__pulse_' + norm;
+  holdingsMap[pid] = { id: pid, symbol: norm, name: name, asset_type: assetType, currency: ccy, current_price: Number(price) || null, quantity: 0, avg_buy_price: Number(price) || 0, status: 'WATCH', side: 'LONG' };
+  openDetail(pid);
+}
+
+async function renderHubMoversAndExposure() {
+  const box = document.getElementById('hub-movers-box');
+  if (!box) return;
+  const openH = Object.values(holdingsMap || {}).filter(h => h && !String(h.id).startsWith('__pulse_') && (h.status || 'OPEN') === 'OPEN' && Number(h.quantity) > 0);
+  if (!openH.length) {
+    box.innerHTML = '<div class="inv-row"><span>Create or open positions to see live 1-day gainers/losers and underlying USD/EUR/JPY exposure.</span></div>';
+    return;
+  }
+  const bySym = {};
+  openH.forEach(h => {
+    const sym = h.symbol;
+    const px = Number(h.current_price || h.avg_buy_price || 0);
+    const mult = h.asset_type === 'Forex' ? 100000 : 1;
+    const signedQty = (h.side === 'SHORT' ? -1 : 1) * Number(h.quantity) * mult;
+    if (!bySym[sym]) bySym[sym] = { id: h.id, sym, px, signedQty, ccy: String(h.currency || 'USD').toUpperCase(), mv: 0 };
+    bySym[sym].signedQty += signedQty;
+    bySym[sym].mv += Math.abs(signedQty * px);
+  });
+  const ccyTotals = {};
+  let totalMv = 0;
+  Object.values(bySym).forEach(s => { ccyTotals[s.ccy] = (ccyTotals[s.ccy] || 0) + s.mv; totalMv += s.mv; });
+  const colors = ['#0284c7', '#10b981', '#f59e0b', '#8b5cf6'];
+  const ccyEntries = Object.entries(ccyTotals).sort((a, b) => b - a);
+  const barHtml = totalMv > 0 ? '<div style="display:flex;height:8px;border-radius:999px;overflow:hidden;gap:2px">' + ccyEntries.map(([c, v], idx) => '<div style="width:' + ((v / totalMv) * 100).toFixed(1) + '%;background:' + colors[idx % colors.length] + '" title="' + escH(c) + '"></div>').join('') + '</div><div style="display:flex;gap:0.75rem;flex-wrap:wrap;font-size:0.74rem;margin-top:0.35rem">' + ccyEntries.map(([c, v], idx) => '<span><span style="color:' + colors[idx % colors.length] + '">●</span> <strong>' + escH(c) + '</strong> ' + ((v / totalMv) * 100).toFixed(0) + '%</span>').join('') + '</div>' : '';
+  const items = await Promise.all(Object.values(bySym).map(async s => {
+    try {
+      const r = await fetch('/portfolio/api/history?symbol=' + encodeURIComponent(s.sym) + '&range=5d');
+      const d = r.ok ? await r.json() : null;
+      const pts = (d && d.points) || [];
+      const last = s.px || (pts.length ? pts[pts.length - 1].close : 0);
+      const prev = pts.length > 1 ? pts[pts.length - 2].close : last;
+      const chg = prev > 0 ? ((last - prev) / prev) * 100 : 0;
+      const dayCash = prev > 0 ? (last - prev) * (s.signedQty / 2) : 0;
+      return { id: s.id, sym: s.sym.replace(/^\^+/, ''), chg, dayCash, ccy: s.ccy };
+    } catch (_) { return { id: s.id, sym: s.sym.replace(/^\^+/, ''), chg: 0, dayCash: 0, ccy: s.ccy }; }
+  }));
+  const movers = items.sort((a, b) => Math.abs(b.chg) - Math.abs(a.chg)).slice(0, 4);
+  const moversHtml = movers.map(m => {
+    const col = m.chg >= 0 ? '#10b981' : '#ef4444';
+    const sign = m.chg >= 0 ? '+' : '';
+    const cashStr = (m.dayCash >= 0 ? '+' : '') + m.dayCash.toFixed(2) + ' ' + m.ccy;
+    return '<div class="inv-row" onclick="openDetail(\'' + escH(String(m.id)) + '\')" style="cursor:pointer" title="Open ' + escH(m.sym) + ' chart &amp; position"><strong>' + escH(m.sym) + '</strong><span style="font-weight:700;color:' + col + '">' + escH(cashStr) + ' (' + sign + m.chg.toFixed(2) + '%) ›</span></div>';
+  }).join('');
+  box.innerHTML = '<div><div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;opacity:0.7;margin-bottom:0.35rem">Currency Exposure</div>' + barHtml + '</div><div><div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;opacity:0.7;margin-bottom:0.35rem">Top Active Movers</div><div style="display:flex;flex-direction:column;gap:0.38rem">' + moversHtml + '</div></div>';
+}
+async function loadHubCatalystsAndNews() {
+  const catEl = document.getElementById('hub-cat-list');
+  const newsEl = document.getElementById('hub-news-list');
+  const syms = Object.values(holdingsMap || {}).map(h => h.symbol).filter(Boolean).slice(0, 8);
+  const qSyms = syms.length ? syms.join(',') : 'AAPL,NVDA,USDJPY,EURUSD';
+  try {
+    const r = await fetch('/portfolio/api/market-intel?symbols=' + encodeURIComponent(qSyms));
+    const md = r.ok ? await r.json() : null;
+    if (catEl && md) {
+      const evs = (md.macro_events || []).slice(0, 4);
+      const divs = (md.dividends || []).slice(0, 3);
+      window.lastCatalystEvents = evs;
+      const evRows = evs.map((e, i) => '<div class="inv-row" onclick="openCatalystSummary(' + i + ')" style="cursor:pointer"><div><strong style="color:#0284c7">' + escH(e.ccy || e.instrument || '') + '</strong> · ' + escH(e.title || '') + '</div><strong style="white-space:nowrap">' + escH(e.time_eet || e.date || '') + '</strong></div>').join('');
+      const divRows = divs.map(d => '<div class="inv-row"><div><strong style="color:#10b981">DIV</strong> · ' + escH(d.symbol || '') + ' (' + escH(d.payment_date || d.ex_date || '') + ')</div><strong style="color:#10b981">+$' + Number(d.amount || 0).toFixed(2) + '/sh</strong></div>').join('');
+      catEl.innerHTML = (evRows + divRows) || '<div class="inv-row"><span>No scheduled dividends or high-impact releases in the next 7 days.</span></div>';
+    }
+    if (newsEl && md) {
+      const trs = (md.transcripts || []).slice(0, 2).map(t => '<div class="inv-row" style="flex-direction:column;align-items:flex-start;gap:0.25rem"><div style="display:flex;justify-content:space-between;width:100%"><strong style="color:#0284c7">INTERVIEW / EARNINGS CALL · ' + escH(t.symbol || '') + ' Q' + escH(String(t.quarter || '')) + '</strong><span style="font-size:0.7rem;opacity:0.7">' + escH(t.date || '') + '</span></div><span style="font-size:0.75rem;opacity:0.85;line-height:1.4">' + escH(String(t.excerpt || '').slice(0, 145)) + '...</span></div>').join('');
+      const nr = await fetch('/portfolio/api/news');
+      const nd = nr.ok ? await nr.json() : [];
+      const hRows = (Array.isArray(nd) ? nd : (nd.items || [])).slice(0, 5).map(n => '<a href="' + escH(n.link || '#') + '" target="_blank" rel="noopener" class="inv-row" style="text-decoration:none;flex-direction:column;align-items:flex-start;gap:0.2rem"><strong style="font-size:0.79rem;line-height:1.35">' + escH(n.title || '') + '</strong><span style="font-size:0.69rem;opacity:0.7">' + escH(n.publisher || n.source || 'Market News') + '</span></a>').join('');
+      newsEl.innerHTML = (trs + hRows) || '<div class="inv-row"><span>No headlines available right now.</span></div>';
+    }
+  } catch (_) {}
+}
+const hubObs = new MutationObserver(() => {
+  const v = document.getElementById('create-portfolio-view');
+  if (v && v.style.display !== 'none') loadInvestorHub(false);
+});
+const cpEl = document.getElementById('create-portfolio-view');
+if (cpEl) hubObs.observe(cpEl, { attributes: true, attributeFilter: ['style'] });
+
