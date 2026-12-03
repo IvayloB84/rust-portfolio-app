@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261202q">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261205c">
 </head>
 <body>
   <div id="boot-screen" style="text-align:center;padding:4rem 1rem;color:#94a3b8;font-size:0.9rem">Loading session...</div>
@@ -98,7 +98,7 @@
             <span class="hero-dot" data-hdot="4" onclick="setHeroSlide(4)" style="width:7px;height:5px;border-radius:999px;background:rgba(148,163,184,0.4);cursor:pointer;transition:all 0.25s"></span>
           </div>
           <div style="display:flex;gap:0.35rem">
-            <button type="button" class="hero-nav-btn" onclick="stepHeroSlide(-1)" aria-label="Previous slide"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
+            <button type="button" class="hero-nav-btn" onclick="stepHeroSlide(-1)" aria-label="Previous slide"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
             <button type="button" class="hero-nav-btn" onclick="stepHeroSlide(1)" aria-label="Next slide"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
           </div>
         </div>
@@ -155,11 +155,16 @@
   <div id="app-screen" style="display:none">
   <div id="app-top-bar" style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;margin-bottom:0.85rem">
     <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex-wrap:wrap">
-      <strong id="app-top-title" style="font-size:1.12rem;white-space:nowrap">Portfolio Tracker</strong>
-      <span id="ws-status" class="badge">Connecting...</span>
+      <div style="display:inline-flex;align-items:center;gap:0.42rem;flex-shrink:0">
+        <span id="app-top-title" title="Portfolio Tracker" style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:0.62rem;background:linear-gradient(135deg,#0284c7,#1d4ed8);color:#ffffff;font-size:0.84rem;font-weight:800;letter-spacing:-0.02em;box-shadow:none">PT</span>
+        <span id="ws-status" title="Connecting live feed..." style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:999px;transition:all .25s ease">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        </span>
+      </div>
       <div class="view-pill" role="tablist">
         <button type="button" id="nav-hub-tab" class="v-tab active" onclick="openCreatePortfolioPage()">Hub</button>
         <button type="button" id="nav-trk-tab" class="v-tab" onclick="closeCreatePortfolioPage()">Tracker</button>
+        <button type="button" id="nav-mkt-tab" class="v-tab" onclick="openMarketplaceNewsSection()">Marketplace</button>
       </div>
     </div>
     <div class="hdr-circles" style="display:flex;align-items:center;gap:0.5rem">
@@ -185,24 +190,6 @@
     </div>
   </div>
   <style>@media(max-width:768px){#portfolio-bar-desktop{display:none!important}#d-stats{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:0.5rem!important}#d-pos-list [data-pid]{display:flex!important;flex-direction:row!important;justify-content:space-between!important;align-items:center!important;gap:0.45rem!important}#d-pos-list .pid-left{min-width:0!important;flex:1!important;font-size:0.74rem!important}#d-pos-list .pid-pnl{flex-shrink:0!important;text-align:right!important;font-size:0.74rem!important}}</style>
-  <div id="portfolio-bar" style="display:none;align-items:center;justify-content:space-between;gap:0.6rem;background:#1e293b;border:1px solid #334155;border-radius:0.7rem;padding:0.5rem 0.75rem;margin-bottom:0.8rem">
-    <div style="display:flex;align-items:center;gap:0.45rem;flex:1;min-width:0">
-      <span style="font-size:0.76rem;color:#94a3b8;font-weight:600;white-space:nowrap">Portfolio:</span>
-      <select id="portfolio-select" onchange="switchPortfolio(this.value)" style="flex:1;min-width:0;max-width:260px;width:auto;padding:0.34rem 0.55rem;font-size:0.82rem;font-weight:700"></select>
-      <button type="button" id="new-pf-btn" onclick="openCreatePortfolioPage(true)" style="width:auto;padding:0.34rem 0.65rem;font-size:0.76rem;background:#0f172a;color:#0284c7;border:1px solid rgba(2,132,199,0.45);border-radius:0.45rem;font-weight:700;white-space:nowrap;flex-shrink:0">+ New Portfolio</button>
-    </div>
-    <div id="portfolio-bar-desktop" style="display:flex;align-items:center;gap:0.65rem;flex-shrink:0">
-      <select id="desk-base-ccy" onchange="setDisplayCcy(this.value)" aria-label="Display Currency" style="width:auto;padding:0.32rem 0.55rem;font-size:0.78rem;font-weight:600">
-        <option value="NATIVE">Currency: Original</option>
-        <option value="USD">Currency: USD ($)</option>
-        <option value="EUR">Currency: EUR (€)</option>
-      </select>
-      <span class="tv-switch" onclick="toggleUiTheme()" title="Switch theme">
-        <span class="tv-theme-lbl">Dark</span>
-        <span class="tv-track"><span class="tv-dot"></span></span>
-      </span>
-    </div>
-  </div>
   <div id="demo-banner" style="display:none;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;background:#1e293b;border:1px solid rgba(2,132,199,0.4);border-radius:0.7rem;padding:0.55rem 0.85rem;margin-bottom:0.8rem">
     <div style="font-size:0.82rem;color:#e0f2fe"><strong>Live Demo Sandbox</strong> — Register to unlock CSV imports &amp; up to 3 portfolios.</div>
     <div style="display:flex;flex-wrap:wrap;gap:0.45rem">
@@ -240,7 +227,7 @@
             <div id="acct-verify-box" class="acct-row-box" style="margin-top:0.75rem;flex-direction:column;align-items:stretch;gap:0.45rem">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <span style="font-size:0.82rem;font-weight:700">Email Verification</span>
-                <span id="acct-verify-badge" class="pill" style="margin:0;font-size:0.72rem">Unverified</span>
+                <span id="acct-verify-badge" style="font-size:0.84rem;font-weight:700;letter-spacing:0.01em">Unverified</span>
               </div>
               <div id="acct-verify-controls" style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center">
                 <button type="button" id="acct-send-code-btn" class="acct-btn-sec" onclick="sendEmailVerifyCode()" style="width:auto;padding:0.42rem 0.75rem;font-size:0.78rem">Send 6-Digit Code</button>
@@ -426,12 +413,35 @@
           <div id="hub-pulse-grid" class="pulse-grid"><div style="font-size:0.8rem;color:#64748b">Loading live benchmarks...</div></div>
         </div>
         <div class="inv-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.75rem"><div><strong style="font-size:0.98rem">2. Portfolio Dividend &amp; Catalyst Calendar</strong><span style="display:block;font-size:0.74rem;color:#64748b">Upcoming ex-dividend payouts &amp; high-impact EET events for your holdings</span></div><span id="hub-cat-badge" style="font-size:0.72rem;font-weight:700;color:#0284c7">Local Time (EET)</span></div>
-          <div id="hub-cat-list" style="display:flex;flex-direction:column;gap:0.45rem"><div style="font-size:0.8rem;color:#64748b">Loading catalysts &amp; dividends...</div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.6rem">
+            <strong style="font-size:0.98rem">2. Portfolio Dividends &amp; Catalysts</strong>
+            <div style="position:relative;display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid rgba(148,163,184,0.22);min-width:190px">
+              <button type="button" data-hub-m2="div" onclick="setHubModule2Tab('div')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.32rem 0.5rem;font-size:0.76rem;font-weight:700;color:#0284c7;cursor:pointer;transition:color .22s ease">Dividends</button>
+              <button type="button" data-hub-m2="cal" onclick="setHubModule2Tab('cal')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.32rem 0.5rem;font-size:0.76rem;font-weight:700;color:#64748b;cursor:pointer;transition:color .22s ease">Catalysts</button>
+              <div id="hub-m2-glider" style="position:absolute;left:0;bottom:-1px;width:50%;height:2.5px;background:#0284c7;border-radius:2px;transition:transform .28s cubic-bezier(.22,1,.36,1);pointer-events:none"></div>
+            </div>
+          </div>
+          <div id="hub-div-scope-bar" style="display:flex;gap:0.32rem;margin-bottom:0.5rem">
+            <button type="button" class="pos-tab active" data-div-scope="holdings" onclick="setHubDivScope('holdings')" style="padding:0.22rem 0.58rem;font-size:0.72rem">My Holdings</button>
+            <button type="button" class="pos-tab" data-div-scope="global" onclick="setHubDivScope('global')" style="padding:0.22rem 0.58rem;font-size:0.72rem">Global</button>
+          </div>
+          <div id="hub-div-list" style="display:flex;flex-direction:column;gap:0.45rem"><div style="font-size:0.8rem;color:#64748b">Loading dividend schedule...</div></div>
+          <div id="hub-cat-wrap" style="display:none">
+            <div style="display:flex;justify-content:flex-end;margin-bottom:0.4rem"><span id="hub-cat-badge" style="font-size:0.72rem;font-weight:700;color:#0284c7">Local Time (EET)</span></div>
+            <div id="hub-cat-list" style="display:flex;flex-direction:column;gap:0.45rem"><div style="font-size:0.8rem;color:#64748b">Loading catalysts...</div></div>
+          </div>
         </div>
         <div class="inv-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.75rem"><div><strong style="font-size:0.98rem">3. Daily Movers &amp; Currency Exposure</strong><span style="display:block;font-size:0.74rem;color:#64748b">Today’s top portfolio contributors &amp; underlying FX exposure</span></div></div>
-          <div id="hub-movers-box" style="display:flex;flex-direction:column;gap:0.65rem"><div style="font-size:0.8rem;color:#64748b">Calculating movers &amp; exposure...</div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.6rem">
+            <strong style="font-size:0.98rem">3. Daily Movers &amp; Currency Exposure</strong>
+            <div style="position:relative;display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid rgba(148,163,184,0.22);min-width:205px">
+              <button type="button" data-hub-m3="movers" onclick="setHubModule3Tab('movers')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.32rem 0.5rem;font-size:0.76rem;font-weight:700;color:#0284c7;cursor:pointer;transition:color .22s ease">Daily Movers</button>
+              <button type="button" data-hub-m3="fx" onclick="setHubModule3Tab('fx')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.32rem 0.5rem;font-size:0.76rem;font-weight:700;color:#64748b;cursor:pointer;transition:color .22s ease">FX Exposure</button>
+              <div id="hub-m3-glider" style="position:absolute;left:0;bottom:-1px;width:50%;height:2.5px;background:#0284c7;border-radius:2px;transition:transform .28s cubic-bezier(.22,1,.36,1);pointer-events:none"></div>
+            </div>
+          </div>
+          <div id="hub-movers-wrap" style="display:flex;flex-direction:column;gap:0.45rem"><div style="font-size:0.8rem;color:#64748b">Calculating daily movers...</div></div>
+          <div id="hub-fx-wrap" style="display:none;flex-direction:column;gap:0.55rem"><div style="font-size:0.8rem;color:#64748b">Calculating currency exposure...</div></div>
         </div>
       </div>
       <div class="inv-col">
@@ -440,6 +450,36 @@
           <div id="hub-news-list" style="display:flex;flex-direction:column;gap:0.55rem"><div style="font-size:0.8rem;color:#64748b">Loading interviews &amp; headlines...</div></div>
         </div>
       </div>
+    </div>
+  </div>
+  <div id="marketplace-view" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.85rem">
+      <div>
+        <strong style="font-size:1.15rem;letter-spacing:-0.01em">Marketplace &amp; Ideas</strong>
+        <span style="display:block;font-size:0.76rem;color:#64748b">Live market briefings, earnings calls &amp; actionable setups</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap">
+        <div style="position:relative;display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid rgba(148,163,184,0.22);min-width:210px">
+          <button type="button" data-mkt-scope="holdings" onclick="setMarketplaceScope('holdings')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.35rem 0.6rem;font-size:0.78rem;font-weight:700;color:#0284c7;cursor:pointer">My Holdings</button>
+          <button type="button" data-mkt-scope="global" onclick="setMarketplaceScope('global')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.35rem 0.6rem;font-size:0.78rem;font-weight:700;color:#64748b;cursor:pointer">Global Pulse</button>
+          <div id="mkt-scope-glider" style="position:absolute;left:0;bottom:-1px;width:50%;height:2.5px;background:#0284c7;border-radius:2px;transition:transform .28s cubic-bezier(.22,1,.36,1);pointer-events:none"></div>
+        </div>
+        <button type="button" onclick="loadMarketplaceView(true)" style="width:auto;padding:0.36rem 0.72rem;font-size:0.76rem;border-radius:0.5rem;border:1px solid #cbd5e1;background:transparent;color:inherit;font-weight:600">↻ Refresh</button>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap;margin-bottom:0.9rem">
+      <div id="mkt-cat-bar" style="display:flex;gap:0.35rem;flex-wrap:wrap">
+        <button type="button" class="pos-tab active" data-mkt-cat="ALL" onclick="setMarketplaceCat('ALL')" style="padding:0.26rem 0.65rem;font-size:0.74rem">All</button>
+        <button type="button" class="pos-tab" data-mkt-cat="MACRO" onclick="setMarketplaceCat('MACRO')" style="padding:0.26rem 0.65rem;font-size:0.74rem">Macro &amp; FX</button>
+        <button type="button" class="pos-tab" data-mkt-cat="EQUITIES" onclick="setMarketplaceCat('EQUITIES')" style="padding:0.26rem 0.65rem;font-size:0.74rem">Equities</button>
+        <button type="button" class="pos-tab" data-mkt-cat="CRYPTO" onclick="setMarketplaceCat('CRYPTO')" style="padding:0.26rem 0.65rem;font-size:0.74rem">Crypto</button>
+        <button type="button" class="pos-tab" data-mkt-cat="CALLS" onclick="setMarketplaceCat('CALLS')" style="padding:0.26rem 0.65rem;font-size:0.74rem">Earnings Calls</button>
+      </div>
+      <input id="mkt-search-inp" type="text" placeholder="Filter ticker or headline..." oninput="renderMarketplaceFeed()" style="max-width:240px;margin:0;padding:0.38rem 0.68rem;font-size:0.78rem">
+    </div>
+    <div id="mkt-split-grid" style="display:grid;grid-template-columns:1.15fr 0.85fr;gap:1.1rem;align-items:start">
+      <div id="mkt-feed-list" style="display:flex;flex-direction:column;gap:0.15rem"><div style="font-size:0.82rem;color:#64748b">Loading marketplace feed...</div></div>
+      <div id="mkt-reader-pane" class="inv-card" style="position:sticky;top:1rem;padding:1rem 1.1rem"><div style="font-size:0.82rem;color:#64748b">Select any headline or briefing to read the full market context and open its live chart.</div></div>
     </div>
   </div>
   <div id="dashboard-main">
@@ -718,5 +758,89 @@
   </div>
 </div>
 <script src="/portfolio/app.js?v=20261201z2"></script>
+  <style>
+    #div-modal-bg { display:none; position:fixed; inset:0; background:rgba(2,6,23,0.80); backdrop-filter:blur(4px); z-index:1060; align-items:center; justify-content:center; padding:0.65rem; }
+    #div-modal-bg.open { display:flex; }
+    #div-modal-card { background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:0.9rem; padding:0 1.15rem 1.15rem; width:100%; max-width:780px; max-height:86dvh; overflow-y:auto; box-shadow:0 24px 60px rgba(0,0,0,0.55); }
+    #div-modal-head { position:sticky; top:0; z-index:5; background:#1e293b; padding:0.95rem 0 0.75rem; margin-bottom:0.75rem; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:flex-start; gap:0.65rem; }
+    #div-modal-card .div-sec-title { font-size:0.9rem; font-weight:700; color:#f8fafc; }
+    #div-modal-card .div-sub-txt { font-size:0.78rem; color:#cbd5e1; line-height:1.35; }
+    #div-hist-svg { width:100%; height:225px; display:block; background:#0f172a; border-radius:0.6rem; border:1px solid #334155; }
+    @media(max-width:680px){ #div-hist-svg { height:250px; } #div-modal-card { padding:0 0.85rem 0.95rem; } }
+    #div-bm-select, #div-bm-input { height:36px; font-size:0.84rem; padding:0.35rem 0.65rem; border-radius:0.48rem; background:#0f172a; color:#f8fafc; border:1px solid #475569; }
+    #div-bm-select { min-width:112px; }
+    #div-bm-input { width:155px; }
+    #div-bm-dd { display:none; position:absolute; right:0; top:40px; width:240px; max-height:210px; overflow-y:auto; background:#0f172a; border:1px solid #475569; border-radius:0.55rem; box-shadow:0 12px 30px rgba(0,0,0,0.5); z-index:20; }
+    .div-bm-opt { padding:0.48rem 0.65rem; cursor:pointer; border-bottom:1px solid rgba(148,163,184,0.14); display:flex; justify-content:space-between; align-items:center; gap:0.4rem; font-size:0.8rem; }
+    .div-bm-opt:hover { background:rgba(2,132,199,0.2); }
+    html.light-theme #div-modal-card, html.light-theme #div-modal-head { background:#ffffff; color:#0f172a; border-color:#cbd5e1; }
+    html.light-theme #div-modal-card { box-shadow:0 20px 50px rgba(15,23,42,0.18); }
+    html.light-theme #div-modal-card .div-sec-title { color:#0f172a; }
+    html.light-theme #div-modal-card .div-sub-txt { color:#475569; }
+    html.light-theme #div-modal-card .an-box { background:#f8fafc; border-color:#cbd5e1; }
+    html.light-theme #div-modal-card .an-kpi { background:#ffffff; border-color:#e2e8f0; }
+    html.light-theme #div-hist-svg { background:#f8fafc; border-color:#cbd5e1; }
+    html.light-theme #div-bm-select, html.light-theme #div-bm-input, html.light-theme #div-bm-dd { background:#ffffff; color:#0f172a; border-color:#94a3b8; }
+  </style>
+  <div id="div-modal-bg" onclick="if(event.target===this)closeDividendModal()">
+    <div id="div-modal-card">
+      <div id="div-modal-head">
+        <div style="min-width:0;flex:1">
+          <div id="div-modal-title" style="font-size:1.05rem;font-weight:700;line-height:1.28">Dividend Analytics &amp; Peer Benchmark</div>
+          <div id="div-modal-sub" class="div-sub-txt" style="margin-top:0.22rem">Income breakdown, historical payouts &amp; side-by-side comparison</div>
+        </div>
+        <button type="button" class="del" style="background:#334155;color:#fff;width:auto;min-width:36px;height:36px;padding:0 0.75rem;font-size:0.95rem;flex-shrink:0" onclick="closeDividendModal()">✕</button>
+      </div>
+      <div class="an-grid" style="margin-top:0">
+        <div class="an-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap">
+            <span class="div-sec-title">Income Breakdown</span>
+            <div style="position:relative;display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid rgba(148,163,184,0.28);min-width:154px">
+              <button type="button" data-div-mscope="holdings" onclick="event.stopPropagation();setDivModalScope('holdings')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.28rem 0.45rem;font-size:0.76rem;font-weight:700;color:#0284c7;cursor:pointer">Holdings</button>
+              <button type="button" data-div-mscope="global" onclick="event.stopPropagation();setDivModalScope('global')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.28rem 0.45rem;font-size:0.76rem;font-weight:700;color:#64748b;cursor:pointer">Global</button>
+              <div id="div-modal-glider" style="position:absolute;left:0;bottom:-1px;width:50%;height:2.5px;background:#0284c7;border-radius:2px;transition:transform .26s cubic-bezier(.22,1,.36,1);pointer-events:none"></div>
+            </div>
+          </div>
+          <div class="an-donut-row">
+            <svg id="div-an-donut" width="136" height="136" viewBox="0 0 136 136" style="flex-shrink:0"></svg>
+            <div id="div-an-legend" class="an-leg"></div>
+          </div>
+        </div>
+        <div class="an-box">
+          <span class="div-sec-title">Payout &amp; Benchmark Analytics</span>
+          <div id="div-an-kpis" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.55rem;margin-top:0.55rem"></div>
+        </div>
+        <div class="an-box" style="grid-column:1 / -1">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.65rem;flex-wrap:wrap;margin-bottom:0.65rem">
+            <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap">
+              <span id="div-chart-title" class="div-sec-title">Return &amp; Dividend Comparison</span>
+              <span id="div-chart-summary" class="div-sub-txt" style="font-variant-numeric:tabular-nums"></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.25rem;flex-wrap:wrap">
+              <button type="button" class="pos-tab" data-div-rng="5d" onclick="setDivRange('5d')" style="padding:0.24rem 0.5rem;font-size:0.74rem">1W</button>
+              <button type="button" class="pos-tab" data-div-rng="1mo" onclick="setDivRange('1mo')" style="padding:0.24rem 0.5rem;font-size:0.74rem">1M</button>
+              <button type="button" class="pos-tab active" data-div-rng="3mo" onclick="setDivRange('3mo')" style="padding:0.24rem 0.5rem;font-size:0.74rem">3M</button>
+              <button type="button" class="pos-tab" data-div-rng="6mo" onclick="setDivRange('6mo')" style="padding:0.24rem 0.5rem;font-size:0.74rem">6M</button>
+              <button type="button" class="pos-tab" data-div-rng="1y" onclick="setDivRange('1y')" style="padding:0.24rem 0.5rem;font-size:0.74rem">1Y</button>
+            </div>
+            <div style="position:relative;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
+              <label for="div-bm-select" class="div-sub-txt" style="font-weight:700;margin-right:0.1rem">Benchmark:</label>
+              <select id="div-bm-select" onchange="if(this.value)setDivBenchmark(this.value,true)">
+                <option value="MSFT">MSFT</option>
+                <option value="AAPL">AAPL</option>
+                <option value="ASML.AS">ASML.AS</option>
+                <option value="JNJ">JNJ</option>
+                <option value="KO">KO</option>
+                <option value="SCHD">SCHD</option>
+              </select>
+              <input id="div-bm-input" type="text" placeholder="Search peer..." autocomplete="off" oninput="searchDivBenchmark(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();submitDivBenchmarkSearch(this.value);}">
+              <div id="div-bm-dd"></div>
+            </div>
+          </div>
+          <svg id="div-hist-svg" viewBox="0 0 640 225"></svg>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

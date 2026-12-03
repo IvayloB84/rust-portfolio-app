@@ -3687,7 +3687,7 @@ async fn get_swap_status(
     // 1970-01-01 was Thursday; Friday 00:00 UTC is +86400s from epoch start
     let secs_since_fri = (now_s - 86400).rem_euclid(604800);
     let last_fri_00 = now_s - secs_since_fri;
-    let due = row.0 == 0 || row.1.map(|ts| ts < last_fri_00).unwrap_or(true);
+    let due = row.0 > 0 && row.1.map(|ts| ts < last_fri_00).unwrap_or(false);
     Json(serde_json::json!({
         "count": row.0,
         "last_updated": row.1,
