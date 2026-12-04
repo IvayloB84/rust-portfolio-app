@@ -926,7 +926,7 @@ async function loadHistory() {
     document.getElementById('d-meta').textContent = (d.exchange || mktTag(h.symbol, h.asset_type)) + ' | ' + h.asset_type;
   const pts = d.points || [];
   const svg = document.getElementById('d-chart');
-  
+
   try {
   if (pts.length > 1) {
     const dp = h.asset_type === 'Forex' ? 3 : 2;
@@ -1673,7 +1673,7 @@ async function openCreatePortfolioPage(focusNew) {
   sessionStorage.setItem('ui_view', 'portfolios');
   document.getElementById('dashboard-main').style.display = 'none';
   const pb = document.getElementById('portfolio-bar'); if (pb) pb.style.display = 'none';
-  
+
   const av=document.getElementById('account-settings-view');if(av)av.style.display='none';document.getElementById('create-portfolio-view').style.display = 'block';
   const db = document.getElementById('demo-banner');
   if (db) db.style.display = 'none';
@@ -1691,7 +1691,6 @@ async function openCreatePortfolioPage(focusNew) {
     }
   }
 }
-
 
 function setUserMenuLabel(name, email) {
   const dd = document.getElementById('user-dd-email');
@@ -2786,7 +2785,6 @@ setInterval(() => {
   loadMacroNews();
 }, 900000);
 
-
 const SAMPLE_T212_INVEST_CSV = `Action,Time,ISIN,Ticker,Name,No. of shares,Price / share,Currency (Price / share),Exchange rate,Result,Total
 Market buy,2026-11-18 15:31:10,US0378331005,AAPL,Apple Inc.,3.0,226.40,USD,1.08,0.00,679.20
 Limit buy,2026-11-21 16:05:22,US0378331005,AAPL,Apple Inc.,2.0,231.10,USD,1.08,0.00,462.20
@@ -3180,7 +3178,6 @@ function applyPosFilter() {
   }
 }
 
-
 function focusManualAdd() {
   const form = document.getElementById('add-form');
   const mobBtn = document.getElementById('mob-add-btn');
@@ -3301,9 +3298,7 @@ async function exitDemoToRegister() {
   } catch (_) {}
 })();
 
-
 if (typeof syncFavoritesFromServer === 'function') setTimeout(syncFavoritesFromServer, 250);
-
 
 function escH(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -3391,7 +3386,6 @@ async function openInstrumentInfo() {
     bodyEl.innerHTML = '<div style="padding:1rem;color:#ef4444;font-size:0.85rem">Could not load specifications: ' + escH(e.message || String(e)) + '</div>';
   }
 }
-
 
 async function toggleCashTransferDst() {
   const t = document.getElementById('cash-type'), dst = document.getElementById('cash-dst');
@@ -3519,7 +3513,6 @@ async function reverseCashEntry(btn, id) {
   }
 }
 
-
 window.curMarketHubTab = 'div';
 function switchMarketHubTab(tab) {
   window.curMarketHubTab = tab;
@@ -3555,7 +3548,6 @@ async function renderMarketHubContent() {
   }
 }
 
-
 function openSetupModalIfNeeded(isDemo, isEmpty) {
   const bg = document.getElementById('setup-modal-bg');
   if (!bg || !isEmpty) return;
@@ -3570,7 +3562,6 @@ function openSetupModalIfNeeded(isDemo, isEmpty) {
   closeCreatePortfolioPage();
   bg.style.display = 'flex';
 }
-
 
 function openOnboardingPage(isDemo) {
   resetAllTopViews();
@@ -4293,7 +4284,6 @@ const hubObs = new MutationObserver(() => {
 const cpEl = document.getElementById('create-portfolio-view');
 if (cpEl) hubObs.observe(cpEl, { attributes: true, attributeFilter: ['style'] });
 
-
 window.hubM2Tab = window.hubM2Tab || 'div';
 window.hubDivScope = window.hubDivScope || 'holdings';
 window.hubDivCache = window.hubDivCache || { holdings: [], global: [] };
@@ -4623,7 +4613,6 @@ async function renderDividendModalContent(primarySym, benchSym) {
     svg.innerHTML = grid + xTicks + bLine + pLine;
   }
 }
-
 
 window.mktScope = window.mktScope || 'global';
 window.mktCat = window.mktCat || 'ALL';

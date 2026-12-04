@@ -131,7 +131,7 @@
   }
   @media (max-width: 680px) {
     #ws-status { width: 32px !important; height: 32px !important; padding: 0 !important; border-radius: 50% !important; text-indent: 0 !important; overflow: visible !important; }
-    
+
     #app-top-title { font-size: 0.96rem !important; overflow: hidden; text-overflow: ellipsis; } #top-portfolios-btn { padding: 0.28rem 0.55rem !important; font-size: 0.74rem !important; flex-shrink: 0; }
   }
   input[type=number] { -moz-appearance: textfield; }
@@ -327,7 +327,6 @@
     #detail-box { box-sizing: border-box !important; width: 100% !important; max-width: 100% !important; min-height: 100dvh !important; overflow-x: hidden !important; padding: 0.95rem 0.85rem 1.75rem !important; border-radius: 0 !important; border: none !important; margin: 0 !important; }
     html.light-theme #detail-bg { background: #ffffff !important; }
   }
-
 
   html.light-theme #edit-drawer label,html.light-theme #drawer-sub,html.light-theme #d-news-wrap>div:first-child{color:#1e293b!important}
   html.light-theme #d-news-list .news-snip{color:#334155!important}
@@ -566,7 +565,6 @@ html.light-theme .cash-tbl td { border-bottom-color: #e2e8f0; color: #0f172a; }
 html.light-theme .hdr-nav-btn { background: #ffffff !important; color: #0f172a !important; border-color: #cbd5e1 !important; }
 html.light-theme .hdr-nav-btn:hover { border-color: #3b82f6 !important; color: #3b82f6 !important; }
 
-
 #user-btn { width: 42px !important; height: 42px !important; border-radius: 999px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 1.05rem !important; font-weight: 800 !important; flex-shrink: 0 !important; }
 
 #user-dd #logout-btn { background: transparent !important; border: 1px solid rgba(239, 68, 68, 0.35) !important; color: #ef4444 !important; border-radius: 0.45rem !important; }
@@ -600,8 +598,6 @@ html.light-theme #top-portfolios-btn .ps-badge { background: #ffffff; color: #b4
 .view-pill .v-tab.active { background: #3b82f6 !important; color: #ffffff !important; }
 html.light-theme .view-pill .v-tab { color: #475569 !important; }
 html.light-theme .view-pill .v-tab.active { background: #2563eb !important; color: #ffffff !important; }
-
-
 
 /* Clean Light & Dark Theme Overrides for Delete Portfolio Modal & Import CSV Drawer */
 #del-pf-modal > div { background: #1e293b !important; border: 1px solid #475569 !important; color: #f8fafc !important; box-shadow: 0 20px 45px rgba(2,6,23,0.65); }
@@ -703,8 +699,6 @@ html.light-theme .pulse-tile:hover{border-color:#0284c7!important;background:#f0
 html.light-theme .inv-row{background:#f8fafc!important;border-color:#e2e8f0!important;color:#0f172a!important}
 
 @media (max-width: 768px) { #d-pos-list [data-pid] { display: flex !important; flex-direction: row !important; justify-content: space-between !important; align-items: center !important; gap: 0.45rem !important; } #d-pos-list .pid-left { min-width: 0 !important; flex: 1 !important; font-size: 0.75rem !important; } #d-pos-list .pid-pnl { flex-shrink: 0 !important; text-align: right !important; font-size: 0.75rem !important; } }
-
-
 
 #detail-box .tv-intel-card { background: #0b1220 !important; border: 1px solid rgba(148, 163, 184, 0.22) !important; border-radius: 0.85rem !important; padding: 0.95rem 1.05rem !important; box-sizing: border-box !important; }
 html.light-theme #detail-box .tv-intel-card { background: #ffffff !important; border-color: #cbd5e1 !important; }
