@@ -625,14 +625,6 @@ async function openDetail(id) {
   await loadHistory();
   setTimeout(() => { if (activeHolding && activeHolding.id === id) loadHistory(); }, 260);
 }
-function fmtPendingStat(h) {
-  const cur = Number(h.current_price), trg = Number(h.avg_buy_price);
-  if (!cur || !trg) return '<span style="color:#facc15">PENDING (' + (h.side || 'LONG') + ')</span>';
-  const dist = h.asset_type === 'Forex'
-    ? (Math.abs(cur - trg) / (h.symbol.endsWith('JPY') ? 0.01 : 0.0001)).toFixed(1) + ' pips away'
-    : ((Math.abs(cur - trg) / trg) * 100).toFixed(2) + '% away';
-  return '<span style="color:#facc15">' + (h.side || 'LONG') + ' | ' + dist + '</span>';
-}
 
 const yrPerfCache = {};
 function quickTradeFromChart(side) {
@@ -1631,11 +1623,6 @@ function updatePsToggleBtn(mode) {
   const mv = document.getElementById('marketplace-view');
   if (mv && m !== 'marketplace') mv.style.display = 'none';
 }
-function toggleHubDashboardView() {
-  const hub = document.getElementById('create-portfolio-view');
-  if (hub && hub.style.display !== 'none') closeCreatePortfolioPage();
-  else openCreatePortfolioPage();
-}
 function toggleNewPfDrawer(forceOpen) {
   const dr = document.getElementById('cp-new-drawer');
   if (!dr) return;
@@ -1788,12 +1775,6 @@ function closeCreatePortfolioPage() {
   document.getElementById('dashboard-main').style.display = 'block';
 }
 
-async function switchPortfolio(pid) {
-  window.activePortfolioId = Number(pid);
-  localStorage.setItem('active_portfolio_id', String(window.activePortfolioId));
-  closeCreatePortfolioPage();
-  await load();
-}
 
 let pendingDelPfId = null;
 function deleteSelectedPortfolio() {
@@ -2766,14 +2747,6 @@ async function loadMacroNews() {
   const r = await fetch('/portfolio/api/news');
   if (r.ok) renderNewsItems(document.getElementById('macro-news-list'), await r.json());
 }
-async function loadSymbolNews(sym, silent) {
-  const s = (sym || '').toUpperCase();
-  if (!silent && s === lastNewsSym) return;
-  const switched = s !== lastNewsSym;
-  lastNewsSym = s;
-  const el = document.getElementById('d-news-list');
-  if (!el) return;
-}
 if (localStorage.getItem('hide_macro_news') === '1') {
   const w = document.getElementById('macro-news-wrap'); if (w) w.style.display = 'none';
   const r = document.getElementById('macro-news-restore'); if (r) r.style.display = 'block';
@@ -3178,17 +3151,6 @@ function applyPosFilter() {
   }
 }
 
-function focusManualAdd() {
-  const form = document.getElementById('add-form');
-  const mobBtn = document.getElementById('mob-add-btn');
-  if (form) {
-    form.classList.remove('mob-hidden');
-    if (mobBtn && window.innerWidth <= 680) mobBtn.textContent = '✕ Close Form';
-    form.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-  const sym = document.getElementById('symbol');
-  if (sym) setTimeout(() => sym.focus(), 180);
-}
 async function startDemoMode() {
   localStorage.removeItem('demo_portfolio_name'); localStorage.removeItem('demo_snapshot'); sessionStorage.removeItem('ui_view');
   const btn = document.getElementById('demo-launch-btn');
@@ -3215,30 +3177,7 @@ async function toggleDemoSampleData() {
   await fetch(window.demoHasSample ? '/portfolio/api/auth/demo/clear' : '/portfolio/api/auth/demo/reset', { method: 'POST' });
   await load(); if (b) b.disabled = false;
 }
-async function resetDemoMode() {
-  const btn = document.getElementById('demo-reset-btn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Resetting...'; }
-  try {
-    const res = await fetch('/portfolio/api/auth/demo/reset', { method: 'POST' });
-    if (res.ok) await load();
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '↻ Reset Sample Data'; }
-  }
-}
 
-async function resumeSavedDemo() {
-  const sr = localStorage.getItem('demo_snapshot');
-  if (!sr) return startDemoMode();
-  const sp = JSON.parse(sr);
-  const r = await fetch('/portfolio/api/auth/demo', { method: 'POST' });
-  if (!r.ok) return;
-  localStorage.setItem('demo_portfolio_name', sp.name || 'Demo Portfolio');
-  if ((sp.sample || []).length) await fetch('/portfolio/api/auth/demo/reset', { method: 'POST' });
-  const mRows = (sp.manual || []).map(h => ({ symbol: h.symbol, asset_type: h.asset_type, side: h.side || 'LONG', quantity: String(h.quantity), avg_buy_price: String(h.avg_buy_price), stop_loss: h.stop_loss != null ? String(h.stop_loss) : null, take_profit: h.take_profit != null ? String(h.take_profit) : null, currency: h.currency || 'USD' }));
-  if (mRows.length) await fetch('/portfolio/api/import/holdings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: mRows }) });
-  sessionStorage.setItem('ui_view', 'dashboard');
-  await initSession();
-}
 async function exitDemoToRegister() {
   try {
     const allPos = Object.values(holdingsMap || {});
@@ -3514,11 +3453,6 @@ async function reverseCashEntry(btn, id) {
 }
 
 window.curMarketHubTab = 'div';
-function switchMarketHubTab(tab) {
-  window.curMarketHubTab = tab;
-  document.querySelectorAll('[data-mhub]').forEach(b => b.classList.toggle('active', b.dataset.mhub === tab));
-  renderMarketHubContent();
-}
 async function renderMarketHubContent() {
   const box = document.getElementById('mhub-body');
   if (!box) return;
@@ -3548,20 +3482,6 @@ async function renderMarketHubContent() {
   }
 }
 
-function openSetupModalIfNeeded(isDemo, isEmpty) {
-  const bg = document.getElementById('setup-modal-bg');
-  if (!bg || !isEmpty) return;
-  const csvBtn = document.getElementById('sm-csv-btn');
-  const demoBtn = document.getElementById('sm-demo-btn');
-  if (demoBtn) demoBtn.style.display = isDemo ? 'flex' : 'none';
-  if (csvBtn) {
-    csvBtn.disabled = isDemo;
-    csvBtn.style.opacity = isDemo ? '0.45' : '1';
-    csvBtn.querySelector('strong').textContent = isDemo ? '↑ Import CSV (Registered Users Only)' : '↑ Import CSV (Trading 212 / IBKR / Generic)';
-  }
-  closeCreatePortfolioPage();
-  bg.style.display = 'flex';
-}
 
 function openOnboardingPage(isDemo) {
   resetAllTopViews();

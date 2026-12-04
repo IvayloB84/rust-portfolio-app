@@ -1228,26 +1228,6 @@ async fn update_price(state: &AppState, symbol: &str, price: Decimal) {
     update_price_meta(state, symbol, price, None, None).await;
 }
 
-async fn _unused_update_price(state: &AppState, symbol: &str, price: Decimal) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-    let mut price_map = state.prices.write().await;
-    price_map.insert(
-        symbol.to_string(),
-        PriceTick {
-            symbol: symbol.to_string(),
-            price,
-            timestamp: now,
-            volume: None,
-            market_state: None,
-        },
-    );
-    let ticks: Vec<PriceTick> = price_map.values().cloned().collect();
-    let _ = state.price_tx.send(ticks);
-}
-
 #[derive(Serialize, sqlx::FromRow)]
 struct AuthUser {
     id: i64,
