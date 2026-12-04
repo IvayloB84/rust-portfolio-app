@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="light-theme"><script>if(localStorage.getItem("ui_theme")==="dark")document.documentElement.classList.remove("light-theme");</script>
+<html lang="en" class="light-theme"><script>if(localStorage.getItem("ui_theme")==="dark")document.documentElement.classList.remove("light-theme");(function(){var v=sessionStorage.getItem("ui_view");if(v==="dashboard"||v==="marketplace"||v==="account")document.write("<style id=\"boot-view-guard\">#create-portfolio-view,#inv-hub-wrap{display:none!important}</style>");})();</script>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -164,7 +164,7 @@
       <div class="view-pill" role="tablist">
         <button type="button" id="nav-hub-tab" class="v-tab active" onclick="openCreatePortfolioPage()">Hub</button>
         <button type="button" id="nav-trk-tab" class="v-tab" onclick="closeCreatePortfolioPage()">Tracker</button>
-        <button type="button" id="nav-mkt-tab" class="v-tab" onclick="openMarketplaceNewsSection()">Marketplace</button>
+        <button type="button" id="nav-mkt-tab" class="v-tab" onclick="openMarketplaceNewsSection()">Pulse</button>
       </div>
     </div>
     <div class="hdr-circles" style="display:flex;align-items:center;gap:0.5rem">
@@ -455,7 +455,7 @@
   <div id="marketplace-view" style="display:none">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.85rem">
       <div>
-        <strong style="font-size:1.15rem;letter-spacing:-0.01em">Marketplace &amp; Ideas</strong>
+        <strong style="font-size:1.15rem;letter-spacing:-0.01em">Pulse</strong>
         <span style="display:block;font-size:0.76rem;color:#64748b">Live market briefings, earnings calls &amp; actionable setups</span>
       </div>
       <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap">
@@ -474,9 +474,11 @@
         <button type="button" class="pos-tab" data-mkt-cat="EQUITIES" onclick="setMarketplaceCat('EQUITIES')" style="padding:0.26rem 0.65rem;font-size:0.74rem">Equities</button>
         <button type="button" class="pos-tab" data-mkt-cat="CRYPTO" onclick="setMarketplaceCat('CRYPTO')" style="padding:0.26rem 0.65rem;font-size:0.74rem">Crypto</button>
         <button type="button" class="pos-tab" data-mkt-cat="CALLS" onclick="setMarketplaceCat('CALLS')" style="padding:0.26rem 0.65rem;font-size:0.74rem">Earnings Calls</button>
+        <button type="button" class="pos-tab" data-mkt-cat="CALENDAR" onclick="setMarketplaceCat('CALENDAR')" style="padding:0.26rem 0.65rem;font-size:0.74rem">Economic Calendar</button>
       </div>
       <input id="mkt-search-inp" type="text" placeholder="Filter ticker or headline..." oninput="renderMarketplaceFeed()" style="max-width:240px;margin:0;padding:0.38rem 0.68rem;font-size:0.78rem">
     </div>
+    <div id="mkt-fx-ribbon" style="display:none;margin-bottom:0.85rem"></div>
     <div id="mkt-split-grid" style="display:grid;grid-template-columns:1.15fr 0.85fr;gap:1.1rem;align-items:start">
       <div id="mkt-feed-list" style="display:flex;flex-direction:column;gap:0.15rem"><div style="font-size:0.82rem;color:#64748b">Loading marketplace feed...</div></div>
       <div id="mkt-reader-pane" class="inv-card" style="position:sticky;top:1rem;padding:1rem 1.1rem"><div style="font-size:0.82rem;color:#64748b">Select any headline or briefing to read the full market context and open its live chart.</div></div>
@@ -493,7 +495,7 @@
     <div class="an-head">
       <div style="display:flex;align-items:center;gap:0.45rem;min-width:0;flex-wrap:wrap">
         <strong style="font-size:var(--fs-lg);color:#f8fafc;white-space:nowrap">Portfolio Analytics</strong>
-        <span class="pill" style="margin:0">Allocation &amp; Risk</span>
+        
       </div>
       <button type="button" id="an-toggle-btn" onclick="toggleAnalyticsPanel()" style="width:auto;flex-shrink:0;white-space:nowrap;padding:0.32rem 0.75rem;font-size:var(--fs-sm);background:#0f172a;color:#cbd5e1;border:1px solid #334155;border-radius:0.5rem;font-weight:600">Hide ▴</button>
     </div>
