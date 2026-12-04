@@ -3596,6 +3596,7 @@ struct InstrumentInfoResponse {
     periods: Vec<MarketPeriod>,
     essentials: Vec<EssentialRow>,
     returns: Vec<ReturnRateItem>,
+    sources: Vec<String>,
 }
 
 fn pct_encode(s: &str) -> String {
@@ -3637,7 +3638,7 @@ fn exchange_display(code: &str) -> String {
         "TOR" => "Toronto Stock Exchange".into(),
         "TYO" | "JPX" => "Tokyo Stock Exchange".into(),
         "HKG" => "Hong Kong Stock Exchange".into(),
-        "CCY" => "Global FX Interbank".into(),
+        "CCY" => "Spot FX (OTC)".into(),
         "CCC" => "24/7 Spot Crypto".into(),
         other => other.into(),
     }
@@ -4201,7 +4202,7 @@ async fn get_instrument_info(
         (String::new(), String::new(), at.clone(), None);
     if let Ok(sr) = client
         .get(format!(
-            "https://query1.finance.yahoo.com/v8/finance/chart/{}",
+            "https://query1.finance.yahoo.com/v1/finance/search?q={}&quotesCount=5&newsCount=0",
             pct_encode(&raw)
         ))
         .send()
@@ -4245,45 +4246,89 @@ async fn get_instrument_info(
         }
     }
     let mut about = String::new();
+    let mut wiki_hit = String::new();
+    let mut xtb_hit = false;
+    let tl = title.to_lowercase();
+    let is_inv = tl.contains("bear") || tl.contains("short") || tl.contains("inverse");
+    let etp_lev = if tl.contains("3x") || tl.contains("ultrapro") {
+        Some(if is_inv {
+            "-3x Daily Short (Inverse ETP)"
+        } else {
+            "3x Daily Long (Leveraged ETP)"
+        })
+    } else if tl.contains("2x") || tl.contains("ultrashort") || tl.contains("ultra ") {
+        Some(if is_inv {
+            "-2x Daily Short (Inverse ETP)"
+        } else {
+            "2x Daily Long (Leveraged ETP)"
+        })
+    } else if quote_type == "ETF" && (tl.contains("short ") || tl.contains("inverse")) {
+        Some("-1x Daily Short (Inverse ETP)")
+    } else {
+        None
+    };
+    if etp_lev.is_some() && quote_type == "Stock" {
+        quote_type = "ETF / ETP".to_string();
+    }
     if at == "Forex" && raw.len() == 6 {
         let (b, q) = (&raw[..3], &raw[3..]);
+        let majors = [
+            "EURUSD", "USDJPY", "GBPUSD", "USDCHF", "AUDUSD", "USDCAD", "NZDUSD",
+        ];
+        let g10 = ["EUR", "USD", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD"];
+        let cls = if majors.contains(&raw.as_str()) {
+            "Major G10"
+        } else if g10.contains(&b) && g10.contains(&q) {
+            "Minor G10"
+        } else {
+            "Cross / Exotic"
+        };
+        let pip = if raw.ends_with("JPY") {
+            "0.01"
+        } else {
+            "0.0001"
+        };
         about = format!(
-            "Spot / CFD currency pair representing the exchange rate between the {} and the {}. {}/{} reflects monetary policy divergence, inflation trends, interest rate differentials, and global macroeconomic sentiment between both economies.",
-            ccy_full_name(b),
-            ccy_full_name(q),
+            "{} currency pair quoting {} ({}) per 1 {} ({}). Standard contract size is 100,000 {} (1.00 lot) with a {} {} pip increment.",
+            cls,
+            ccy_full_name(q).split(" (").next().unwrap_or(q),
+            q,
+            ccy_full_name(b).split(" (").next().unwrap_or(b),
             b,
+            b,
+            pip,
             q
         );
-    } else if at == "Crypto" {
-        about = format!(
-            "{} ({}) is a decentralized digital asset traded 24/7 across global spot and derivatives markets. Price action is driven by on-chain network adoption, liquidity flows, macro risk appetite, and regulatory developments.",
-            title, raw
-        );
-    } else if at == "Index" {
-        about = format!(
-            "{} ({}) is a benchmark market index tracking leading constituent companies. Traders use it to gauge broad equity market sentiment, sector rotation, and macroeconomic momentum.",
-            title, raw
-        );
     } else {
-        let clean_wiki = title
-            .split(['(', ','])
-            .next()
-            .unwrap_or(&title)
-            .replace(" Inc.", "")
-            .replace(" Corp.", "")
-            .replace(" Corporation", "")
-            .replace(" PLC", "")
-            .replace(" S.A.", "")
-            .replace(" SE", "")
-            .replace(" N.V.", "")
-            .replace(" AG", "")
-            .trim()
-            .to_string();
-        if !clean_wiki.is_empty()
+        let wq = match raw.trim_start_matches('^') {
+            "GSPC" | "US500" => "S&P 500".to_string(),
+            "NDX" | "IXIC" | "US100" => "Nasdaq-100".to_string(),
+            "DJI" | "US30" => "Dow Jones Industrial Average".to_string(),
+            "GDAXI" | "DE40" => "DAX".to_string(),
+            "FTSE" | "UK100" => "FTSE 100 Index".to_string(),
+            "BTC-USD" | "BTC" => "Bitcoin".to_string(),
+            "ETH-USD" | "ETH" => "Ethereum".to_string(),
+            "SOL-USD" | "SOL" => "Solana (blockchain platform)".to_string(),
+            _ => title
+                .split(['(', ','])
+                .next()
+                .unwrap_or(&title)
+                .replace(" Inc.", "")
+                .replace(" Corp.", "")
+                .replace(" Corporation", "")
+                .replace(" PLC", "")
+                .replace(" S.A.", "")
+                .replace(" SE", "")
+                .replace(" N.V.", "")
+                .replace(" AG", "")
+                .trim()
+                .to_string(),
+        };
+        if !wq.is_empty()
             && let Ok(wr) = client
                 .get(format!(
                     "https://en.wikipedia.org/api/rest_v1/page/summary/{}",
-                    pct_encode(&clean_wiki)
+                    pct_encode(&wq)
                 ))
                 .send()
                 .await
@@ -4292,20 +4337,36 @@ async fn get_instrument_info(
             && ext.len() > 40
         {
             about = ext.to_string();
+            wiki_hit = wq;
         }
         if about.is_empty() {
-            about = format!(
-                "{} ({}) is a publicly traded {} listed on {} in {}.",
-                title,
-                raw,
-                quote_type.to_lowercase(),
-                if exchange.is_empty() {
-                    "global markets"
-                } else {
-                    &exchange
-                },
-                currency
-            );
+            about = if let Some(lev) = etp_lev {
+                format!(
+                    "{} ({}) is a {} listed on {} in {}, seeking daily results corresponding to a multiple of its underlying benchmark.",
+                    title,
+                    raw,
+                    lev.to_lowercase(),
+                    if exchange.is_empty() {
+                        "global markets"
+                    } else {
+                        &exchange
+                    },
+                    currency
+                )
+            } else {
+                format!(
+                    "{} ({}) is a publicly traded {} listed on {} in {}.",
+                    title,
+                    raw,
+                    quote_type.to_lowercase(),
+                    if exchange.is_empty() {
+                        "global markets"
+                    } else {
+                        &exchange
+                    },
+                    currency
+                )
+            };
         }
     }
     let mut essentials: Vec<EssentialRow> = Vec::new();
@@ -4498,6 +4559,12 @@ async fn get_instrument_info(
             label: "Asset class".into(),
             value: quote_type,
         });
+        if let Some(lev) = etp_lev {
+            essentials.push(EssentialRow {
+                label: "Leverage / Structure".into(),
+                value: lev.into(),
+            });
+        }
         if !sector.is_empty() {
             essentials.push(EssentialRow {
                 label: "Sector / Subclass".into(),
@@ -4600,11 +4667,26 @@ async fn get_instrument_info(
     .await
     {
         let val_str = format!("Long: {:+.6}%  |  Short: {:+.6}%", ov_l, ov_s);
+        xtb_hit = true;
         if let Some(row) = essentials.iter_mut().find(|r| r.label == "Daily swap (%)") {
             row.value = val_str;
         } else {
             essentials.push(EssentialRow { label: "Daily swap (%)".into(), value: val_str });
         }
+    }
+    let ov_src = if !wiki_hit.is_empty() {
+        format!("Overview: Wikipedia ({wiki_hit})")
+    } else if at == "Forex" {
+        "Overview: FX Contract Spec".into()
+    } else {
+        format!("Overview: Yahoo Finance ({ticker})")
+    };
+    let mut sources = vec![ov_src, format!("Quotes: Yahoo Finance ({ticker})")];
+    if at == "Forex" {
+        sources.push("Carry: CME IMM Futures".into());
+    }
+    if xtb_hit {
+        sources.push(format!("Swap: XTB Swap Table ({up_sym})"));
     }
     Json(InstrumentInfoResponse {
         symbol: raw,
@@ -4616,6 +4698,7 @@ async fn get_instrument_info(
         periods,
         essentials,
         returns,
+        sources,
     })
 }
 

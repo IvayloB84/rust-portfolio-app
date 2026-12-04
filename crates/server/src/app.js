@@ -3589,14 +3589,14 @@ async function checkWeeklySwapBanner() {
       if (!el) {
         el = document.createElement('div');
         el.id = 'weekly-swap-warn-banner';
-        el.style.cssText = 'background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.55);color:#fbbf24;padding:0.65rem 1rem;border-radius:0.6rem;margin:0.6rem auto;max-width:1180px;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;font-size:0.83rem;font-weight:600';
+        el.className = 'swap-warn-bar';
         const host = document.querySelector('.container') || document.body;
         host.insertBefore(el, host.firstChild);
       }
-      el.innerHTML = '<span style="flex:1;min-width:200px">Weekly XTB Swap Points Table update due (Friday 00:00 cycle) — upload the new PDF to keep swap rates exact.</span>' +
-        '<div style="display:flex;align-items:center;gap:0.45rem;flex-shrink:0">' +
-          '<button type="button" onclick="sessionStorage.setItem(\'dismiss_swap_banner\',\'1\');document.getElementById(\'weekly-swap-warn-banner\')?.remove();openAccountSettingsPage()" style="padding:0.35rem 0.75rem;border-radius:0.4rem;border:1px solid #f59e0b;background:#d97706;color:#fff;font-size:0.78rem;font-weight:700;cursor:pointer">Upload XTB PDF</button>' +
-          '<button type="button" aria-label="Dismiss" onclick="sessionStorage.setItem(\'dismiss_swap_banner\',\'1\');document.getElementById(\'weekly-swap-warn-banner\')?.remove()" style="padding:0.28rem 0.55rem;border-radius:0.4rem;border:1px solid rgba(245,158,11,0.45);background:transparent;color:#fbbf24;font-size:0.82rem;font-weight:700;cursor:pointer">✕</button>' +
+      el.innerHTML = '<div style="display:flex;align-items:center;gap:0.55rem;flex:1;min-width:200px"><span style="width:7px;height:7px;border-radius:50%;background:#0284c7;flex-shrink:0"></span><span>Weekly XTB Swap Points Table update due (Friday 00:00 cycle) — upload the new PDF to keep swap rates exact.</span></div>' +
+        '<div style="display:flex;align-items:center;gap:0.4rem;flex-shrink:0">' +
+          '<button type="button" class="swap-warn-btn" onclick="sessionStorage.setItem(\'dismiss_swap_banner\',\'1\');document.getElementById(\'weekly-swap-warn-banner\')?.remove();openAccountSettingsPage()">Upload XTB PDF</button>' +
+          '<button type="button" class="swap-warn-x" aria-label="Dismiss" onclick="sessionStorage.setItem(\'dismiss_swap_banner\',\'1\');document.getElementById(\'weekly-swap-warn-banner\')?.remove()">✕</button>' +
         '</div>';
     } else if (el) {
       el.remove();

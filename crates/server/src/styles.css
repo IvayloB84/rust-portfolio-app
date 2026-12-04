@@ -734,3 +734,9 @@ html.light-theme .fx-rib-bar{background:transparent!important;border:none!import
 html.light-theme .fx-rib-lbl{color:#64748b}
 html.light-theme .fx-rib-pill{background:#ffffff!important;border-color:#cbd5e1!important;color:#334155!important}
 html.light-theme .fx-rib-pill.active{border-color:#0284c7!important;background:#e0f2fe!important;color:#0369a1!important}
+
+.swap-warn-bar{background:#0f172a;border:1px solid #334155;border-left:3px solid #0284c7;color:#e2e8f0;padding:0.6rem 0.9rem;border-radius:0.6rem;margin:0.55rem auto;max-width:1180px;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;font-size:0.82rem;font-weight:500;box-sizing:border-box}
+.swap-warn-btn{width:auto!important;margin:0!important;padding:0.32rem 0.72rem!important;border-radius:0.45rem!important;border:1px solid #0284c7!important;background:#0284c7!important;color:#ffffff!important;font-size:0.76rem!important;font-weight:700!important;cursor:pointer;white-space:nowrap}
+.swap-warn-x{width:auto!important;margin:0!important;padding:0.28rem 0.52rem!important;border-radius:0.45rem!important;border:1px solid #334155!important;background:transparent!important;color:#94a3b8!important;font-size:0.78rem!important;font-weight:700!important;cursor:pointer}
+html.light-theme .swap-warn-bar{background:#f8fafc;border-color:#cbd5e1;border-left:3px solid #0284c7;color:#0f172a}
+html.light-theme .swap-warn-x{border-color:#cbd5e1!important;color:#475569!important}
