@@ -328,6 +328,8 @@ async fn main() -> anyhow::Result<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)").execute(&db).await.expect("sessions table");
     sqlx::query("CREATE TABLE IF NOT EXISTS portfolios (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(&db).await.expect("portfolios table");
     sqlx::query("CREATE TABLE IF NOT EXISTS user_favorites (user_id INTEGER NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', asset_type TEXT NOT NULL DEFAULT 'Stock', currency TEXT NOT NULL DEFAULT 'USD', price REAL, PRIMARY KEY (user_id, symbol))").execute(&db).await.expect("user_favorites table");
+    sqlx::query("CREATE TABLE IF NOT EXISTS price_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, symbol TEXT NOT NULL, asset_type TEXT NOT NULL DEFAULT 'Stock', direction TEXT NOT NULL DEFAULT 'ABOVE', target_price TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, triggered_at INTEGER, created_at INTEGER NOT NULL)").execute(&db).await.expect("price_alerts table");
+    sqlx::query("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, symbol TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)").execute(&db).await.expect("notifications table");
     sqlx::query("CREATE TABLE IF NOT EXISTS cash_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL, entry_type TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', note TEXT NOT NULL DEFAULT '', occurred_at INTEGER NOT NULL)").execute(&db).await.expect("cash_ledger table");
     sqlx::query("ALTER TABLE holdings ADD COLUMN portfolio_id INTEGER")
         .execute(&db)
@@ -1066,8 +1068,29 @@ async fn archive_and_close_holding(
     Ok(())
 }
 
+async fn push_notif(
+    db: &SqlitePool,
+    user_id: i64,
+    kind: &str,
+    symbol: &str,
+    title: &str,
+    body: &str,
+) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let _ = sqlx::query("INSERT INTO notifications (user_id, kind, symbol, title, body, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)")
+        .bind(user_id).bind(kind).bind(symbol).bind(title).bind(body).bind(now)
+        .execute(db).await;
+}
+
 async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) {
-    let rows: Vec<HoldingRow> = sqlx::query_as("SELECT id, user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit FROM holdings WHERE symbol = ?").bind(symbol).fetch_all(db).await.unwrap_or_default();
+    let rows: Vec<HoldingRow> = sqlx::query_as("SELECT id, user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit, portfolio_id FROM holdings WHERE symbol = ?")
+        .bind(symbol)
+        .fetch_all(db)
+        .await
+        .unwrap_or_default();
     for row in rows {
         let entry = Decimal::from_str(&row.avg_buy_price).unwrap_or(Decimal::ZERO);
         let sl = row
@@ -1090,17 +1113,69 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
             tp,
         );
         if st.triggered_open {
-            let _ = sqlx::query("UPDATE holdings SET status = 'OPEN' WHERE id = ?")
-                .bind(row.id)
-                .execute(db)
-                .await;
+            if sqlx::query(
+                "UPDATE holdings SET status = 'OPEN' WHERE id = ? AND status = 'PENDING'",
+            )
+            .bind(row.id)
+            .execute(db)
+            .await
+            .map(|r| r.rows_affected() > 0)
+            .unwrap_or(false)
+            {
+                let t = format!("Order Opened: {} {}", row.side, row.symbol);
+                let b = format!(
+                    "{} {} {} filled @ {} {}",
+                    row.side,
+                    row.quantity,
+                    row.symbol,
+                    price.normalize(),
+                    row.currency
+                );
+                push_notif(db, row.user_id, "OPENED", &row.symbol, &t, &b).await;
+            }
         } else if let Some(reason) = st.close_reason {
-            let r = match reason {
-                CloseReason::StopLoss => "SL",
-                CloseReason::TakeProfit => "TP",
-                CloseReason::Manual => "MANUAL",
+            let (r, lbl) = match reason {
+                CloseReason::StopLoss => ("SL", "Stop Loss Hit"),
+                CloseReason::TakeProfit => ("TP", "Take Profit Hit"),
+                CloseReason::Manual => ("MANUAL", "Position Closed"),
             };
             let _ = archive_and_close_holding(db, &row, price, r).await;
+            let t = format!("{}: {}", lbl, row.symbol);
+            let b = format!(
+                "{} {} {} closed @ {} {}",
+                row.side,
+                row.quantity,
+                row.symbol,
+                price.normalize(),
+                row.currency
+            );
+            push_notif(db, row.user_id, r, &row.symbol, &t, &b).await;
+        }
+    }
+    if let Ok(alerts) = sqlx::query_as::<_, (i64, i64, String, String, String)>(
+        "SELECT id, user_id, direction, target_price, note FROM price_alerts WHERE symbol = ? AND active = 1",
+    )
+    .bind(symbol)
+    .fetch_all(db)
+    .await
+    {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+        for (aid, uid, dir, tgt_s, note) in alerts {
+            let Ok(tgt) = Decimal::from_str(&tgt_s) else { continue };
+            let hit = if dir.eq_ignore_ascii_case("BELOW") { price <= tgt } else { price >= tgt };
+            if hit
+                && sqlx::query("UPDATE price_alerts SET active = 0, triggered_at = ? WHERE id = ? AND active = 1")
+                    .bind(now).bind(aid).execute(db).await.map(|r| r.rows_affected() > 0).unwrap_or(false)
+            {
+                let arrow = if dir.eq_ignore_ascii_case("BELOW") { "Sell @" } else { "Buy @" };
+                let t = format!("Price Alert: {}", symbol);
+                let b = if note.trim().is_empty() {
+                    format!("{} {} {} (now {})", symbol, arrow, tgt.normalize(), price.normalize())
+                } else {
+                    format!("{} {} {} — {}", symbol, arrow, tgt.normalize(), note.trim())
+                };
+                push_notif(db, uid, "ALERT", symbol, &t, &b).await;
+            }
         }
     }
 }
@@ -1112,7 +1187,10 @@ async fn update_price_meta(
     volume: Option<u64>,
     market_state: Option<String>,
 ) {
-    let is_live = matches!(market_state.as_deref(), Some("REGULAR" | "LIVE" | "24/7"));
+    let is_crypto =
+        symbol.ends_with("-USD") || symbol.ends_with("-EUR") || symbol.ends_with("-USDT");
+    let has_no_state = market_state.is_none();
+    let is_live = is_crypto || matches!(market_state.as_deref(), Some("REGULAR" | "LIVE" | "24/7"));
     let mut price_map = state.prices.write().await;
     if !is_valid_market_tick(
         price,
@@ -1140,7 +1218,7 @@ async fn update_price_meta(
     );
     let ticks: Vec<PriceTick> = price_map.values().cloned().collect();
     drop(price_map);
-    if is_live {
+    if is_live || has_no_state {
         process_symbol_triggers(&state.db, symbol, price).await;
     }
     let _ = state.price_tx.send(ticks);
@@ -4586,14 +4664,6 @@ async fn get_instrument_info(
             });
         }
         essentials.push(EssentialRow {
-            label: "Minimum order size".into(),
-            value: if at == "Crypto" {
-                format!("1 {}", currency)
-            } else {
-                format!("5 {}", currency)
-            },
-        });
-        essentials.push(EssentialRow {
             label: "Short selling".into(),
             value: if at == "Stock" {
                 "Enabled (CFD / Margin)".into()
@@ -6127,6 +6197,13 @@ async fn add_holding(
     .await
     {
         Ok(_) => {
+            let is_pend = !live_px.is_zero() && ((if input.avg_buy_price >= live_px { input.avg_buy_price - live_px } else { live_px - input.avg_buy_price }) / live_px) > Decimal::new(5, 5);
+            if !is_pend {
+                let sd = if input.side.as_deref().unwrap_or("LONG").eq_ignore_ascii_case("SHORT") { "SHORT" } else { "LONG" };
+                let t = format!("Order Executed: {} {}", sd, symbol);
+                let b = format!("{} {} {} opened @ {} {}", sd, input.quantity.normalize(), symbol, input.avg_buy_price.normalize(), currency);
+                push_notif(&state.db, user.id, "OPENED", &symbol, &t, &b).await;
+            }
             update_price_meta(&state, &symbol, live_px, live_vol, live_st).await;
             StatusCode::CREATED.into_response()
         }
@@ -6299,7 +6376,19 @@ async fn close_holding(
         return (StatusCode::BAD_REQUEST, "No live price").into_response();
     };
     match archive_and_close_holding(&state.db, &row, px, "MANUAL").await {
-        Ok(_) => StatusCode::OK.into_response(),
+        Ok(_) => {
+            let t = format!("Position Closed: {}", row.symbol);
+            let b = format!(
+                "{} {} {} closed @ {} {}",
+                row.side,
+                row.quantity,
+                row.symbol,
+                px.normalize(),
+                row.currency
+            );
+            push_notif(&state.db, row.user_id, "MANUAL", &row.symbol, &t, &b).await;
+            StatusCode::OK.into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -7918,6 +8007,13 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
             "/api/holdings/{id}",
             delete(delete_holding).put(update_holding),
         )
+        .route(
+            "/api/alerts",
+            get(list_price_alerts).post(create_price_alert),
+        )
+        .route("/api/alerts/{id}", delete(delete_price_alert))
+        .route("/api/notifications", get(list_notifications))
+        .route("/api/notifications/read", post(mark_notifications_read))
         .route("/ws/prices", get(ws_prices_handler))
         .with_state((state, interval_secs));
 
@@ -8411,4 +8507,148 @@ mod ledger_qa_tests {
         assert!((one_pct_move - 44.03).abs() < 1e-6);
         assert!((swing_pct - 1.2658).abs() < 1e-3);
     }
+}
+
+#[derive(Serialize, FromRow)]
+struct PriceAlertRow {
+    id: i64,
+    symbol: String,
+    asset_type: String,
+    direction: String,
+    target_price: String,
+    note: String,
+    active: i64,
+    triggered_at: Option<i64>,
+    created_at: i64,
+}
+
+#[derive(Deserialize)]
+struct CreatePriceAlertReq {
+    symbol: String,
+    asset_type: Option<String>,
+    direction: String,
+    target_price: String,
+    note: Option<String>,
+}
+
+#[derive(Serialize, FromRow)]
+struct NotificationRow {
+    id: i64,
+    kind: String,
+    symbol: String,
+    title: String,
+    body: String,
+    is_read: i64,
+    created_at: i64,
+}
+
+async fn list_price_alerts(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<PriceAlertRow>>, StatusCode> {
+    let uid = current_user(&state.db, &headers)
+        .await
+        .map(|u| u.id)
+        .unwrap_or(1);
+    let rows = sqlx::query_as::<_, PriceAlertRow>(
+        "SELECT id, symbol, asset_type, direction, target_price, note, active, triggered_at, created_at FROM price_alerts WHERE user_id = ? ORDER BY active DESC, id DESC LIMIT 100",
+    )
+    .bind(uid)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(rows))
+}
+
+async fn create_price_alert(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<CreatePriceAlertReq>,
+) -> Result<Json<PriceAlertRow>, StatusCode> {
+    let uid = current_user(&state.db, &headers)
+        .await
+        .map(|u| u.id)
+        .unwrap_or(1);
+    let sym = req.symbol.trim().to_uppercase();
+    let dir = if req.direction.trim().eq_ignore_ascii_case("BELOW") {
+        "BELOW"
+    } else {
+        "ABOVE"
+    };
+    let tgt = Decimal::from_str(req.target_price.trim()).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if sym.is_empty() || tgt <= Decimal::ZERO {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let at = req.asset_type.unwrap_or_else(|| "Stock".to_string());
+    let note = req.note.unwrap_or_default().trim().to_string();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let res = sqlx::query("INSERT INTO price_alerts (user_id, symbol, asset_type, direction, target_price, note, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)")
+        .bind(uid).bind(&sym).bind(&at).bind(dir).bind(tgt.normalize().to_string()).bind(&note).bind(now)
+        .execute(&state.db)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(PriceAlertRow {
+        id: res.last_insert_rowid(),
+        symbol: sym,
+        asset_type: at,
+        direction: dir.to_string(),
+        target_price: tgt.normalize().to_string(),
+        note,
+        active: 1,
+        triggered_at: None,
+        created_at: now,
+    }))
+}
+
+async fn delete_price_alert(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> StatusCode {
+    let uid = current_user(&state.db, &headers)
+        .await
+        .map(|u| u.id)
+        .unwrap_or(1);
+    let _ = sqlx::query("DELETE FROM price_alerts WHERE id = ? AND user_id = ?")
+        .bind(id)
+        .bind(uid)
+        .execute(&state.db)
+        .await;
+    StatusCode::NO_CONTENT
+}
+
+async fn list_notifications(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<NotificationRow>>, StatusCode> {
+    let uid = current_user(&state.db, &headers)
+        .await
+        .map(|u| u.id)
+        .unwrap_or(1);
+    let rows = sqlx::query_as::<_, NotificationRow>(
+        "SELECT id, kind, symbol, title, body, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 40",
+    )
+    .bind(uid)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(rows))
+}
+
+async fn mark_notifications_read(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> StatusCode {
+    let uid = current_user(&state.db, &headers)
+        .await
+        .map(|u| u.id)
+        .unwrap_or(1);
+    let _ = sqlx::query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0")
+        .bind(uid)
+        .execute(&state.db)
+        .await;
+    StatusCode::NO_CONTENT
 }
