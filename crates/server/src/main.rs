@@ -236,7 +236,82 @@ async fn main() -> anyhow::Result<()> {
         .pragma("mmap_size", "134217728")
         .create_if_missing(true);
 
-    let db = SqlitePool::connect_with(opts).await?;
+    let mut db = SqlitePool::connect_with(opts.clone()).await?;
+    let bdir = std::env::var("BACKUP_DIR").unwrap_or_else(|_| {
+        std::env::var("HOME")
+            .map(|h| format!("{h}/backups"))
+            .unwrap_or_else(|_| ".local/snapshots".to_string())
+    });
+    let _ = std::fs::create_dir_all(&bdir);
+    let chk: String = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_one(&db)
+        .await
+        .unwrap_or_else(|_| "err".to_string());
+    if chk != "ok" && db_url.starts_with("sqlite:") {
+        db.close().await;
+        let db_path = db_url
+            .trim_start_matches("sqlite:")
+            .split('?')
+            .next()
+            .unwrap_or("local.sqlite3");
+        if let Ok(rd) = std::fs::read_dir(&bdir) {
+            let mut snaps: Vec<_> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        n.starts_with("local-") && n.ends_with(".sqlite3") && !n.contains("latest")
+                    })
+                })
+                .collect();
+            snaps.sort();
+            if let Some(latest) = snaps.last() {
+                let _ = std::fs::remove_file(format!("{db_path}-wal"));
+                let _ = std::fs::remove_file(format!("{db_path}-shm"));
+                let _ = std::fs::copy(latest, db_path);
+                eprintln!("Auto-recovered corrupted SQLite DB from {:?}", latest);
+            }
+        }
+        db = SqlitePool::connect_with(opts).await?;
+    }
+    if db_url.starts_with("sqlite:") {
+        let snap_db = db.clone();
+        let snap_dir = bdir.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let mut iv = tokio::time::interval(Duration::from_secs(86_400));
+            loop {
+                iv.tick().await;
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let out = format!("{snap_dir}/local-auto-{now}.sqlite3").replace('\'', "");
+                if sqlx::query("VACUUM INTO ?")
+                    .bind(&out)
+                    .execute(&snap_db)
+                    .await
+                    .is_ok()
+                    && let Ok(rd) = std::fs::read_dir(&snap_dir)
+                {
+                    let cutoff = SystemTime::now().checked_sub(Duration::from_secs(14 * 86_400));
+                    for ent in rd.flatten() {
+                        let path = ent.path();
+                        let is_auto = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                            n.starts_with("local-auto-") && n.ends_with(".sqlite3")
+                        });
+                        if is_auto
+                            && let (Some(cut), Ok(meta)) = (cutoff, ent.metadata())
+                            && let Ok(mod_t) = meta.modified()
+                            && mod_t < cut
+                        {
+                            let _ = std::fs::remove_file(path);
+                        }
+                    }
+                }
+            }
+        });
+    }
     init_db(&db).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS email_verifications (user_id INTEGER PRIMARY KEY, code TEXT NOT NULL, expires_at INTEGER NOT NULL)").execute(&db).await?;
     sqlx::query(
