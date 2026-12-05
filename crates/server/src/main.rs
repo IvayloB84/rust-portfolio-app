@@ -133,13 +133,14 @@ async fn is_root_owner(db: &SqlitePool, user: &AuthUser) -> bool {
     if user.provider == "demo" {
         return false;
     }
-    let min_id: Option<i64> =
-        sqlx::query_scalar("SELECT MIN(id) FROM users WHERE provider != 'demo'")
+    let owner_id: Option<i64> =
+        sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ROOT_OWNER_USER_ID'")
             .fetch_optional(db)
             .await
             .ok()
-            .flatten();
-    min_id == Some(user.id)
+            .flatten()
+            .and_then(|v: String| v.trim().parse::<i64>().ok());
+    owner_id == Some(user.id)
 }
 async fn is_first_admin(db: &SqlitePool, user: &AuthUser) -> bool {
     if user.provider == "demo" {
@@ -185,6 +186,19 @@ async fn try_consume_admin_claim(state: &AppState, user: &AuthUser, token: &str)
     }
     *guard = None;
     drop(guard);
+    let has_owner: Option<String> =
+        sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ROOT_OWNER_USER_ID'")
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .filter(|v: &String| !v.trim().is_empty());
+    if has_owner.is_none() {
+        let _ = sqlx::query("INSERT INTO app_settings (key, val) VALUES ('ROOT_OWNER_USER_ID', ?) ON CONFLICT(key) DO UPDATE SET val = excluded.val")
+            .bind(user.id.to_string())
+            .execute(&state.db)
+            .await;
+    }
     let ex: String =
         sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ADMIN_USER_IDS'")
             .fetch_optional(&state.db)
@@ -589,11 +603,30 @@ async fn main() -> anyhow::Result<()> {
         admin_claim: Arc::new(RwLock::new(None)),
     };
 
-    let has_admin: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE provider != 'demo'")
-        .fetch_one(&state.db)
+    let mut owner_val: String =
+        sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ROOT_OWNER_USER_ID'")
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+    if owner_val.trim().is_empty()
+        && let Some(first_id) = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT MIN(id) FROM users WHERE provider != 'demo'",
+        )
+        .fetch_optional(&state.db)
         .await
-        .unwrap_or((0,));
-    if has_admin.0 == 0 {
+        .ok()
+        .flatten()
+        .flatten()
+    {
+        owner_val = first_id.to_string();
+        let _ = sqlx::query("INSERT INTO app_settings (key, val) VALUES ('ROOT_OWNER_USER_ID', ?) ON CONFLICT(key) DO UPDATE SET val = excluded.val")
+            .bind(&owner_val)
+            .execute(&state.db)
+            .await;
+    }
+    if owner_val.trim().is_empty() {
         let tok = security::generate_admin_claim_token();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
