@@ -410,9 +410,9 @@
   html.light-theme th,html.light-theme td{border-bottom-color:#e2e8f0!important;color:#0f172a!important}
   html.light-theme #top-portfolios-btn,html.light-theme #new-pf-btn{background:#eff6ff!important;color:#3b82f6!important;border-color:rgba(2,132,199,0.45)!important}
   html.light-theme #user-btn{background:#eff6ff!important;color:#3b82f6!important;border-color:rgba(2,132,199,0.5)!important}
-  html.light-theme #detail-box #d-back,html.light-theme #detail-box #d-info-btn,html.light-theme #detail-box #d-fav-btn:not(.active),html.light-theme #detail-box #d-full-btn:not(.active),html.light-theme #detail-box #drawer-btn,html.light-theme .pos-bar button,html.light-theme #user-dd button:not(#logout-btn),html.light-theme #pos-more-btn,html.light-theme .pos-tab,html.light-theme .xtb-pill,html.light-theme #dots-btn,html.light-theme #h-back,html.light-theme #hist-bg button:not(.del),html.light-theme #news-bg button,html.light-theme #d-news-wrap button,html.light-theme #macro-news-list button,html.light-theme #news-modal-list button,html.light-theme #csv-open-btn,html.light-theme #macro-news-wrap button,html.light-theme #analytics-wrap button:not(.active),html.light-theme #macro-news-restore button{background:#f8fafc!important;color:#0f172a!important;border-color:#cbd5e1!important}
-  html.light-theme #detail-box #new-pos-btn,html.light-theme #detail-box #dca-toggle,html.light-theme #detail-box #d-full-btn.active{background:#fef3c7!important;color:#b45309!important;border-color:#f59e0b!important}
-  html.light-theme #detail-box #close-pos-btn:not([data-armed="1"]),html.light-theme #logout-btn{background:#fee2e2!important;color:#b91c1c!important;border-color:#fca5a5!important}
+  html.light-theme #detail-box #d-back,html.light-theme #detail-box #d-info-btn,html.light-theme #detail-box #d-fav-btn:not(.active),html.light-theme #detail-box #d-full-btn:not(.active),html.light-theme #detail-box #drawer-btn,html.light-theme #detail-box #new-pos-btn,html.light-theme #detail-box button#edit-save,html.light-theme .pos-bar button,html.light-theme #user-dd button:not(#logout-btn),html.light-theme #pos-more-btn,html.light-theme .pos-tab,html.light-theme .xtb-pill,html.light-theme #dots-btn,html.light-theme #h-back,html.light-theme #hist-bg button:not(.del),html.light-theme #news-bg button,html.light-theme #d-news-wrap button,html.light-theme #macro-news-list button,html.light-theme #news-modal-list button,html.light-theme #csv-open-btn,html.light-theme #macro-news-wrap button,html.light-theme #analytics-wrap button:not(.active),html.light-theme #macro-news-restore button,html.light-theme .acct-btn-sec{background:#ffffff!important;color:#202124!important;border-color:#dadce0!important}
+  html.light-theme html.light-theme #detail-box #dca-toggle,html.light-theme #detail-box #d-full-btn.active{background:#fef3c7!important;color:#b45309!important;border-color:#f59e0b!important}
+  html.light-theme #logout-btn{background:#fee2e2!important;color:#b91c1c!important;border-color:#fca5a5!important}
   #detail-box #close-pos-btn[data-armed="1"]{background:#dc2626!important;color:#ffffff!important;border-color:#b91c1c!important}
   html.light-theme .pos-tab.active{background:#fef3c7!important;color:#b45309!important;border-color:#f59e0b!important}
   html.light-theme .pill:not([style*="color:"]),html.light-theme .badge{background:#f1f5f9!important;color:#334155!important;border-color:#cbd5e1!important}
@@ -693,7 +693,11 @@ html.light-theme .pulse-tile:hover{border-color:#0284c7!important;background:#f0
 .inv-row{display:flex;justify-content:space-between;align-items:center;gap:0.6rem;padding:0.52rem 0.65rem;border-radius:0.55rem;background:#0f172a;border:1px solid #334155;font-size:0.8rem}
 html.light-theme .inv-row{background:#f8fafc!important;border-color:#e2e8f0!important;color:#0f172a!important}
 
-@media (max-width: 768px) { #d-pos-list [data-pid] { display: flex !important; flex-direction: row !important; justify-content: space-between !important; align-items: center !important; gap: 0.45rem !important; } #d-pos-list .pid-left { min-width: 0 !important; flex: 1 !important; font-size: 0.75rem !important; } #d-pos-list .pid-pnl { flex-shrink: 0 !important; text-align: right !important; font-size: 0.75rem !important; } }
+@media (max-width: 768px) {
+  #d-pos-list [data-pid] { display: flex !important; flex-direction: row !important; justify-content: space-between !important; align-items: center !important; gap: 0.45rem !important; padding: 0.56rem 0.68rem !important; }
+  #d-pos-list .pid-left { min-width: 0 !important; flex: 1 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; font-size: 0.8rem !important; }
+  #d-pos-list .pid-pnl { flex-shrink: 0 !important; text-align: right !important; white-space: nowrap !important; font-size: 0.8rem !important; }
+}
 
 #detail-box .tv-intel-card { background: #0b1220 !important; border: 1px solid rgba(148, 163, 184, 0.22) !important; border-radius: 0.85rem !important; padding: 0.95rem 1.05rem !important; box-sizing: border-box !important; }
 html.light-theme #detail-box .tv-intel-card { background: #ffffff !important; border-color: #cbd5e1 !important; }
@@ -814,3 +818,284 @@ html.light-theme .udd-hdr,html.light-theme .udd-sep,html.light-theme .udd-back{b
 html.light-theme .udd-item:not(.primary):not(.danger),html.light-theme .udd-row{background:#f8fafc!important;border-color:#cbd5e1!important;color:#0f172a!important}
 html.light-theme .udd-back{color:#0284c7!important}
 html.light-theme .udd-pill:not(.on){background:#cbd5e1}
+
+html.demo-mode #acct-verify-box, html.demo-mode #acct-admin-card, html.demo-mode #acct-owner-card { display: none !important; }
+
+.mkt-notice { display:none; margin:0.45rem 0 0.15rem; padding:0.55rem 0.8rem; border-radius:0.55rem; font-size:0.84rem; font-weight:600; line-height:1.45; background:var(--card, #f8fafc); color:var(--text, #0f172a); border:1px solid var(--border, #cbd5e1); }
+
+/* Instrument Detail Polish: 2x2 stats, Darker Grey Labels, Larger Font & Mobile Catalyst/Button Polish */
+#detail-box .d-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 0.65rem !important; margin-top: 0.75rem !important; }
+#detail-box .d-stat { padding: 0.62rem 0.78rem !important; border-radius: 0.6rem !important; display: flex; flex-direction: column; justify-content: center; gap: 0.22rem; min-width: 0; }
+#detail-box .d-stat small { font-size: 0.84rem !important; font-weight: 600 !important; color: #cbd5e1 !important; white-space: normal !important; }
+#detail-box .d-stat strong, #detail-box .d-stat > div { font-size: 0.96rem !important; font-weight: 700 !important; }
+#detail-box .d-stat .pill { font-size: 13px !important; padding: 3px 9px !important; min-width: 34px !important; text-align: center !important; font-weight: 800 !important; line-height: 1.25 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }
+html.light-theme #detail-box .d-stat { background: #ffffff !important; border: 1px solid #cbd5e1 !important; }
+html.light-theme #detail-box .d-stat small { color: #334155 !important; }
+html.light-theme #detail-box .d-stat strong, html.light-theme #detail-box .d-stat > div { color: #0f172a !important; }
+
+.d-act-new { padding: 0.64rem 0.7rem !important; font-size: 0.9rem !important; font-weight: 600 !important; border-radius: 0.55rem !important; background: #1e293b !important; color: #f8fafc !important; border: 1px solid #475569 !important; display: flex; justify-content: center; align-items: center; gap: 0.35rem; }
+.d-act-mod { padding: 0.64rem 0.7rem !important; font-size: 0.9rem !important; font-weight: 600 !important; border-radius: 0.55rem !important; background: #1e293b !important; color: #f8fafc !important; border: 1px solid #475569 !important; display: flex; justify-content: center; align-items: center; gap: 0.35rem; }
+#detail-box button#edit-save { padding: 0.65rem 0.9rem !important; font-size: 0.92rem !important; font-weight: 600 !important; border-radius: 0.55rem !important; background: #1e293b !important; color: #f8fafc !important; border: 1px solid #475569 !important; }
+#detail-box button#edit-save:hover { background: #334155 !important; }
+html.light-theme #detail-box button#edit-save:hover { background: #f1f5f9 !important; }
+.d-act-close, html.light-theme .d-act-close, html.light-theme #detail-box #close-pos-btn:not([data-armed="1"]) { grid-column: 1 / -1; padding: 0.68rem 0.9rem !important; font-size: 0.9rem !important; font-weight: 700 !important; border-radius: 0.55rem !important; background: #dc2626 !important; color: #ffffff !important; border: none !important; display: flex; justify-content: center; align-items: center; }
+.d-act-close:hover, html.light-theme .d-act-close:hover, html.light-theme #detail-box #close-pos-btn:not([data-armed="1"]):hover { background: #b91c1c !important; }
+
+.d-drawer-card { display: none; margin-top: 0.65rem; background: #1e293b; border: 1px solid #334155; border-radius: 0.65rem; padding: 0.8rem; color: #e2e8f0; }
+.d-drawer-card label { font-size: 0.84rem !important; font-weight: 600 !important; color: #cbd5e1 !important; }
+.d-calc-card { margin-bottom: 0.6rem; padding: 0.6rem 0.75rem; border-radius: 0.55rem; background: rgba(15, 23, 42, 0.6); border: 1px solid #334155; font-size: 0.84rem; line-height: 1.48; color: #e2e8f0; }
+html.light-theme .d-drawer-card { background: #ffffff !important; border: 1px solid #cbd5e1 !important; color: #0f172a !important; }
+html.light-theme .d-drawer-card label, html.light-theme #drawer-sub { color: #1e293b !important; }
+html.light-theme .d-calc-card { background: #f8fafc !important; border: 1px solid #cbd5e1 !important; color: #1e293b !important; }
+html.light-theme .d-calc-card strong { color: #0f172a !important; }
+
+.pos-lot-row { display: flex; justify-content: space-between; align-items: center; gap: 0.55rem; width: 100%; box-sizing: border-box; font-variant-numeric: tabular-nums; padding: 0.62rem 0.78rem; border-radius: 0.55rem; cursor: pointer; background: #0f172a; border: 1.5px solid #1e293b; color: #f8fafc; }
+.pos-lot-row.pos-act { background: #1e293b; border-color: #f59e0b; }
+html.light-theme #d-pos-list > div:first-child { color: #1e293b !important; font-size: 0.86rem !important; }
+html.light-theme .pos-lot-row { background: #ffffff !important; border: 1.5px solid #cbd5e1 !important; color: #0f172a !important; }
+html.light-theme .pos-lot-row.pos-act { background: #f0f9ff !important; border-color: #0284c7 !important; }
+@media (max-width: 680px) {
+  .cal-extra-row { flex-direction: column !important; align-items: stretch !important; gap: 0.38rem !important; padding: 0.65rem 0.75rem !important; }
+  .cal-extra-row > div:first-child { width: 100% !important; }
+  .cal-extra-row > div:last-child { white-space: normal !important; text-align: left !important; width: 100% !important; padding-top: 0.3rem; border-top: 1px solid rgba(148, 163, 184, 0.2); font-size: 0.8rem !important; color: #38bdf8; }
+  html.light-theme .cal-extra-row > div:last-child { color: #0284c7 !important; }
+}
+
+.pos-lot-btn { width: auto !important; padding: 0.3rem 0.68rem !important; font-size: 0.78rem !important; font-weight: 700 !important; border-radius: 0.45rem !important; background: rgba(239, 68, 68, 0.16) !important; color: #fca5a5 !important; border: 1px solid rgba(239, 68, 68, 0.45) !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; flex-shrink: 0; }
+.pos-lot-btn .lot-lbl-mob { display: none; }
+html.light-theme .pos-lot-btn { background: #fff1f2 !important; color: #b91c1c !important; border: 1px solid #fda4af !important; }
+html.light-theme .pos-lot-btn:hover { background: #ffe4e6 !important; }
+@media (max-width: 768px) {
+  .pos-lot-btn { width: 26px !important; height: 26px !important; min-width: 26px !important; padding: 0 !important; border-radius: 999px !important; font-size: 13px !important; }
+  .pos-lot-btn .lot-lbl-desk { display: none !important; }
+  .pos-lot-btn .lot-lbl-mob { display: inline !important; }
+}
+#edit-msg { margin: 0 0 0.55rem; padding: 0.55rem 0.8rem; border-radius: 0.55rem; font-size: 0.84rem; font-weight: 600; line-height: 1.45; background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+#edit-msg:empty { display: none !important; }
+html.light-theme #edit-msg { background: #fff1f2 !important; color: #b91c1c !important; border: 1px solid #fda4af !important; }
+
+.calc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.42rem 0.75rem; }
+.calc-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.calc-full { grid-column: 1 / -1; padding-top: 0.35rem; border-top: 1px solid rgba(148, 163, 184, 0.22); }
+@media (max-width: 640px) {
+  .calc-grid { grid-template-columns: 1fr; gap: 0.38rem; }
+  .calc-row { padding: 0.14rem 0; }
+}
+
+#howto-bg { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(3px); z-index: 1060; align-items: center; justify-content: center; padding: 1rem; }
+#howto-box { background: #0f172a; border: 1px solid #334155; border-radius: 0.85rem; width: min(650px, 100%); max-height: 88dvh; overflow-y: auto; padding: 1.15rem; color: #f8fafc; box-shadow: 0 20px 45px rgba(2, 6, 23, 0.55); }
+.ht-sec { background: #1e293b; border: 1px solid #334155; border-radius: 0.65rem; padding: 0.85rem 0.95rem; margin-bottom: 0.75rem; }
+.ht-sec h4 { margin: 0 0 0.45rem; font-size: 0.94rem; font-weight: 800; color: #38bdf8; }
+.ht-sec p, .ht-sec li { font-size: 0.85rem; line-height: 1.52; color: #e2e8f0; margin: 0.25rem 0; }
+.ht-sec ul, .ht-sec ol { margin: 0.3rem 0 0.1rem; padding-left: 1.2rem; }
+.ht-sched { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.45rem; }
+.ht-sched-row { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.52rem 0.7rem; border-radius: 0.52rem; background: #0f172a; border: 1px solid #334155; }
+.ht-sched-times { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end; }
+.ht-tbadge { font-size: 0.78rem; font-weight: 700; padding: 0.18rem 0.52rem; border-radius: 0.4rem; background: rgba(2, 132, 199, 0.15); color: #38bdf8; border: 1px solid rgba(2, 132, 199, 0.35); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ht-tbadge.eet { background: rgba(16, 185, 129, 0.14); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+html.light-theme #howto-box { background: #ffffff !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+html.light-theme #howto-box .cash-head { border-bottom-color: #e2e8f0 !important; }
+html.light-theme #howto-box .cash-sub { color: #475569 !important; }
+html.light-theme #howto-box .cash-close { background: #f1f5f9 !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+html.light-theme .ht-sec { background: #f8fafc !important; border-color: #cbd5e1 !important; }
+html.light-theme .ht-sec h4 { color: #0284c7 !important; }
+html.light-theme .ht-sec p, html.light-theme .ht-sec li { color: #1e293b !important; }
+html.light-theme .ht-sched-row { background: #ffffff !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+html.light-theme .ht-tbadge { background: #eff6ff !important; color: #0369a1 !important; border-color: #bae6fd !important; }
+html.light-theme .ht-tbadge.eet { background: #ecfdf5 !important; color: #047857 !important; border-color: #a7f3d0 !important; }
+@media (max-width: 680px) {
+  #howto-bg { padding: 0.65rem; }
+  #howto-box { padding: 0.9rem; }
+  .ht-sched-row { flex-direction: column !important; align-items: flex-start !important; gap: 0.35rem !important; }
+  .ht-sched-times { justify-content: flex-start !important; width: 100%; }
+  .ht-tbadge { white-space: normal !important; font-size: 0.76rem !important; }
+}
+
+html.light-theme #sheet-box [style*="facc15"], html.light-theme #sheet-box [style*="fbbf24"], html.light-theme #detail-box [style*="fbbf24"] { color: #b45309 !important; font-weight: 700 !important; }
+html.light-theme #detail-box .d-stat [style*="color:#cbd5e1"] { color: #475569 !important; }
+
+/* Site-Wide Google Cloud Console Light Theme + Dark Theme System */
+html.light-theme body { background: #f8f9fa !important; color: #202124 !important; }
+html.light-theme .card,
+html.light-theme #portfolio-bar,
+html.light-theme #existing-portfolios-top,
+html.light-theme #create-portfolio-view > div,
+html.light-theme #analytics-wrap,
+html.light-theme #macro-news-wrap,
+html.light-theme #user-dd,
+html.light-theme #detail-box,
+html.light-theme #sheet-box,
+html.light-theme #cash-box,
+html.light-theme #howto-box,
+html.light-theme .alert-modal-box,
+html.light-theme .acct-card,
+html.light-theme .inv-card,
+html.light-theme .pulse-tile,
+html.light-theme form,
+html.light-theme table,
+html.light-theme .tbl-wrap {
+  background: #ffffff !important;
+  color: #202124 !important;
+  border-color: #dadce0 !important;
+}
+html.light-theme #hist-bg,
+html.light-theme #news-bg,
+html.light-theme #csv-bg,
+html.light-theme [id*="srch-all"] {
+  background: #f8f9fa !important;
+  color: #202124 !important;
+}
+html.light-theme .acct-sub,
+html.light-theme .cash-sub,
+html.light-theme .acct-lbl,
+html.light-theme label,
+html.light-theme th,
+html.light-theme .d-stat small {
+  color: #3c4043 !important;
+}
+html.light-theme input,
+html.light-theme select,
+html.light-theme textarea,
+html.light-theme .acct-row-box,
+html.light-theme .inv-row,
+html.light-theme .d-stat,
+html.light-theme .d-drawer-card,
+html.light-theme .d-calc-card,
+html.light-theme .mkt-notice {
+  background: #f8f9fa !important;
+  color: #202124 !important;
+  border-color: #dadce0 !important;
+}
+html.light-theme input:focus,
+html.light-theme select:focus,
+html.light-theme textarea:focus {
+  border-color: #1a73e8 !important;
+  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.18) !important;
+  outline: none !important;
+}
+
+/* Tier 1: Default & Navigation Buttons (#ffffff / #f1f3f4) */
+html.light-theme #detail-box #d-back,
+html.light-theme #detail-box #d-info-btn,
+html.light-theme #detail-box #d-fav-btn:not(.active),
+html.light-theme #detail-box #d-full-btn:not(.active),
+html.light-theme #detail-box #drawer-btn,
+html.light-theme #detail-box #new-pos-btn,
+html.light-theme #detail-box button#edit-save,
+html.light-theme .pos-bar button,
+html.light-theme #user-dd button:not(#logout-btn),
+html.light-theme #pos-more-btn,
+html.light-theme .pos-tab:not(.active),
+html.light-theme .v-tab:not(.active),
+html.light-theme .xtb-pill,
+html.light-theme #dots-btn,
+html.light-theme #h-back,
+html.light-theme #hist-bg button:not(.del):not(.active),
+html.light-theme #news-bg button,
+html.light-theme #d-news-wrap button,
+html.light-theme #macro-news-list button,
+html.light-theme #news-modal-list button,
+html.light-theme #csv-open-btn,
+html.light-theme #csv-bg button:not(#csv-submit-btn),
+html.light-theme #macro-news-wrap button,
+html.light-theme #analytics-wrap button:not(.active),
+html.light-theme #macro-news-restore button,
+html.light-theme .acct-btn-sec,
+html.light-theme .cash-close,
+html.light-theme .alert-modal-box .nd-del-btn,
+html.light-theme [id*="srch-all"] button {
+  background: #ffffff !important;
+  color: #202124 !important;
+  border: 1px solid #dadce0 !important;
+}
+html.light-theme #detail-box #d-back:hover,
+html.light-theme #detail-box #d-info-btn:hover,
+html.light-theme #detail-box #d-fav-btn:not(.active):hover,
+html.light-theme #detail-box #d-full-btn:not(.active):hover,
+html.light-theme #detail-box #drawer-btn:hover,
+html.light-theme #detail-box #new-pos-btn:hover,
+html.light-theme #detail-box button#edit-save:hover,
+html.light-theme .pos-bar button:hover,
+html.light-theme #user-dd button:not(#logout-btn):hover,
+html.light-theme #pos-more-btn:hover,
+html.light-theme .pos-tab:not(.active):hover,
+html.light-theme .v-tab:not(.active):hover,
+html.light-theme .xtb-pill:hover,
+html.light-theme #dots-btn:hover,
+html.light-theme #h-back:hover,
+html.light-theme #csv-open-btn:hover,
+html.light-theme #csv-bg button:not(#csv-submit-btn):hover,
+html.light-theme .acct-btn-sec:hover,
+html.light-theme .cash-close:hover,
+html.light-theme .alert-modal-box .nd-del-btn:hover {
+  background: #f1f3f4 !important;
+  border-color: #bdc1c6 !important;
+}
+
+/* Active Selection States (#e8f0fe / #1967d2 / #1a73e8) */
+html.light-theme .pos-tab.active,
+html.light-theme .v-tab.active,
+html.light-theme .mode-opt.active,
+html.light-theme .tf-opt.active,
+html.light-theme #detail-box #d-full-btn.active,
+html.light-theme #analytics-wrap button.active,
+html.light-theme #d-pos-list > div.pos-act,
+html.light-theme .pos-lot-row.pos-act {
+  background: #e8f0fe !important;
+  color: #1967d2 !important;
+  border: 1.5px solid #1a73e8 !important;
+}
+
+/* Tier 2: Primary Action Buttons (#1a73e8 Google Blue) */
+html.light-theme #add-btn,
+html.light-theme #cash-submit-btn,
+html.light-theme #csv-submit-btn,
+html.light-theme #acct-pw-btn,
+html.light-theme #adm-swap-btn,
+html.light-theme #acct-verify-btn,
+html.light-theme #acct-owner-card button,
+html.light-theme #demo-banner button:last-child,
+html.light-theme .alert-modal-box button[onclick*="submitPriceAlert"] {
+  background: #1a73e8 !important;
+  color: #ffffff !important;
+  border: none !important;
+  font-weight: 700 !important;
+}
+html.light-theme #add-btn:hover,
+html.light-theme #cash-submit-btn:hover,
+html.light-theme #csv-submit-btn:hover,
+html.light-theme #acct-pw-btn:hover,
+html.light-theme #adm-swap-btn:hover,
+html.light-theme #acct-verify-btn:hover,
+html.light-theme #acct-owner-card button:hover,
+html.light-theme #demo-banner button:last-child:hover,
+html.light-theme .alert-modal-box button[onclick*="submitPriceAlert"]:hover {
+  background: #1557b0 !important;
+}
+
+/* Tier 3: Destructive & Close Buttons (#d93025 Crimson) */
+html.light-theme #close-pos-btn,
+html.light-theme .d-act-close,
+html.light-theme #acct-del-open-btn,
+html.light-theme #del-acct-modal button:last-child,
+html.light-theme #del-pf-modal button:last-child,
+html.light-theme #logout-btn {
+  background: #d93025 !important;
+  color: #ffffff !important;
+  border: none !important;
+  font-weight: 700 !important;
+}
+html.light-theme #close-pos-btn:hover,
+html.light-theme .d-act-close:hover,
+html.light-theme #acct-del-open-btn:hover,
+html.light-theme #del-acct-modal button:last-child:hover,
+html.light-theme #del-pf-modal button:last-child:hover,
+html.light-theme #logout-btn:hover {
+  background: #b31412 !important;
+}
+
+/* Preserve Set Alarm SELL PRICE (Red) & BUY PRICE (Blue) Cards */
+html.light-theme .am-side-card.sell { background: #fef2f2 !important; color: #dc2626 !important; border: 1.5px solid #fca5a5 !important; }
+html.light-theme .am-side-card.sell.active { background: #fee2e2 !important; border-color: #dc2626 !important; }
+html.light-theme .am-side-card.buy { background: #eff6ff !important; color: #1a73e8 !important; border: 1.5px solid #93c5fd !important; }
+html.light-theme .am-side-card.buy.active { background: #dbeafe !important; border-color: #1a73e8 !important; }

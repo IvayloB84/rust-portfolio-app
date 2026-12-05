@@ -97,3 +97,47 @@ This code expires in 10 minutes.",
         .map_err(|e| e.to_string())?;
     Ok(())
 }
+
+pub fn generate_admin_claim_token() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+pub async fn send_admin_claim_email(to_email: &str, claim_url: &str) -> Result<(), String> {
+    use lettre::{
+        AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::header::ContentType,
+        transport::smtp::authentication::Credentials,
+    };
+    let host = std::env::var("SMTP_HOST").map_err(|_| "SMTP_HOST not set".to_string())?;
+    if host.trim().is_empty() {
+        return Err("SMTP_HOST empty".to_string());
+    }
+    let port: u16 = std::env::var("SMTP_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(587);
+    let user = std::env::var("SMTP_USER").unwrap_or_default();
+    let pass = std::env::var("SMTP_PASS").unwrap_or_default();
+    let from = std::env::var("SMTP_FROM").unwrap_or_else(|_| user.clone());
+    let email = Message::builder()
+        .from(from.parse().map_err(|_| "Invalid SMTP_FROM".to_string())?)
+        .to(to_email.parse().map_err(|_| "Invalid recipient".to_string())?)
+        .subject("One-Time Administrator Access Link (Expires in 15 Minutes)")
+        .header(ContentType::TEXT_PLAIN)
+        .body(format!("Open this single-use link within 15 minutes to claim Administrator access:\n\n{}\n\nIf you did not start the server, ignore this message.", claim_url))
+        .map_err(|e| e.to_string())?;
+    let mut builder = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host)
+        .map_err(|e| e.to_string())?
+        .port(port);
+    if !user.is_empty() {
+        builder = builder.credentials(Credentials::new(user, pass));
+    }
+    builder
+        .build()
+        .send(email)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}

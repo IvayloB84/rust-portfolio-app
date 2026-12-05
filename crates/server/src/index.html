@@ -179,6 +179,7 @@
             <button type="button" id="acct-menu-btn" class="udd-item primary" onclick="openAccountSettingsPage()"><span>Account &amp; Settings</span><span class="udd-arr">↗</span></button>
             <button type="button" class="udd-item" onclick="slideUserMenu(1)"><span>Preferences</span><span class="udd-arr">›</span></button>
             <button type="button" class="udd-item" onclick="slideUserMenu(2)"><span>Activity &amp; Tools</span><span class="udd-arr">›</span></button>
+            <button type="button" class="udd-item" onclick="openHowToGuide()"><span>How To &amp; Trading Rules</span><span class="udd-arr">?</span></button>
             <div class="udd-sep"></div>
             <button type="button" id="logout-btn" class="udd-item danger"><span>Logout</span><span class="udd-arr">⎋</span></button>
           </div>
@@ -234,7 +235,7 @@
               <input id="acct-name-inp" maxlength="60" placeholder="Your name" style="flex:1;margin:0">
               <button type="button" id="acct-save-name-btn" onclick="saveAccountProfile()" style="width:auto;padding:0.54rem 0.95rem;background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;border:none;font-weight:700;white-space:nowrap">Save</button>
             </div>
-            <div id="acct-verify-box" class="acct-row-box" style="margin-top:0.75rem;flex-direction:column;align-items:stretch;gap:0.45rem">
+            <div id="acct-verify-box" class="acct-row-box" style="display:none;margin-top:0.75rem;flex-direction:column;align-items:stretch;gap:0.45rem">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <span style="font-size:0.82rem;font-weight:700">Email Verification</span>
                 <span id="acct-verify-badge" style="font-size:0.84rem;font-weight:700;letter-spacing:0.01em">Unverified</span>
@@ -264,6 +265,7 @@
           <div><button type="button" class="acct-btn-sec" onclick="exportHoldingsCsv()">↓ Export Positions Backup (CSV)</button></div>
         </div>
       </div>
+      <!-- ADMIN_ONLY_START -->
       <div id="acct-admin-card" class="acct-card" style="display:none;border-color:rgba(59,130,246,0.45);margin-bottom:0.85rem">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem">
           <div>
@@ -327,6 +329,10 @@
         </div>
         <div id="adm-swap-msg" style="font-size:0.82rem;font-weight:600;min-height:1.1rem"></div>
       </div>
+      <!-- OWNER_ONLY_START -->
+      <div id="acct-owner-card" class="acct-card" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap"><div><h3 style="margin:0 0 0.2rem">Owner — Grant Administrator Access</h3><div class="acct-sub">Generate a single-use, 15-minute invite URL to grant Administrator rights to another account. Visible exclusively to you.</div></div><div style="display:flex;align-items:center;gap:0.5rem"><span class="pill" style="margin:0;color:#38bdf8;border-color:rgba(56,189,248,0.45)">Owner Only</span><button type="button" onclick="createAdminInviteLink()" style="width:auto;padding:0.48rem 0.95rem;background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;border:none;font-weight:700;font-size:0.82rem">+ Generate 15-Min Invite Link</button></div></div><div id="admin-invite-box" style="display:none;margin-top:0.65rem;padding:0.65rem 0.8rem;border-radius:0.6rem;background:rgba(2,132,199,0.1);border:1px solid rgba(2,132,199,0.35);font-size:0.78rem;word-break:break-all"></div><div id="owner-admins-wrap" style="margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid rgba(148,163,184,0.16)"><div style="font-size:0.8rem;font-weight:700;margin-bottom:0.45rem;opacity:0.9">Delegated Administrators</div><div id="owner-admins-list" class="acct-sub" style="font-size:0.78rem">Loading...</div></div></div>
+      <!-- OWNER_ONLY_END -->
+      <!-- ADMIN_ONLY_END -->
       <div class="acct-grid">
         <div id="acct-sec-card" class="acct-card">
           <div>
@@ -562,6 +568,7 @@
     <button id="add-btn" type="submit">Add</button>
     <button type="button" id="csv-open-btn" style="background:#1e293b;color:#0284c7;border:1px solid rgba(2,132,199,0.45)">↑ CSV</button>
   </form>
+  <div id="add-mkt-notice" class="mkt-notice"></div>
   <button type="button" id="mob-csv-btn" onclick="isDemoUser() ? exitDemoToRegister() : openCsvModal()">↑ Import CSV (Trading 212 / Broker)</button>
   <div id="err-msg"></div>
   <div class="pos-bar">
@@ -623,17 +630,18 @@
       <div class="chart-wrap"><svg id="d-chart" viewBox="0 0 380 280"></svg></div>
       <div class="d-grid" id="d-stats"></div><div id="d-tv-intel" class="tv-intel-wrap"></div><div id="d-pos-list" style="display:flex;flex-direction:column;gap:0.4rem;margin-top:0.65rem"></div>
       <div style="margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid #334155">
+        <div id="edit-msg"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">
-          <button type="button" id="new-pos-btn" style="padding:0.64rem 0.7rem;background:#292112;color:#fbbf24;border:1px solid #f59e0b;font-weight:700;display:flex;justify-content:center;align-items:center;gap:0.35rem">+ New Position</button>
-          <button type="button" id="drawer-btn" onclick="if(dcaMode&&activeHolding)setEditFields(activeHolding);toggleEditDrawer();" style="padding:0.64rem 0.7rem;background:#1e293b;color:#f8fafc;border:1px solid #475569;font-weight:600;display:flex;justify-content:center;align-items:center;gap:0.35rem"><span id="edit-title">Modify Position</span><span id="drawer-arr">▾</span></button>
-          <button type="button" id="close-pos-btn" style="grid-column:1 / -1;padding:0.62rem 0.7rem;background:rgba(239,68,68,0.16);color:#f87171;border:1px solid rgba(239,68,68,0.55);font-weight:700;display:flex;justify-content:center;align-items:center">Close Position</button>
+          <button type="button" id="new-pos-btn" class="d-act-new">+ New Position</button>
+          <button type="button" id="drawer-btn" class="d-act-mod" onclick="if(dcaMode&&activeHolding)setEditFields(activeHolding);toggleEditDrawer();"><span id="edit-title">Modify Position</span><span id="drawer-arr">▾</span></button>
+          <button type="button" id="close-pos-btn" class="d-act-close">Close Position</button>
         </div>
-        <div id="edit-drawer" style="display:none;margin-top:0.6rem;background:#1e293b;border:1px solid #334155;border-radius:0.65rem;padding:0.7rem">
+        <div id="edit-drawer" class="d-drawer-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;font-size:0.84rem;font-weight:700;color:#e2e8f0">
             <span id="drawer-sub">Order &amp; Risk Parameters</span>
             <button type="button" id="dca-toggle" style="display:none"></button>
           </div>
-          <div id="edit-req-banner" class="req-banner" style="font-size:0.8rem;line-height:1.4;color:#e2e8f0">Required fields (<span style="color:#f87171;font-weight:700">*</span>): positive <strong>Quantity</strong> and <strong>Entry / Trigger Price</strong>. Stop Loss &amp; Take Profit are optional.</div>
+          <div id="edit-calc-box" class="d-calc-card"></div>
           <div id="edit-side-wrap" style="display:none;margin-bottom:0.5rem"><label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Direction / Side<select id="edit-side"><option value="LONG">Long (Buy)</option><option value="SHORT">Short (Sell)</option></select></label></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">
             <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span><span id="edit-qty-lbl">Quantity</span> <strong style="color:#ef4444">*</strong></span><input id="edit-qty" type="text" inputmode="decimal" placeholder="Required (e.g. 1.0)" oninput="this.classList.remove('field-err')"></label>
@@ -643,7 +651,7 @@
           </div>
           <button type="button" id="edit-save" style="width:100%;margin-top:0.55rem;padding:0.55rem">Save Changes</button>
         </div>
-        <div id="edit-msg" style="color:#f87171;font-size:0.78rem;margin-top:0.35rem"></div>
+        <div id="detail-mkt-notice" class="mkt-notice"></div>
       </div>
     </div>
   </div>
@@ -668,7 +676,7 @@
       <div id="srch-all-list" style="display:flex;flex-direction:column;gap:.5rem"></div>
     </div>
   </div>
-  <div id="hist-bg"><div id="hist-box"><div class="d-head"><button type="button" id="h-back" onclick="closeHist()">← Back</button><strong style="font-size:1.05rem;flex:1">History</strong></div><div style="display:flex;align-items:center;gap:0.4rem;margin-bottom:0.65rem;flex-wrap:nowrap;overflow-x:auto"><button type="button" id="hist-tab-trades" class="pos-tab active" onclick="switchHistTab('TRADES')" style="padding:0.38rem 0.75rem;font-size:0.8rem">Closed Trades (0)</button><button type="button" id="hist-tab-alerts" class="pos-tab" onclick="switchHistTab('ALERTS')" style="padding:0.38rem 0.75rem;font-size:0.8rem">Alerts &amp; Executions (0)</button><button type="button" id="hist-csv-btn" onclick="exportClosedTradesCsv()" style="width:auto!important;flex-shrink:0;padding:0.38rem 0.72rem;font-size:0.78rem;border-radius:0.5rem;background:#1e293b;color:#0284c7;border:1px solid rgba(2,132,199,0.45);font-weight:600;white-space:nowrap;margin-left:auto">↓ Export CSV</button></div><div id="hist-list" style="display:flex;flex-direction:column;gap:0.55rem"></div></div></div>
+  <div id="hist-bg"><div id="hist-box"><div class="d-head"><button type="button" id="h-back" onclick="closeHist()">← Back</button><strong style="font-size:1.05rem;flex:1;text-align:center">History</strong><span style="width:74px;flex-shrink:0"></span></div><div style="display:flex;align-items:center;gap:0.4rem;margin-bottom:0.65rem;flex-wrap:nowrap;overflow-x:auto"><button type="button" id="hist-tab-trades" class="pos-tab active" onclick="switchHistTab('TRADES')" style="padding:0.38rem 0.75rem;font-size:0.8rem">Closed Trades (0)</button><button type="button" id="hist-tab-alerts" class="pos-tab" onclick="switchHistTab('ALERTS')" style="padding:0.38rem 0.75rem;font-size:0.8rem">Alerts &amp; Executions (0)</button><button type="button" id="hist-csv-btn" onclick="exportClosedTradesCsv()" style="width:auto!important;flex-shrink:0;padding:0.38rem 0.72rem;font-size:0.78rem;border-radius:0.5rem;background:#1e293b;color:#0284c7;border:1px solid rgba(2,132,199,0.45);font-weight:600;white-space:nowrap;margin-left:auto">↓ Export CSV</button></div><div id="hist-list" style="display:flex;flex-direction:column;gap:0.55rem"></div></div></div>
   <div id="news-bg" style="display:block;position:fixed;inset:0;background:#0f172a;z-index:65;overflow-y:auto;transform:translateX(100%);transition:transform .24s cubic-bezier(.22,1,.36,1);visibility:hidden;pointer-events:none;padding:.9rem 1rem 2rem"><div style="max-width:1180px;margin:0 auto"><div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding-bottom:.75rem;margin-bottom:.65rem;border-bottom:1px solid #1e293b">
   <button type="button" onclick="closeNewsModal()" style="display:inline-flex;align-items:center;gap:.3rem;width:auto;background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:.42rem .75rem;border-radius:.55rem;font-size:.9rem;font-weight:600">← Back</button>
   <strong style="font-size:1.05rem">Global Market Intelligence</strong>
@@ -731,6 +739,15 @@
   <div id="sheet-bg" onclick="if(event.target===this)closeSheet()">
     <div id="sheet-box"></div>
   </div>
+<div id="howto-bg" onclick="if(event.target===this)closeHowToGuide()">
+  <div id="howto-box">
+    <div class="cash-head">
+      <div><h3 style="margin:0;font-size:1.05rem">How To &amp; Trading Rules</h3><div class="cash-sub">Order execution rules, UTC &amp; EET market hours, bank holidays, swaps, and history</div></div>
+      <button type="button" class="cash-close" onclick="closeHowToGuide()">✕</button>
+    </div>
+    <div id="howto-body"></div>
+  </div>
+</div>
 <div id="cash-bg" onclick="if(event.target===this)closeCashModal()">
   <div id="cash-box">
     <div class="cash-head">

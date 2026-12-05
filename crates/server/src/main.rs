@@ -36,6 +36,7 @@ struct AppState {
     prices: Arc<RwLock<HashMap<String, PriceTick>>>,
     prev_closes: Arc<RwLock<HashMap<String, Decimal>>>,
     price_tx: broadcast::Sender<Vec<PriceTick>>,
+    admin_claim: Arc<RwLock<Option<(String, i64)>>>,
 }
 
 #[derive(FromRow)]
@@ -128,7 +129,7 @@ struct VerifyEmailReq {
     code: String,
 }
 
-async fn is_first_admin(db: &SqlitePool, user: &AuthUser) -> bool {
+async fn is_root_owner(db: &SqlitePool, user: &AuthUser) -> bool {
     if user.provider == "demo" {
         return false;
     }
@@ -139,6 +140,243 @@ async fn is_first_admin(db: &SqlitePool, user: &AuthUser) -> bool {
             .ok()
             .flatten();
     min_id == Some(user.id)
+}
+async fn is_first_admin(db: &SqlitePool, user: &AuthUser) -> bool {
+    if user.provider == "demo" {
+        return false;
+    }
+    if is_root_owner(db, user).await {
+        return true;
+    }
+    let raw: String =
+        sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ADMIN_USER_IDS'")
+            .fetch_optional(db)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+    raw.split(',')
+        .filter_map(|v| v.trim().parse::<i64>().ok())
+        .any(|id| id == user.id)
+}
+async fn try_consume_admin_claim(state: &AppState, user: &AuthUser, token: &str) -> bool {
+    if user.provider == "demo" || token.is_empty() {
+        return false;
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let mut guard = state.admin_claim.write().await;
+    let valid = match guard.as_ref() {
+        Some((st, exp)) if now <= *exp && st.len() == token.len() => {
+            st.bytes()
+                .zip(token.bytes())
+                .fold(0u8, |a, (x, y)| a | (x ^ y))
+                == 0
+        }
+        _ => false,
+    };
+    if !valid {
+        if guard.as_ref().map(|(_, exp)| now > *exp).unwrap_or(false) {
+            *guard = None;
+        }
+        return false;
+    }
+    *guard = None;
+    drop(guard);
+    let ex: String =
+        sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ADMIN_USER_IDS'")
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+    let mut ids: Vec<String> = ex
+        .split(',')
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .collect();
+    if !ids.contains(&user.id.to_string()) {
+        ids.push(user.id.to_string());
+    }
+    let _ = sqlx::query("INSERT INTO app_settings (key, val) VALUES ('ADMIN_USER_IDS', ?) ON CONFLICT(key) DO UPDATE SET val = excluded.val").bind(ids.join(",")).execute(&state.db).await;
+    let _ = sqlx::query("UPDATE users SET email_verified = 1 WHERE id = ?")
+        .bind(user.id)
+        .execute(&state.db)
+        .await;
+    true
+}
+async fn consume_admin_claim_from_headers(
+    state: &AppState,
+    user: &AuthUser,
+    headers: &HeaderMap,
+) -> bool {
+    if let Some(ck) = headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+    {
+        for part in ck.split(';') {
+            if let Some(tok) = part.trim().strip_prefix("admin_claim_token=")
+                && try_consume_admin_claim(state, user, tok.trim()).await
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+async fn generate_admin_invite_link(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !is_root_owner(&state.db, &user).await {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let tok = security::generate_admin_claim_token();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    *state.admin_claim.write().await = Some((tok.clone(), now + 900));
+    let url = format!("/portfolio/admin/claim/{}", tok);
+    println!(
+        "[ADMIN] Generated 15-min Admin Invite URL by {}: {}",
+        user.email, url
+    );
+    Json(serde_json::json!({ "url": url })).into_response()
+}
+async fn list_delegated_admins(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !is_root_owner(&state.db, &user).await {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let raw: String =
+        sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ADMIN_USER_IDS'")
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+    let mut out = Vec::new();
+    for id in raw.split(',').filter_map(|v| v.trim().parse::<i64>().ok()) {
+        if id == user.id {
+            continue;
+        }
+        if let Ok(Some((uid, em, nm, prov))) = sqlx::query_as::<_, (i64, String, String, String)>(
+            "SELECT id, email, name, provider FROM users WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await
+        {
+            out.push(serde_json::json!({ "id": uid, "email": em, "name": nm, "provider": prov }));
+        }
+    }
+    Json(out).into_response()
+}
+async fn revoke_delegated_admin(
+    State((state, _)): State<(AppState, u64)>,
+    axum::extract::Path(target_id): axum::extract::Path<i64>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !is_root_owner(&state.db, &user).await {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if target_id == user.id {
+        return (StatusCode::BAD_REQUEST, "Cannot revoke root owner.").into_response();
+    }
+    let raw: String =
+        sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ADMIN_USER_IDS'")
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+    let kept: Vec<String> = raw
+        .split(',')
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && v.parse::<i64>().ok() != Some(target_id))
+        .collect();
+    let _ = sqlx::query("INSERT INTO app_settings (key, val) VALUES ('ADMIN_USER_IDS', ?) ON CONFLICT(key) DO UPDATE SET val = excluded.val").bind(kept.join(",")).execute(&state.db).await;
+    StatusCode::NO_CONTENT.into_response()
+}
+async fn claim_admin_access(
+    State((state, _)): State<(AppState, u64)>,
+    axum::extract::Path(token): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let valid = {
+        let g = state.admin_claim.read().await;
+        match g.as_ref() {
+            Some((st, exp)) if now <= *exp && st.len() == token.len() => {
+                st.bytes()
+                    .zip(token.bytes())
+                    .fold(0u8, |a, (x, y)| a | (x ^ y))
+                    == 0
+            }
+            _ => false,
+        }
+    };
+    if !valid {
+        return (
+            StatusCode::GONE,
+            "Admin claim link is invalid, expired, or has already been used.",
+        )
+            .into_response();
+    }
+    if let Some(user) = current_user(&state.db, &headers).await
+        && user.provider != "demo"
+        && try_consume_admin_claim(&state, &user, &token).await
+    {
+        return (
+            StatusCode::SEE_OTHER,
+            [
+                (axum::http::header::LOCATION, "/portfolio"),
+                (
+                    axum::http::header::SET_COOKIE,
+                    "admin_claim_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+                ),
+            ],
+        )
+            .into_response();
+    }
+    let ck = format!(
+        "admin_claim_token={}; Path=/; Max-Age=900; HttpOnly; SameSite=Lax",
+        token
+    );
+    let mut resp = (
+        StatusCode::SEE_OTHER,
+        [(
+            axum::http::header::LOCATION,
+            "/portfolio?admin_claim=1".to_string(),
+        )],
+    )
+        .into_response();
+    resp.headers_mut()
+        .append(axum::http::header::SET_COOKIE, ck.parse().unwrap());
+    resp.headers_mut().append(
+        axum::http::header::SET_COOKIE,
+        "session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+            .parse()
+            .unwrap(),
+    );
+    resp
 }
 
 async fn send_email_verification_code(
@@ -348,8 +586,35 @@ async fn main() -> anyhow::Result<()> {
         prices: Arc::new(RwLock::new(HashMap::new())),
         prev_closes: Arc::new(RwLock::new(HashMap::new())),
         price_tx,
+        admin_claim: Arc::new(RwLock::new(None)),
     };
 
+    let has_admin: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE provider != 'demo'")
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or((0,));
+    if has_admin.0 == 0 {
+        let tok = security::generate_admin_claim_token();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        *state.admin_claim.write().await = Some((tok.clone(), now + 900));
+        let bu = std::env::var("PUBLIC_BASE_URL")
+            .unwrap_or_else(|_| "http://localhost:8083".to_string());
+        let cu = format!("{}/portfolio/admin/claim/{}", bu.trim_end_matches('/'), tok);
+        println!(
+            "[ADMIN] One-time Admin Claim URL (expires in 15 min): {}",
+            cu
+        );
+        if let Ok(to) = std::env::var("ADMIN_EMAIL")
+            && !to.trim().is_empty()
+        {
+            tokio::spawn(async move {
+                let _ = security::send_admin_claim_email(&to, &cu).await;
+            });
+        }
+    }
     tokio::spawn(run_price_poller(state.clone(), poll_interval_secs));
 
     let app = build_router(state, poll_interval_secs);
@@ -1056,8 +1321,14 @@ async fn archive_and_close_holding(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64;
-    sqlx::query("INSERT INTO closed_trades (user_id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(row.user_id).bind(&row.symbol).bind(&row.asset_type).bind(&row.side).bind(&row.currency)
+    let pf_id: Option<i64> = sqlx::query_scalar("SELECT portfolio_id FROM holdings WHERE id = ?")
+        .bind(row.id)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten();
+    sqlx::query("INSERT INTO closed_trades (user_id, portfolio_id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(row.user_id).bind(pf_id).bind(&row.symbol).bind(&row.asset_type).bind(&row.side).bind(&row.currency)
         .bind(&row.quantity).bind(&row.avg_buy_price).bind(exit_price.to_string()).bind(val.unrealized_pnl.to_string()).bind(format!("DEMO:{reason}")).bind(now)
         .execute(db).await?;
     sqlx::query("DELETE FROM holdings WHERE id = ? AND user_id = ?")
@@ -1359,6 +1630,7 @@ async fn auth_me(
 }
 async fn auth_register(
     State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
     Json(input): Json<RegisterInput>,
 ) -> impl IntoResponse {
     use argon2::{Argon2, PasswordHasher};
@@ -1410,13 +1682,22 @@ async fn auth_register(
     let Ok(token) = create_session(&state.db, user_id).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Session failed.").into_response();
     };
-    let mut resp = Json(AuthUser {
+    let au = AuthUser {
         id: user_id,
         email,
         name,
         provider: "email".into(),
-    })
-    .into_response();
+    };
+    let cl = consume_admin_claim_from_headers(&state, &au, &headers).await;
+    let mut resp = Json(au).into_response();
+    if cl {
+        resp.headers_mut().append(
+            SET_COOKIE,
+            "admin_claim_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+                .parse()
+                .unwrap(),
+        );
+    }
     resp.headers_mut().insert(
         SET_COOKIE,
         make_session_cookie(&token, SESSION_IDLE_TTL_SECS)
@@ -1425,7 +1706,7 @@ async fn auth_register(
     );
     resp
 }
-async fn seed_demo_portfolio(state: &AppState, user_id: i64) {
+async fn seed_demo_portfolio(state: &AppState, user_id: i64, portfolio_id: Option<i64>) {
     let _ = sqlx::query("DELETE FROM holdings WHERE user_id = ? AND trigger_dir = 'DEMO_SAMPLE'")
         .bind(user_id)
         .execute(&state.db)
@@ -1437,104 +1718,45 @@ async fn seed_demo_portfolio(state: &AppState, user_id: i64) {
             .await;
 
     let sample_holdings = [
-        (
-            "AAPL",
-            "Stock",
-            "LONG",
-            "8",
-            "218.50",
-            "USD",
-            Some("195.00"),
-            Some("265.00"),
-        ),
-        (
-            "NVDA",
-            "Stock",
-            "LONG",
-            "12",
-            "128.40",
-            "USD",
-            Some("110.00"),
-            Some("165.00"),
-        ),
-        (
-            "ASML.AS",
-            "Stock",
-            "LONG",
-            "1.5",
-            "1150.00",
-            "EUR",
-            None,
-            Some("1450.00"),
-        ),
-        (
-            "EURUSD",
-            "Forex",
-            "LONG",
-            "0.05",
-            "1.0820",
-            "USD",
-            Some("1.0500"),
-            Some("1.1350"),
-        ),
-        (
-            "BTC-USD",
-            "Crypto",
-            "LONG",
-            "0.08",
-            "58500.00",
-            "USD",
-            Some("49000.00"),
-            Some("75000.00"),
-        ),
-        (
-            "^GSPC",
-            "Index",
-            "LONG",
-            "2",
-            "5790.00",
-            "USD",
-            Some("5400.00"),
-            Some("6400.00"),
-        ),
+        ("AAPL", "Stock", "LONG", "8", "218.50", "USD", true),
+        ("NVDA", "Stock", "LONG", "12", "128.40", "USD", true),
+        ("ASML.AS", "Stock", "LONG", "1.5", "1150.00", "EUR", false),
+        ("EURUSD", "Forex", "LONG", "0.05", "1.0820", "USD", true),
+        ("BTC-USD", "Crypto", "LONG", "0.08", "58500.00", "USD", true),
+        ("^GSPC", "Index", "LONG", "2", "5790.00", "USD", true),
     ];
-
-    for (sym, atype, side, qty, px, ccy, sl, tp) in sample_holdings {
-        let _ = sqlx::query(
-            "INSERT INTO holdings (user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', 'DEMO_SAMPLE', ?, ?)",
-        )
-        .bind(user_id)
-        .bind(sym)
-        .bind(atype)
-        .bind(qty)
-        .bind(px)
-        .bind(ccy)
-        .bind(side)
-        .bind(sl)
-        .bind(tp)
-        .execute(&state.db)
-        .await;
-
+    for (sym, atype, side, qty, fallback_px, ccy, has_sl) in sample_holdings {
         let parsed_atype = match atype {
             "Forex" => AssetType::Forex,
             "Crypto" => AssetType::Crypto,
             "Index" => AssetType::Index,
             _ => AssetType::Stock,
         };
-        if let (Ok(d_px), Ok((live_px, live_vol, live_st))) = (
-            Decimal::from_str(px),
-            verify_asset_live(
-                sym,
-                &parsed_atype,
-                Decimal::from_str(px).unwrap_or(Decimal::ONE),
+        let fb = Decimal::from_str(fallback_px).unwrap_or(Decimal::ONE);
+        let (live_px, live_vol, live_st) = verify_asset_live(sym, &parsed_atype, fb)
+            .await
+            .unwrap_or((fb, None, Some("LIVE".to_string())));
+        let dp = if atype == "Forex" { 4 } else { 2 };
+        let entry_d = (live_px * Decimal::from_str("0.985").unwrap()).round_dp(dp);
+        let sl_opt = if has_sl {
+            Some(
+                (live_px * Decimal::from_str("0.90").unwrap())
+                    .round_dp(dp)
+                    .to_string(),
             )
-            .await,
-        ) {
-            let _ = d_px;
-            update_price_meta(state, sym, live_px, live_vol, live_st).await;
-        }
+        } else {
+            None
+        };
+        let tp_opt = Some(
+            (live_px * Decimal::from_str("1.15").unwrap())
+                .round_dp(dp)
+                .to_string(),
+        );
+        let _ = sqlx::query("INSERT INTO holdings (user_id, portfolio_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', 'DEMO_SAMPLE', ?, ?)")
+            .bind(user_id)
+            .bind(portfolio_id).bind(sym).bind(atype).bind(qty).bind(entry_d.to_string()).bind(ccy).bind(side).bind(sl_opt).bind(tp_opt).execute(&state.db).await;
+        update_price_meta(state, sym, live_px, live_vol, live_st).await;
     }
-
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -1582,6 +1804,8 @@ async fn seed_demo_portfolio(state: &AppState, user_id: i64) {
             "INSERT INTO closed_trades (user_id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(user_id)
+            .bind(portfolio_id)
+        .bind(portfolio_id)
         .bind(sym)
         .bind(atype)
         .bind(side)
@@ -1676,13 +1900,7 @@ async fn auth_demo_reset(
     let Some(user) = current_user(&state.db, &headers).await else {
         return (StatusCode::UNAUTHORIZED, "Sign in first.").into_response();
     };
-    if user.provider != "demo" {
-        return (
-            StatusCode::FORBIDDEN,
-            "Reset is only available in Demo Mode.",
-        )
-            .into_response();
-    }
+
     let prev: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM holdings WHERE user_id = ? AND trigger_dir = 'DEMO_SAMPLE'",
     )
@@ -1690,7 +1908,14 @@ async fn auth_demo_reset(
     .fetch_one(&state.db)
     .await
     .unwrap_or(0);
-    seed_demo_portfolio(&state, user.id).await;
+    let pf_id: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM portfolios WHERE user_id = ? ORDER BY id ASC LIMIT 1")
+            .bind(user.id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+    seed_demo_portfolio(&state, user.id, pf_id).await;
     let now_cnt: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM holdings WHERE user_id = ? AND trigger_dir = 'DEMO_SAMPLE'",
     )
@@ -1703,6 +1928,7 @@ async fn auth_demo_reset(
 
 async fn auth_login(
     State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
     Json(input): Json<LoginInput>,
 ) -> impl IntoResponse {
     use argon2::{Argon2, PasswordHash, PasswordVerifier};
@@ -1731,13 +1957,22 @@ async fn auth_login(
     let Ok(token) = create_session(&state.db, id).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Session failed.").into_response();
     };
-    let mut resp = Json(AuthUser {
+    let au = AuthUser {
         id,
         email: em,
         name,
         provider,
-    })
-    .into_response();
+    };
+    let cl = consume_admin_claim_from_headers(&state, &au, &headers).await;
+    let mut resp = Json(au).into_response();
+    if cl {
+        resp.headers_mut().append(
+            SET_COOKIE,
+            "admin_claim_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+                .parse()
+                .unwrap(),
+        );
+    }
     resp.headers_mut().insert(
         SET_COOKIE,
         make_session_cookie(&token, SESSION_IDLE_TTL_SECS)
@@ -1760,6 +1995,8 @@ struct AccountSummary {
     holdings_count: i64,
     trades_count: i64,
     is_admin: bool,
+    is_root_owner: bool,
+    smtp_configured: bool,
     email_verified: bool,
 }
 #[derive(Deserialize)]
@@ -2416,7 +2653,9 @@ async fn get_account(
             .fetch_one(&state.db)
             .await
             .unwrap_or(0);
+    let _ = consume_admin_claim_from_headers(&state, &user, &headers).await;
     let is_admin = is_first_admin(&state.db, &user).await;
+    let is_root_owner = is_root_owner(&state.db, &user).await;
     let email_verified =
         sqlx::query_scalar::<_, i64>("SELECT email_verified FROM users WHERE id = ?")
             .bind(user.id)
@@ -2438,6 +2677,11 @@ async fn get_account(
         holdings_count,
         trades_count,
         is_admin,
+        is_root_owner,
+        smtp_configured: !std::env::var("SMTP_HOST")
+            .unwrap_or_default()
+            .trim()
+            .is_empty(),
         email_verified,
     })
     .into_response()
@@ -2869,22 +3113,41 @@ async fn auth_google_callback(
     );
     resp
 }
-async fn index() -> impl IntoResponse {
+fn strip_html_block(mut html: String, start_tag: &str, end_tag: &str) -> String {
+    while let (Some(a), Some(b)) = (html.find(start_tag), html.find(end_tag))
+        && a < b
+    {
+        html.replace_range(a..b + end_tag.len(), "");
+    }
+    html
+}
+
+async fn index(State((state, _)): State<(AppState, u64)>, headers: HeaderMap) -> impl IntoResponse {
+    let user = current_user(&state.db, &headers).await;
+    let is_admin = match &user {
+        Some(u) => is_first_admin(&state.db, u).await,
+        None => false,
+    };
+    let is_owner = match &user {
+        Some(u) => is_root_owner(&state.db, u).await,
+        None => false,
+    };
+    let mut html = include_str!("index.html").to_string();
+    if !is_admin {
+        html = strip_html_block(html, "<!-- ADMIN_ONLY_START -->", "<!-- ADMIN_ONLY_END -->");
+    } else if !is_owner {
+        html = strip_html_block(html, "<!-- OWNER_ONLY_START -->", "<!-- OWNER_ONLY_END -->");
+    }
     (
-        [("Cache-Control", "no-store, must-revalidate")],
-        (
-            [(
+        [
+            (
                 axum::http::header::CACHE_CONTROL,
                 "no-store, no-cache, must-revalidate",
-            )],
-            (
-                [(
-                    axum::http::header::CACHE_CONTROL,
-                    "no-store, no-cache, must-revalidate",
-                )],
-                Html(include_str!("index.html")),
             ),
-        ),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::VARY, "Cookie"),
+        ],
+        Html(html),
     )
 }
 
@@ -2896,6 +3159,8 @@ async fn styles_css() -> impl IntoResponse {
                 axum::http::header::CACHE_CONTROL,
                 "no-store, no-cache, must-revalidate",
             ),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::VARY, "Cookie"),
         ],
         include_str!("styles.css"),
     )
@@ -2912,6 +3177,8 @@ async fn app_js() -> impl IntoResponse {
                 axum::http::header::CACHE_CONTROL,
                 "no-store, no-cache, must-revalidate",
             ),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::VARY, "Cookie"),
         ],
         include_str!("app.js"),
     )
@@ -3508,6 +3775,7 @@ struct SearchItem {
     asset_type: AssetType,
     currency: String,
     price: Option<Decimal>,
+    market_state: Option<String>,
 }
 
 fn map_cfd_index(up: &str) -> Option<&'static str> {
@@ -5765,7 +6033,7 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
         let c = client.clone();
         async move {
             let mkt = infer_market_tag(&sym, &at);
-            let (price, ccy) = match at {
+            let (price, ccy, market_state) = match at {
                 AssetType::Forex => {
                     let host = ["forex-data-feed", "swissquote", "com"].join(".");
                     let u = format!(
@@ -5783,14 +6051,17 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
                     } else {
                         None
                     };
-                    (px, sym[3..].to_string())
+                    (px, sym[3..].to_string(), Some("REGULAR".to_string()))
                 }
                 AssetType::Index => {
                     let t = map_cfd_index(&sym).unwrap_or(&sym);
                     let q = fetch_yahoo_quote(&c, t).await;
                     (
                         q.as_ref().map(|x| x.0),
-                        q.and_then(|x| x.4).unwrap_or_else(|| "USD".into()),
+                        q.as_ref()
+                            .and_then(|x| x.4.clone())
+                            .unwrap_or_else(|| "USD".into()),
+                        q.and_then(|x| x.2),
                     )
                 }
                 _ => {
@@ -5806,7 +6077,14 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
                     };
                     (
                         q.as_ref().map(|x| x.0),
-                        q.and_then(|x| x.4).unwrap_or_else(|| fallback_ccy.into()),
+                        q.as_ref()
+                            .and_then(|x| x.4.clone())
+                            .unwrap_or_else(|| fallback_ccy.into()),
+                        if matches!(at, AssetType::Crypto) {
+                            Some("REGULAR".to_string())
+                        } else {
+                            q.and_then(|x| x.2)
+                        },
                     )
                 }
             };
@@ -5816,6 +6094,7 @@ async fn search_symbols(Query(q): Query<SearchQuery>) -> Json<Vec<SearchItem>> {
                 asset_type: at,
                 currency: ccy,
                 price,
+                market_state,
             }
         }
     });
@@ -6108,6 +6387,110 @@ fn validate_sl_tp_direction(
     Ok(())
 }
 
+fn is_good_friday_utc(y: i32, m: u32, d: u32) -> bool {
+    let (a, b, c) = (y % 19, y / 100, y % 100);
+    let (d1, e) = (b / 4, b % 4);
+    let f = (b + 8) / 25;
+    let g = (b - f + 1) / 3;
+    let h = (19 * a + b - d1 - g + 15) % 30;
+    let (i, k) = (c / 4, c % 4);
+    let l = (32 + 2 * e + 2 * i - h - k) % 7;
+    let m_e = (a + 11 * h + 22 * l) / 451;
+    let month = ((h + l - 7 * m_e + 114) / 31) as u32;
+    let day = (((h + l - 7 * m_e + 114) % 31) + 1) as u32;
+    let (gf_m, gf_d) = if day > 2 {
+        (month, day - 2)
+    } else {
+        (3, 31 + day - 2)
+    };
+    m == gf_m && d == gf_d
+}
+
+fn utc_ymd_wday_mins() -> (i32, u32, u32, u32, u32) {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let days = secs.div_euclid(86_400);
+    let mins = (secs.rem_euclid(86_400) / 60) as u32;
+    let wday = ((days + 4).rem_euclid(7)) as u32; // 0=Sun..6=Sat
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64 + era * 400) as i32;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d, wday, mins)
+}
+
+fn is_bank_or_exchange_holiday(is_us_eq: bool) -> bool {
+    let (y, m, d, wday, _) = utc_ymd_wday_mins();
+    if (m == 1 && d == 1) || (m == 12 && d == 25) || is_good_friday_utc(y, m, d) {
+        return true;
+    }
+    if !is_us_eq {
+        return false;
+    }
+    let obs = |hm: u32, hd: u32| -> bool {
+        (m == hm && d == hd)
+            || (wday == 5 && m == hm && d + 1 == hd)
+            || (wday == 1 && m == hm && d > 1 && d - 1 == hd)
+    };
+    let nth_mon = |hm: u32, n: u32| -> bool { wday == 1 && m == hm && (d - 1) / 7 + 1 == n };
+    nth_mon(1, 3)
+        || nth_mon(2, 3)
+        || (wday == 1 && m == 5 && d + 7 > 31)
+        || obs(6, 19)
+        || obs(7, 4)
+        || nth_mon(9, 1)
+        || (wday == 4 && m == 11 && (d - 1) / 7 + 1 == 4)
+}
+
+fn check_market_session(
+    symbol: &str,
+    atype: &AssetType,
+    live_st: Option<&str>,
+) -> Result<(), &'static str> {
+    if matches!(atype, AssetType::Crypto) {
+        return Ok(());
+    }
+    let up = symbol.trim().to_uppercase();
+    let is_us_eq = matches!(atype, AssetType::Stock) && !up.contains('.') && !up.starts_with('^');
+    if is_bank_or_exchange_holiday(is_us_eq) {
+        return Err(
+            "Market is closed (Bank / Exchange Holiday) — immediate execution or close is unavailable until the next market open (no price guarantee). Set a Limit price away from market to queue a Pending order.",
+        );
+    }
+    let (_, _, _, wday, mins) = utc_ymd_wday_mins();
+    if matches!(atype, AssetType::Forex | AssetType::Index) {
+        if wday == 6 || (wday == 5 && mins >= 1320) || (wday == 0 && mins < 1320) {
+            return Err(
+                "Market is closed for the weekend — Forex & CFD Indices reopen Sunday 22:00 UTC. Set a Limit price to queue a Pending order.",
+            );
+        }
+        return Ok(());
+    }
+    if is_us_eq {
+        if wday == 0 || wday == 6 || !(870..1260).contains(&mins) {
+            return Err(
+                "US stock exchange is closed (Regular hours 14:30–21:00 UTC) — immediate execution or close cannot fill until the next market open (no price guarantee). Set a Limit price away from market to queue a Pending order.",
+            );
+        }
+        return Ok(());
+    }
+    if let Some(st) = live_st
+        && !st.eq_ignore_ascii_case("REGULAR")
+    {
+        return Err(
+            "Exchange is currently closed — immediate execution or close cannot fill until the next market open (no price guarantee). Set a Limit price away from market to queue a Pending order.",
+        );
+    }
+    Ok(())
+}
+
 async fn add_holding(
     State((state, _)): State<(AppState, u64)>,
     headers: HeaderMap,
@@ -6158,6 +6541,19 @@ async fn add_holding(
             Ok(v) => v,
             Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
         };
+    let is_pend_req = !live_px.is_zero()
+        && ((if input.avg_buy_price >= live_px {
+            input.avg_buy_price - live_px
+        } else {
+            live_px - input.avg_buy_price
+        }) / live_px)
+            > Decimal::new(5, 5);
+    if !input.quantity.is_zero()
+        && !is_pend_req
+        && let Err(msg) = check_market_session(&symbol, &input.asset_type, live_st.as_deref())
+    {
+        return (StatusCode::BAD_REQUEST, msg).into_response();
+    }
 
     let pid = resolve_portfolio_id(&state.db, user.id, input.portfolio_id).await;
     match sqlx::query(
@@ -6314,13 +6710,42 @@ async fn delete_holding(
     let Some(user) = current_user(&state.db, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    let meta: Option<(String, String, String, String, String, String)> = sqlx::query_as(
+        "SELECT symbol, side, quantity, avg_buy_price, currency, status FROM holdings WHERE id = ? AND user_id = ?",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
     match sqlx::query("DELETE FROM holdings WHERE id = ? AND user_id = ?")
         .bind(id)
         .bind(user.id)
         .execute(&state.db)
         .await
     {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Ok(res) => {
+            if res.rows_affected() > 0
+                && let Some((sym, side, qty, px, ccy, st)) = meta
+            {
+                let is_watch = qty.trim().parse::<f64>().unwrap_or(0.0) == 0.0;
+                let title = if st == "PENDING" {
+                    format!("Order Cancelled: {sym}")
+                } else if is_watch {
+                    format!("Watchlist Removed: {sym}")
+                } else {
+                    format!("Position Removed: {sym}")
+                };
+                let body = if is_watch {
+                    format!("{sym} removed from watchlist")
+                } else {
+                    format!("{side} {qty} {sym} @ {px} {ccy} removed")
+                };
+                push_notif(&state.db, user.id, "MANUAL", &sym, &title, &body).await;
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(err) => {
             eprintln!("Failed to delete holding {id}: {err}");
             (StatusCode::INTERNAL_SERVER_ERROR, "DB error").into_response()
@@ -6351,9 +6776,27 @@ async fn close_holding(
             .await;
         return StatusCode::OK.into_response();
     }
+    let live_st_cached = state
+        .prices
+        .read()
+        .await
+        .get(&row.symbol)
+        .and_then(|t| t.market_state.clone());
+    if let Err(msg) = check_market_session(
+        &row.symbol,
+        &parse_atype(&row.asset_type),
+        live_st_cached.as_deref(),
+    ) {
+        return (StatusCode::BAD_REQUEST, msg).into_response();
+    }
     let live = state.prices.read().await.get(&row.symbol).map(|t| t.price);
-    let Some(px) = inp.exit_price.filter(|p| *p > Decimal::ZERO).or(live) else {
-        return (StatusCode::BAD_REQUEST, "No live price").into_response();
+    let fb = Decimal::from_str(&row.avg_buy_price).unwrap_or(Decimal::ONE);
+    let px = match inp.exit_price.filter(|p| *p > Decimal::ZERO).or(live) {
+        Some(p) => p,
+        None => verify_asset_live(&row.symbol, &parse_atype(&row.asset_type), fb)
+            .await
+            .map(|(p, _, _)| p)
+            .unwrap_or(fb),
     };
     match archive_and_close_holding(&state.db, &row, px, "MANUAL").await {
         Ok(_) => {
@@ -7926,6 +8369,10 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/styles.css", get(styles_css))
         .route("/app.js", get(app_js))
         .route("/health", get(health))
+        .route("/admin/claim/{token}", get(claim_admin_access))
+        .route("/api/admin/claim-link", post(generate_admin_invite_link))
+        .route("/api/admin/admins", get(list_delegated_admins))
+        .route("/api/admin/admins/{id}", delete(revoke_delegated_admin))
         .route("/api/portfolio", get(get_portfolio))
         .route(
             "/api/portfolios",
@@ -8022,6 +8469,7 @@ mod tests {
             prices: Arc::new(RwLock::new(HashMap::new())),
             prev_closes: Arc::new(RwLock::new(HashMap::new())),
             price_tx,
+            admin_claim: Arc::new(RwLock::new(None)),
         };
         let app = build_router(state, 15);
 
@@ -8065,6 +8513,7 @@ mod tests {
             prices: Arc::new(RwLock::new(initial_prices)),
             prev_closes: Arc::new(RwLock::new(HashMap::new())),
             price_tx,
+            admin_claim: Arc::new(RwLock::new(None)),
         };
         let app = build_router(state, 15);
 
@@ -8251,6 +8700,7 @@ mod ledger_qa_tests {
             prices: Arc::new(RwLock::new(HashMap::new())),
             prev_closes: Arc::new(RwLock::new(HashMap::new())),
             price_tx: broadcast::channel(16).0,
+            admin_claim: Arc::new(RwLock::new(None)),
         };
         sqlx::query("INSERT INTO users (id, email, password_hash, provider, name) VALUES (10, 'qa@test.local', 'hash', 'local', 'QA')")
             .execute(&state.db).await.unwrap();
