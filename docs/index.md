@@ -59,3 +59,8 @@
 - `POST /portfolio/api/telemetry/page`: First-party section/sub-view beacon (`Hub`, `Trade`, `Analytics`, `Pulse`, `Docs`, `Settings`, `Cash Ledger`, `Instrument Chart`).
 - `PUT /portfolio/api/admin/api-keys`: Supports encrypted storage of `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` alongside market data keys (`FINNHUB_API_KEY`, `FMP_API_KEY`, `EODHD_API_KEY`).
 - `GET /portfolio/api/portfolio`: Broker-accurate `SHORT` equity valuation (`Cost Basis + Unrealized P&L`) and dedicated `#analytics-view` workspace (`P&L Contribution`, `30D Position Correlation Matrix`, `Risk Attribution`, and `S&P 500 / BTC Benchmark Curve`).
+
+## Recent Platform Updates (Dec 7, 2026)
+- **Analytics `My Analytics` | `Global Market` & Mobile/Tablet Polish:** Added live Global Market benchmark analytics (`S&P 500`, `Nasdaq 100`, `Nvidia`, `Bitcoin`, `Gold`, `EUR / USD`, `USD / JPY`) with human-readable labels, macro attribution KPIs, and responsive mobile/tablet grid & correlation scrolling.
+- **Order Ticket & Header Ergonomics:** Full-word `Commission`, 20s hover-pausing order breakdown in active user currency, site-matched `.pos`/`.neg` colors, drawer `−`/`+` steppers with dirty-state `Save Changes` lock, Dark Theme `Set alarm` modal, uniform `Hub | Trade | Analytics | Pulse` pills, and full `Margin Level` desktop / non-overlapping iPhone header.
+- **Admin Telemetry & 23-Check Playwright Smoke Suite:** Added `admin_telemetry_events` startup migration + `demo` login tracking and expanded `scripts/ui_smoke.py` to 23 global checks.

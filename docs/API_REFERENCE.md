@@ -76,3 +76,8 @@
 - `POST /portfolio/api/telemetry/page`: First-party section/sub-view beacon (`Hub`, `Trade`, `Analytics`, `Pulse`, `Docs`, `Settings`, `Cash Ledger`, `Instrument Chart`).
 - `PUT /portfolio/api/admin/api-keys`: Supports encrypted storage of `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` alongside market data keys (`FINNHUB_API_KEY`, `FMP_API_KEY`, `EODHD_API_KEY`).
 - `GET /portfolio/api/portfolio`: Broker-accurate `SHORT` equity valuation (`Cost Basis + Unrealized P&L`) and dedicated `#analytics-view` workspace (`P&L Contribution`, `30D Position Correlation Matrix`, `Risk Attribution`, and `S&P 500 / BTC Benchmark Curve`).
+
+## Analytics Global Market Scope, Demo Stop-Out & Telemetry Hardening (Dec 7, 2026)
+- `PUT /portfolio/api/account/profile`: Allows Live Demo sessions (`provider == "demo"`) to update `stopout_strategy` (`FIFO`, `LARGEST_MARGIN`, `LARGEST_LOSS`) for interactive margin liquidation testing while keeping profile identity locked.
+- `POST /portfolio/api/auth/demo`: Records cookieless `LOGIN` (`demo`) telemetry in `admin_telemetry_events` (excluding `x-ui-smoke` automated test probes) and initializes `admin_telemetry_events` on SQLite startup.
+- **Analytics `My Analytics` | `Global Market` & Responsive UI (`crates/server/src/app.js`, `styles.css`, `index.html`):** Added global market benchmark mode (`S&P 500`, `Nasdaq 100`, `Nvidia`, `Bitcoin`, `Gold`, `EUR / USD`, `USD / JPY`) with dynamic macro KPIs, site-matched `.pos`/`.neg` order preview pills, drawer `−`/`+` steppers with dirty-state `Save Changes` lock, Dark Theme `Set alarm` modal, and iPhone/Tablet responsive top bar (`Margin Level` desktop / two-row mobile `ML` header).

@@ -595,6 +595,8 @@ async fn main() -> anyhow::Result<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS price_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, symbol TEXT NOT NULL, asset_type TEXT NOT NULL DEFAULT 'Stock', direction TEXT NOT NULL DEFAULT 'ABOVE', target_price TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, triggered_at INTEGER, created_at INTEGER NOT NULL)").execute(&db).await.expect("price_alerts table");
     sqlx::query("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, symbol TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)").execute(&db).await.expect("notifications table");
     sqlx::query("CREATE TABLE IF NOT EXISTS cash_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL, entry_type TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', note TEXT NOT NULL DEFAULT '', occurred_at INTEGER NOT NULL)").execute(&db).await.expect("cash_ledger table");
+    sqlx::query("CREATE TABLE IF NOT EXISTS admin_telemetry_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT 'Local', city TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)").execute(&db).await.expect("admin_telemetry_events table");
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_admin_telemetry_created ON admin_telemetry_events (created_at, event_type)").execute(&db).await.expect("admin_telemetry_events idx");
     sqlx::query("ALTER TABLE holdings ADD COLUMN portfolio_id INTEGER")
         .execute(&db)
         .await
@@ -671,6 +673,28 @@ async fn main() -> anyhow::Result<()> {
     let addr = SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, port));
     println!("Listening on {}", addr);
     let listener = tokio::net::TcpListener::bind(addr).await?;
+    if std::env::var("SKIP_BOOT_SMOKE").as_deref() != Ok("1") {
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            if let Ok(out) = tokio::process::Command::new("python3")
+                .arg("scripts/ui_smoke.py")
+                .output()
+                .await
+            {
+                println!(
+                    "BOOT_UI_SMOKE status={} {}",
+                    out.status,
+                    String::from_utf8_lossy(&out.stdout).trim()
+                );
+                if !out.status.success() {
+                    eprintln!(
+                        "BOOT_UI_SMOKE_ERR: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    );
+                }
+            }
+        });
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
@@ -2017,7 +2041,10 @@ async fn seed_demo_portfolio(state: &AppState, user_id: i64, portfolio_id: Optio
     }
 }
 
-async fn auth_demo(State((state, _)): State<(AppState, u64)>) -> impl IntoResponse {
+async fn auth_demo(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     let mut rnd = [0u8; 6];
     rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut rnd);
     let hex_id: String = rnd.iter().map(|b| format!("{:02x}", b)).collect();
@@ -2051,6 +2078,9 @@ async fn auth_demo(State((state, _)): State<(AppState, u64)>) -> impl IntoRespon
     let Ok(token) = create_session(&state.db, user_id).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Session failed.").into_response();
     };
+    if headers.get("x-ui-smoke").is_none() {
+        log_telemetry(&state.db, &headers, "LOGIN", "demo").await;
+    }
     let mut resp = Json(AuthUser {
         id: user_id,
         email: demo_email,
@@ -2464,7 +2494,10 @@ async fn record_page_telemetry(
     let Some(u) = current_user(&state.db, &headers).await else {
         return StatusCode::NO_CONTENT;
     };
-    if u.email.starts_with("qa_") {
+    if u.email.starts_with("qa_")
+        || u.email.starts_with("ui_smoke_")
+        || headers.get("x-ui-smoke").is_some()
+    {
         return StatusCode::NO_CONTENT;
     }
     let pg: String = req.page.trim().chars().take(48).collect();
@@ -3021,11 +3054,31 @@ async fn update_account_profile(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     if user.provider == "demo" {
-        return (
-            StatusCode::FORBIDDEN,
-            "Demo account profile cannot be modified.",
-        )
-            .into_response();
+        let strat = match input
+            .stopout_strategy
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .to_uppercase()
+            .as_str()
+        {
+            "FIFO" => "FIFO",
+            "LARGEST_MARGIN" => "LARGEST_MARGIN",
+            "LARGEST_LOSS" => "LARGEST_LOSS",
+            _ => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "Demo account profile cannot be modified.",
+                )
+                    .into_response();
+            }
+        };
+        let _ = sqlx::query("UPDATE users SET stopout_strategy = ? WHERE id = ?")
+            .bind(strat)
+            .bind(user.id)
+            .execute(&state.db)
+            .await;
+        return Json(serde_json::json!({ "id": user.id, "name": user.name, "email": user.email, "stopout_strategy": strat })).into_response();
     }
     let clean_name: String = input.name.trim().chars().take(60).collect();
     if clean_name.is_empty() {

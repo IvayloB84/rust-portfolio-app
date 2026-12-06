@@ -177,7 +177,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
       </div>
     </div>
     <div class="hdr-circles" style="display:flex;align-items:center;gap:0.5rem">
-      <div class="ml-wrap" style="position:relative"><button type="button" id="top-ml-btn" onclick="toggleMarginDrawer(event)" title="Margin Level &amp; Liquidation Health" style="display:inline-flex;align-items:center;gap:0.32rem;height:34px;padding:0 0.65rem;border-radius:999px;border:1px solid rgba(148,163,184,0.32);background:rgba(15,23,42,0.55);color:#e2e8f0;font-size:0.76rem;font-weight:800;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums">ML —</button><div id="ml-dd" class="notif-dd" style="display:none;min-width:265px;padding:0.85rem;right:0"></div></div>
+      <div class="ml-wrap" style="position:relative"><button type="button" id="top-ml-btn" onclick="toggleMarginDrawer(event)" title="Margin Level &amp; Liquidation Health" style="display:inline-flex;align-items:center;gap:0.32rem;height:34px;padding:0 0.65rem;border-radius:999px;border:1px solid rgba(148,163,184,0.32);background:rgba(15,23,42,0.55);color:#e2e8f0;font-size:0.76rem;font-weight:800;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums"><span class="ml-desk-lbl">Margin Level </span><span class="ml-mob-lbl">ML </span>—</button><div id="ml-dd" class="notif-dd" style="display:none;min-width:265px;padding:0.85rem;right:0"></div></div>
       <button type="button" id="top-cash-btn" class="hdr-circle c-cash" data-tip="Cash &amp; Ledger" onclick="openCashModal()" aria-label="Cash &amp; Ledger"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></button>
       <div class="notif-wrap" style="position:relative"><button type="button" id="notif-bell-btn" class="hdr-circle c-notif" data-tip="Alerts &amp; Warnings" onclick="toggleNotifDrawer(event)" aria-label="Notifications"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span id="notif-badge" class="notif-badge" style="display:none">0</span></button><div id="notif-dd" class="notif-dd" style="display:none"></div></div>
       <div class="user-menu">
@@ -557,12 +557,18 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
         <strong style="font-size:1.15rem;color:#f8fafc;white-space:nowrap">Portfolio Risk &amp; Performance Analytics</strong><span style="font-size:0.78rem;color:#94a3b8">Exposure, attribution, P&amp;L contribution, 30D correlation &amp; benchmark return</span>
         
       </div>
-      <button type="button" class="acct-btn-sec" onclick="closeCreatePortfolioPage()" style="width:auto;padding:0.38rem 0.78rem;font-size:0.8rem">← Back to Trade</button>
+      <div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">
+        <div class="an-scope-bar">
+          <button type="button" class="pos-tab active" data-an-scope="mine" onclick="setAnalyticsScope('mine')" style="padding:0.28rem 0.65rem;font-size:0.78rem">My Analytics</button>
+          <button type="button" class="pos-tab" data-an-scope="global" onclick="setAnalyticsScope('global')" style="padding:0.28rem 0.65rem;font-size:0.78rem">Global Market</button>
+        </div>
+        <button type="button" class="acct-btn-sec" onclick="closeCreatePortfolioPage()" style="width:auto;padding:0.38rem 0.78rem;font-size:0.8rem">← Back to Trade</button>
+      </div>
     </div>
     <div id="an-body" class="an-grid">
       <div class="an-box">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;flex-wrap:wrap">
-          <span style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Allocation Breakdown</span>
+          <span id="an-alloc-title" style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Allocation Breakdown</span>
           <div style="display:flex;gap:0.28rem">
             <button type="button" class="pos-tab active" data-an-mode="type" onclick="setAnalyticsMode('type')" style="padding:0.28rem 0.62rem;font-size:var(--fs-sm)">Asset Class</button>
             <button type="button" class="pos-tab" data-an-mode="symbol" onclick="setAnalyticsMode('symbol')" style="padding:0.28rem 0.62rem;font-size:var(--fs-sm)">Symbol</button>
@@ -580,7 +586,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
       </div>
       <div class="an-box" style="grid-column:1 / -1">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem">
-          <span style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Unrealized P&amp;L Contribution by Position</span>
+          <span id="an-contrib-title" style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Unrealized P&amp;L Contribution by Position</span>
           <span id="an-contrib-sub" style="font-size:var(--fs-sm);color:#94a3b8">Winners vs. detractors in active portfolio</span>
         </div>
         <div id="an-contrib-bars" style="display:flex;flex-direction:column;gap:0.42rem"></div>
@@ -588,7 +594,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
       <div class="an-box" style="grid-column:1 / -1">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem">
           <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
-            <span style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Position Correlation Matrix (30D Returns)</span>
+            <span id="an-corr-title" style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Position Correlation Matrix (30D Returns)</span>
             <span id="an-corr-badge" style="font-size:var(--fs-sm);color:#94a3b8">Calculating...</span>
           </div>
           <span style="font-size:0.74rem;color:#94a3b8">-1.00 Hedge · 0.00 Uncorrelated · +1.00 Co-moving</span>
@@ -632,10 +638,10 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
     <select id="asset_type"><option value="Stock">Stock</option><option value="Forex">Forex</option><option value="Crypto">Crypto</option><option value="Index">Index</option></select>
     <select id="side"><option value="LONG">Long (Buy)</option><option value="SHORT">Short (Sell)</option></select>
     <select id="order_type" onchange="onOrderTypeChange()"><option value="MARKET">Market</option><option value="LIMIT">Limit</option><option value="STOP">Stop</option></select>
-    <input id="quantity" type="text" inputmode="decimal" placeholder="Quantity" required>
-    <input id="avg_buy_price" type="text" inputmode="decimal" placeholder="Entry / Limit (auto)">
-    <input id="stop_loss" type="text" inputmode="decimal" placeholder="Stop Loss (opt)">
-    <input id="take_profit" type="text" inputmode="decimal" placeholder="Take Profit (opt)" style="max-width:118px">
+    <input id="quantity" type="number" step="any" inputmode="decimal" placeholder="Quantity" required>
+    <input id="avg_buy_price" type="number" step="any" inputmode="decimal" placeholder="Entry / Limit (auto)">
+    <input id="stop_loss" type="number" step="any" inputmode="decimal" placeholder="Stop Loss (opt)">
+    <input id="take_profit" type="number" step="any" inputmode="decimal" placeholder="Take Profit (opt)" style="max-width:118px">
     <button id="add-btn" type="submit">Add</button>
     <button type="button" id="csv-open-btn" style="background:#1e293b;color:#0284c7;border:1px solid rgba(2,132,199,0.45)">↑ CSV</button>
   </form>
@@ -722,10 +728,10 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
           <div id="edit-calc-box" class="d-calc-card"></div>
           <div id="edit-side-wrap" style="display:none;margin-bottom:0.5rem"><label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Direction / Side<select id="edit-side"><option value="LONG">Long (Buy)</option><option value="SHORT">Short (Sell)</option></select></label></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">
-            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span><span id="edit-qty-lbl">Quantity</span> <strong style="color:#ef4444">*</strong></span><input id="edit-qty" type="text" inputmode="decimal" placeholder="Required (e.g. 1.0)" oninput="this.classList.remove('field-err');updateEditOrderPreview()"></label>
-            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span>Entry / Trigger Price <strong style="color:#ef4444">*</strong></span><input id="edit-px" type="text" inputmode="decimal" placeholder="Required" oninput="this.classList.remove('field-err');updateEditOrderPreview()"></label>
-            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Stop Loss (SL)<input id="edit-sl" type="text" inputmode="decimal" placeholder="Optional" oninput="this.classList.remove('field-err')"></label>
-            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Take Profit (TP)<input id="edit-tp" type="text" inputmode="decimal" placeholder="Optional" oninput="this.classList.remove('field-err')"></label>
+            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span><span id="edit-qty-lbl">Quantity</span> <strong style="color:#ef4444">*</strong></span><input id="edit-qty" type="number" step="any" inputmode="decimal" placeholder="Required (e.g. 1.0)" oninput="this.classList.remove('field-err');updateEditOrderPreview()"></label>
+            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span>Entry / Trigger Price <strong style="color:#ef4444">*</strong></span><input id="edit-px" type="number" step="any" inputmode="decimal" placeholder="Required" oninput="this.classList.remove('field-err');updateEditOrderPreview()"></label>
+            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Stop Loss (SL)<input id="edit-sl" type="number" step="any" inputmode="decimal" placeholder="Optional" oninput="this.classList.remove('field-err')"></label>
+            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Take Profit (TP)<input id="edit-tp" type="number" step="any" inputmode="decimal" placeholder="Optional" oninput="this.classList.remove('field-err')"></label>
           </div>
           <button type="button" id="edit-save" style="width:100%;margin-top:0.55rem;padding:0.55rem">Save Changes</button>
         </div>

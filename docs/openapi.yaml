@@ -301,3 +301,10 @@ paths:
       responses:
         "204":
           description: Recorded
+  /portfolio/api/account/profile:
+    put:
+      summary: Update user display name or stop-out liquidation strategy (FIFO, LARGEST_MARGIN, LARGEST_LOSS; demo sessions allowed for stopout_strategy)
+      tags: [Account]
+      responses:
+        "200":
+          description: Updated profile / stop-out strategy
