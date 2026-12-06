@@ -50,3 +50,12 @@
 
 ## Latest Backup Checkpoint (`2026-12-02`)
 - Snapshot ID: `xtb-swap-and-live-calendar-20261202` (`/home/$USER/backups/` + Cloudflare R2 `backups/2026/12/`)
+
+## Automated QA & Verification
+- Run `cargo test --workspace` and `python3 scripts/qa_e2e.py` (automatically executed by `bash start.sh`) — full test matrix documented in `QA_TESTS.md` and `QA_TESTS.pdf`.
+
+## Recent Platform Updates (Dec 6, 2026)
+- `GET /portfolio/api/admin/telemetry`: Admin-only cookieless, zero-IP 30-day usage analytics (registered users, 24h logins/views, 24-hour peak activity distribution, visited sections & sub-views, login methods, and Cloudflare/timezone country & city breakdown).
+- `POST /portfolio/api/telemetry/page`: First-party section/sub-view beacon (`Hub`, `Trade`, `Analytics`, `Pulse`, `Docs`, `Settings`, `Cash Ledger`, `Instrument Chart`).
+- `PUT /portfolio/api/admin/api-keys`: Supports encrypted storage of `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` alongside market data keys (`FINNHUB_API_KEY`, `FMP_API_KEY`, `EODHD_API_KEY`).
+- `GET /portfolio/api/portfolio`: Broker-accurate `SHORT` equity valuation (`Cost Basis + Unrealized P&L`) and dedicated `#analytics-view` workspace (`P&L Contribution`, `30D Position Correlation Matrix`, `Risk Attribution`, and `S&P 500 / BTC Benchmark Curve`).

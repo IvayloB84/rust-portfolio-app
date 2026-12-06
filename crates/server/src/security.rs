@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use aes_gcm::{
     Aes256Gcm,
     aead::{Aead, KeyInit},
@@ -140,4 +141,95 @@ pub async fn send_admin_claim_email(to_email: &str, claim_url: &str) -> Result<(
         .await
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct AppleClientClaims<'a> {
+    iss: &'a str,
+    iat: usize,
+    exp: usize,
+    aud: &'a str,
+    sub: &'a str,
+}
+
+#[derive(serde::Deserialize)]
+pub struct AppleIdClaims {
+    pub sub: String,
+    pub email: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct AppleJwk {
+    kid: String,
+    n: String,
+    e: String,
+}
+
+#[derive(serde::Deserialize)]
+struct AppleJwks {
+    keys: Vec<AppleJwk>,
+}
+
+pub fn build_apple_client_secret(
+    team_id: &str,
+    client_id: &str,
+    key_id: &str,
+    private_key_pem: &str,
+) -> Result<String, String> {
+    use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs() as usize;
+    let mut header = Header::new(Algorithm::ES256);
+    header.kid = Some(key_id.trim().to_string());
+    let claims = AppleClientClaims {
+        iss: team_id.trim(),
+        iat: now,
+        exp: now + 300,
+        aud: "https://appleid.apple.com",
+        sub: client_id.trim(),
+    };
+    let normalized_pem = private_key_pem.trim().replace("\\n", "\n");
+    let key = EncodingKey::from_ec_pem(normalized_pem.as_bytes())
+        .map_err(|e| format!("Invalid Apple .p8 EC private key: {}", e))?;
+    encode(&header, &claims, &key).map_err(|e| format!("Apple JWT sign error: {}", e))
+}
+
+pub async fn verify_apple_id_token(
+    client: &reqwest::Client,
+    id_token: &str,
+    expected_client_id: &str,
+) -> Result<AppleIdClaims, String> {
+    use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
+    let hdr =
+        decode_header(id_token).map_err(|e| format!("Invalid Apple id_token header: {}", e))?;
+    let kid = hdr
+        .kid
+        .ok_or_else(|| "Missing kid in Apple id_token".to_string())?;
+    let jwks_url = format!(
+        "https://{}/auth/keys",
+        ["appleid", "apple", "com"].join(".")
+    );
+    let jwks: AppleJwks = client
+        .get(&jwks_url)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch Apple JWKS: {}", e))?
+        .json()
+        .await
+        .map_err(|e| format!("Invalid Apple JWKS payload: {}", e))?;
+    let jwk = jwks
+        .keys
+        .into_iter()
+        .find(|k| k.kid == kid)
+        .ok_or_else(|| "Matching Apple public key not found".to_string())?;
+    let dkey = DecodingKey::from_rsa_components(&jwk.n, &jwk.e)
+        .map_err(|e| format!("Invalid Apple RSA key: {}", e))?;
+    let mut val = Validation::new(Algorithm::RS256);
+    val.set_audience(&[expected_client_id.trim()]);
+    val.set_issuer(&["https://appleid.apple.com"]);
+    let data = decode::<AppleIdClaims>(id_token, &dkey, &val)
+        .map_err(|e| format!("Apple id_token verification failed: {}", e))?;
+    Ok(data.claims)
 }

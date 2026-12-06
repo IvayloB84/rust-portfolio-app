@@ -1,0 +1,25 @@
+# Automated QA & Test Suite Documentation
+
+## 1. Overview & Execution
+All test suites run automatically during build and deployment:
+- **Backend Rust Unit & Integration Tests (`cargo test --workspace`)**: 6 suites running against an isolated in-memory SQLite database and Axum router.
+- **Live Server End-to-End QA (`python3 scripts/qa_e2e.py`)**: 9 suites executed automatically on every server boot via `bash start.sh` against `http://127.0.0.1:8083` with automatic database cleanup.
+
+## 2. Rust Unit & Integration Suites (`crates/server/src/main.rs`)
+1. **`tests::test_health_endpoint`**: Verifies `/portfolio/health` returns HTTP `200 OK` and valid readiness payload.
+2. **`tests::test_add_and_fetch_portfolio`**: Validates creating positions, fetching portfolio snapshots, and JSON serialization.
+3. **`ledger_qa_tests::portfolio_qa_long_short_and_fx_calculations`**: Audits Long/Short unrealized P&L, USD-quoted FX conversion (`USDJPY`), and multi-currency aggregation.
+4. **`ledger_qa_tests::ledger_qa_validation_transfer_and_reversal`**: Enforces positive ledger amounts, atomic inter-portfolio transfers, and entry reversals.
+5. **`ledger_qa_tests::instrument_metrics_qa_fx_swap_dividend_and_volatility`**: Verifies daily overnight swap accrual (including 3× Wednesday rollover), dividend yield estimates, and volatility metrics.
+6. **`tests::multi_portfolio_isolation_transfers_and_closed_trades_qa`**: Verifies strict per-portfolio isolation, cumulative $50,000 USD deposit cap, transfer notifications, single-lot close isolation, and 24/7 server-side Margin Call (`<= 100%`) & Stop-Out (`<= 50%`) FIFO/Largest-Loss liquidation.
+
+## 3. End-to-End Live Server Suites (`scripts/qa_e2e.py`)
+1. **Suite 1 — Frontend Contract & Live Binary Freshness**: Confirms required DOM IDs (`#cash-bal`, `#trade-bp-bar`, `#an-donut`), two-click safety guards, and embedded `app.js` parity.
+2. **Suite 2 — Email Registration & Profile Persistence**: Registers test user, updates `stopout_strategy = FIFO`, and creates isolated portfolios.
+3. **Suite 3 — Google OAuth Session & Multi-Portfolio Ledger**: Validates OAuth user sessions and multi-portfolio cash deposits.
+4. **Suite 4 — $50,000 USD Deposit Cap & Cross-Currency Transfers**: Enforces cumulative $50k deposit limit, EUR conversion on cross-portfolio transfers, and isolated Sent/Received notifications.
+5. **Suite 5 — Multi-Asset Directional SL/TP & Margin Guards**: Validates live quotes and directional SL/TP rules across `AAPL` (Stock), `USDJPY` (Forex), `^GSPC` (Index), and `SOL-USD` (Crypto), plus overspend rejection.
+6. **Suite 6 — Separate Same-Symbol Order Rows & Closed Trades Archive**: Confirms multiple orders on the same ticker remain distinct rows and single-lot closes archive solely under the active portfolio.
+7. **Suite 7 — Custom Price Alerts CRUD**: Creates, lists, and deletes target price alerts via `/portfolio/api/alerts`.
+8. **Suite 8 — CSV Bulk Import & Demo Sandbox Isolation**: Tests CSV holdings import with duplicate skipping and enforces HTTP `403` withdrawal blocks on Demo accounts.
+9. **Suite 9 — Legacy Pre-Ledger Cash Preservation**: Ensures accounts created prior to cash-ledger migration retain post-ledger deposits without double-counting historical holdings.

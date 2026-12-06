@@ -221,3 +221,83 @@ paths:
       responses:
         "200":
           description: Demo session established
+  /portfolio/api/portfolios:
+    get:
+      summary: List user portfolios (up to 3)
+      responses:
+        "200":
+          description: Array of user portfolios
+    post:
+      summary: Create a new isolated portfolio
+      responses:
+        "201":
+          description: Created portfolio object
+  /portfolio/api/cash:
+    get:
+      summary: List cash ledger entries for active portfolio
+      parameters:
+        - in: query
+          name: portfolio_id
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Cash ledger entries
+    post:
+      summary: Record DEPOSIT, WITHDRAWAL, TRANSFER, DIVIDEND, or FEE ($50,000 USD account deposit cap)
+      responses:
+        "201":
+          description: Ledger entry created
+  /portfolio/api/alerts:
+    get:
+      summary: List active custom price alerts
+      responses:
+        "200":
+          description: Array of price alerts
+    post:
+      summary: Create ABOVE/BELOW target price alert
+      responses:
+        "201":
+          description: Alert created
+  /portfolio/api/notifications:
+    get:
+      summary: List portfolio-isolated executions, SL/TP triggers & transfer logs
+      parameters:
+        - in: query
+          name: portfolio_id
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Array of notifications
+  /portfolio/api/instrument:
+    get:
+      summary: Fetch instrument fundamentals, ETP leverage, historical performance & swap specs
+      parameters:
+        - in: query
+          name: symbol
+          schema: { type: string }
+      responses:
+        "200":
+          description: Instrument specs payload
+  /portfolio/api/account:
+    get:
+      summary: Get authenticated user profile, provider status & active sessions
+      responses:
+        "200":
+          description: Account details
+
+  /portfolio/api/admin/telemetry:
+    get:
+      summary: Get GDPR-safe 30-day admin traffic and usage telemetry
+      tags: [Admin]
+      responses:
+        '200':
+          description: Aggregated logins, peak hours, visited sections, and Cloudflare/TZ regions
+        '403':
+          description: Administrator access required
+  /portfolio/api/telemetry/page:
+    post:
+      summary: Record cookieless section/sub-view telemetry beacon
+      tags: [Telemetry]
+      responses:
+        '204':
+          description: Recorded
