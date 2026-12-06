@@ -290,14 +290,14 @@ paths:
       summary: Get GDPR-safe 30-day admin traffic and usage telemetry
       tags: [Admin]
       responses:
-        '200':
+        "200":
           description: Aggregated logins, peak hours, visited sections, and Cloudflare/TZ regions
-        '403':
+        "403":
           description: Administrator access required
   /portfolio/api/telemetry/page:
     post:
       summary: Record cookieless section/sub-view telemetry beacon
       tags: [Telemetry]
       responses:
-        '204':
+        "204":
           description: Recorded
