@@ -41,7 +41,7 @@ apiVersion: backstage.io/v1alpha1
 kind: Resource
 metadata:
   name: portfolio-sqlite-db
-  description: SQLite database in WAL mode (local.sqlite3 / k3s PVC) storing users, sessions, holdings, and closed_trades.
+  description: SQLite database in WAL mode (local.sqlite3 / k3s PVC) storing users, sessions, portfolios, holdings, closed_trades, cash_ledger, price_alerts, notifications, and broker_swap_rates, and admin_telemetry_events.
 spec:
   type: database
   lifecycle: production

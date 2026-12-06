@@ -55,3 +55,24 @@
 | `GET` / `POST` | `/portfolio/api/cash` | `{ portfolio_id, entry_type, amount, currency, note }` | List or record `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`, `DIVIDEND` & compute TWR %. |
 | `POST` | `/portfolio/api/cash/{id}/reverse` | — | Record an immutable audit reversal entry for a cash ledger transaction. |
 | `GET` / `PUT` | `/portfolio/api/admin/api-keys` | `{ finnhub_api_key?, fmp_api_key?, eodhd_api_key? }` | Admin-only masked status & AES-256-GCM encrypted SQLite `app_settings` storage. |
+
+## Multi-Portfolio Isolation, Price Alerts, Swap Table, Account & Admin Governance (Dec 2026)
+
+| Method | Path | Body / Params | Description |
+|---|---|---|---|
+| `GET` / `POST` / `DELETE` | `/portfolio/api/portfolios` (`/{id}`) | `{ name }` | Manage up to 3 isolated portfolios per account (`Main Portfolio`, etc.). |
+| `GET` | `/portfolio/api/trades` | `?base=EUR\|USD&portfolio_id=ID` | Portfolio-isolated closed trades (`CAST(closed_at AS INTEGER)`) with converted P&L. |
+| `GET` | `/portfolio/api/notifications` | `?portfolio_id=ID` | Portfolio-isolated order executions, SL/TP triggers & inter-portfolio transfer logs. |
+| `POST` | `/portfolio/api/notifications/read` | — | Mark unread notifications as read. |
+| `GET` / `POST` / `DELETE` | `/portfolio/api/alerts` (`/{id}`) | `{ symbol, asset_type, direction, target_price, note }` | Custom `ABOVE` / `BELOW` target price alerts evaluated on every live tick. |
+| `GET` | `/portfolio/api/instrument` | `?symbol=AAPL` | Full company/ETP/FX/Crypto metadata, 5+5 historical returns, dividends & trading sessions. |
+| `GET` / `POST` / `DELETE` | `/portfolio/api/swap-table/*` | PDF multipart upload | Weekly XTB Swap Points Table PDF parser & live swap schedule lookup. |
+| `GET` / `DELETE` | `/portfolio/api/account` | — | Retrieve full account profile/sessions or permanently delete account. |
+| `PUT` / `POST` | `/portfolio/api/account/profile`, `/password` | `{ name }`, `{ current_password, new_password }` | Update user profile or rotate Argon2id password. |
+| `POST` | `/portfolio/api/admin/claim` | `{ claim_token }` | One-time startup claim token promotion to Root Owner (`is_admin = 1`). |
+
+## Admin Telemetry & Analytics Endpoints (Dec 6, 2026)
+- `GET /portfolio/api/admin/telemetry`: Admin-only cookieless, zero-IP 30-day usage analytics (registered users, 24h logins/views, 24-hour peak activity distribution, visited sections & sub-views, login methods, and Cloudflare/timezone country & city breakdown).
+- `POST /portfolio/api/telemetry/page`: First-party section/sub-view beacon (`Hub`, `Trade`, `Analytics`, `Pulse`, `Docs`, `Settings`, `Cash Ledger`, `Instrument Chart`).
+- `PUT /portfolio/api/admin/api-keys`: Supports encrypted storage of `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` alongside market data keys (`FINNHUB_API_KEY`, `FMP_API_KEY`, `EODHD_API_KEY`).
+- `GET /portfolio/api/portfolio`: Broker-accurate `SHORT` equity valuation (`Cost Basis + Unrealized P&L`) and dedicated `#analytics-view` workspace (`P&L Contribution`, `30D Position Correlation Matrix`, `Risk Attribution`, and `S&P 500 / BTC Benchmark Curve`).
