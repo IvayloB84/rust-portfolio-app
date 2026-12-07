@@ -1,3 +1,4 @@
+import secrets
 #!/usr/bin/env python3
 import http.cookiejar, json, os, sqlite3, time, urllib.error, urllib.request
 
@@ -55,7 +56,7 @@ def run_suites():
         assert st_js == 200 and "Confirm Deposit?" in live_js and "Portfolio Exposure" in live_js, "Stale app.js in binary"
 
         # Suite 2: Email Auth Registration, Profile Update & Multi-Portfolio Creation
-        st, raw = req("POST", "/portfolio/api/auth/register", {"name": "QA Runner", "email": email, "password": "QaRunnerPassword123!"})
+        pw = secrets.token_urlsafe(24) + "A1!"; print(f"  [qa_e2e] temp user={email} password={pw}"); st, raw = req("POST", "/portfolio/api/auth/register", {"name": "QA Runner", "email": email, "password": pw})
         assert st in (200, 201), f"Register failed: {st} {raw}"
         assert req("PUT", "/portfolio/api/account/profile", {"name": "QA Updated", "stopout_strategy": "FIFO"})[0] == 200
         assert json.loads(req("GET", "/portfolio/api/account")[1]).get("stopout_strategy") == "FIFO"

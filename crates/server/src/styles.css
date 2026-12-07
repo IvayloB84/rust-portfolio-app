@@ -410,7 +410,8 @@
   html.light-theme th,html.light-theme td{border-bottom-color:#e2e8f0!important;color:#0f172a!important}
   html.light-theme #top-portfolios-btn,html.light-theme #new-pf-btn{background:#eff6ff!important;color:#3b82f6!important;border-color:rgba(2,132,199,0.45)!important}
   html.light-theme #user-btn{background:#eff6ff!important;color:#3b82f6!important;border-color:rgba(2,132,199,0.5)!important}
-  html.light-theme #detail-box #d-back,html.light-theme #detail-box #d-info-btn,html.light-theme #detail-box #d-fav-btn:not(.active),html.light-theme #detail-box #d-full-btn:not(.active),html.light-theme #detail-box #drawer-btn,html.light-theme #detail-box #new-pos-btn,html.light-theme #detail-box button#edit-save,html.light-theme .pos-bar button,html.light-theme #user-dd button:not(#logout-btn),html.light-theme #pos-more-btn,html.light-theme .pos-tab,html.light-theme .xtb-pill,html.light-theme #dots-btn,html.light-theme #h-back,html.light-theme #hist-bg button:not(.del),html.light-theme #news-bg button,html.light-theme #d-news-wrap button,html.light-theme #macro-news-list button,html.light-theme #news-modal-list button,html.light-theme #csv-open-btn,html.light-theme #macro-news-wrap button,html.light-theme #analytics-wrap button:not(.active),html.light-theme #macro-news-restore button,html.light-theme .acct-btn-sec{background:#ffffff!important;color:#202124!important;border-color:#dadce0!important}
+  html.light-theme #detail-box #d-back,html.light-theme #detail-box #d-alert-btn,
+html.light-theme #detail-box #d-info-btn,html.light-theme #detail-box #d-fav-btn:not(.active),html.light-theme #detail-box #d-full-btn:not(.active),html.light-theme #detail-box #drawer-btn,html.light-theme #detail-box button#edit-save,html.light-theme .pos-bar button,html.light-theme #user-dd button:not(#logout-btn),html.light-theme #pos-more-btn,html.light-theme .pos-tab,html.light-theme .xtb-pill,html.light-theme #dots-btn,html.light-theme #h-back,html.light-theme #hist-bg button:not(.del),html.light-theme #news-bg button,html.light-theme #d-news-wrap button,html.light-theme #macro-news-list button,html.light-theme #news-modal-list button,html.light-theme #csv-open-btn,html.light-theme #macro-news-wrap button,html.light-theme #analytics-wrap button:not(.active),html.light-theme #macro-news-restore button,html.light-theme .acct-btn-sec{background:#ffffff!important;color:#202124!important;border-color:#dadce0!important}
   html.light-theme html.light-theme #detail-box #dca-toggle,html.light-theme #detail-box #d-full-btn.active{background:#fef3c7!important;color:#b45309!important;border-color:#f59e0b!important}
   html.light-theme #logout-btn{background:#fee2e2!important;color:#b91c1c!important;border-color:#fca5a5!important}
   #detail-box #close-pos-btn[data-armed="1"]{background:#dc2626!important;color:#ffffff!important;border-color:#b91c1c!important}
@@ -747,7 +748,7 @@ html.light-theme .swap-warn-x{border-color:#cbd5e1!important;color:#475569!impor
 .toast-stack{position:fixed;right:1rem;bottom:1rem;display:flex;flex-direction:column;gap:0.5rem;z-index:2700;max-width:min(350px,92vw)}
 .toast-card{background:#0f172a;border:1px solid #334155;border-left:4px solid #0284c7;color:#f8fafc;padding:0.65rem 0.85rem;border-radius:0.6rem;box-shadow:0 12px 28px rgba(0,0,0,0.4);font-size:0.82rem}
 .toast-card.t-sl{border-left-color:#ef4444}.toast-card.t-tp,.toast-card.t-open{border-left-color:#10b981}
-html.light-theme .hdr-circle.c-notif,html.light-theme #d-alert-btn{background:#f1f5f9!important;border-color:#cbd5e1!important;color:#0f172a!important}
+html.light-theme .hdr-circle.c-notif{background:#f1f5f9!important;border-color:#cbd5e1!important;color:#0f172a!important}
 html.light-theme .notif-badge{border-color:#ffffff}
 html.light-theme .notif-dd,html.light-theme .toast-card{background:#ffffff;border-color:#cbd5e1;color:#0f172a}
 html.light-theme .notif-dd-hdr{color:#0f172a}
@@ -839,7 +840,10 @@ html.light-theme #detail-box .d-stat { background: #ffffff !important; border: 1
 html.light-theme #detail-box .d-stat small { color: #334155 !important; }
 html.light-theme #detail-box .d-stat strong, html.light-theme #detail-box .d-stat > div { color: #0f172a !important; }
 
-.d-act-new { padding: 0.64rem 0.7rem !important; font-size: 0.9rem !important; font-weight: 600 !important; border-radius: 0.55rem !important; background: #1e293b !important; color: #f8fafc !important; border: 1px solid #475569 !important; display: flex; justify-content: center; align-items: center; gap: 0.35rem; }
+.d-act-new { padding: 0.64rem 0.7rem !important; font-size: 0.9rem !important; font-weight: 700 !important; border-radius: 0.55rem !important; background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%) !important; color: #ffffff !important; border: 1px solid #0284c7 !important; box-shadow: none !important; display: flex; justify-content: center; align-items: center; gap: 0.35rem; }
+.d-act-new.solo-cta { padding: 0.72rem 0.9rem !important; font-size: 0.94rem !important; letter-spacing: 0.01em; box-shadow: 0 4px 14px rgba(2, 132, 199, 0.28) !important; }
+.d-act-new.solo-cta:hover { filter: brightness(1.06); box-shadow: 0 6px 18px rgba(2, 132, 199, 0.36) !important; }
+.d-act-new.solo-cta:active { transform: translateY(1px); }
 .d-act-mod { padding: 0.64rem 0.7rem !important; font-size: 0.9rem !important; font-weight: 600 !important; border-radius: 0.55rem !important; background: #1e293b !important; color: #f8fafc !important; border: 1px solid #475569 !important; display: flex; justify-content: center; align-items: center; gap: 0.35rem; }
 #detail-box button#edit-save { padding: 0.65rem 0.9rem !important; font-size: 0.92rem !important; font-weight: 600 !important; border-radius: 0.55rem !important; background: #1e293b !important; color: #f8fafc !important; border: 1px solid #475569 !important; }
 #detail-box button#edit-save:hover { background: #334155 !important; }
@@ -982,6 +986,7 @@ html.light-theme textarea:focus {
 
 /* Tier 1: Default & Navigation Buttons (#ffffff / #f1f3f4) */
 html.light-theme #detail-box #d-back,
+html.light-theme #detail-box #d-alert-btn,
 html.light-theme #detail-box #d-info-btn,
 html.light-theme #detail-box #d-fav-btn:not(.active),
 html.light-theme #detail-box #d-full-btn:not(.active),
@@ -1015,6 +1020,7 @@ html.light-theme [id*="srch-all"] button {
   border: 1px solid #dadce0 !important;
 }
 html.light-theme #detail-box #d-back:hover,
+html.light-theme #detail-box #d-alert-btn:hover,
 html.light-theme #detail-box #d-info-btn:hover,
 html.light-theme #detail-box #d-fav-btn:not(.active):hover,
 html.light-theme #detail-box #d-full-btn:not(.active):hover,
@@ -1187,3 +1193,15 @@ html.light-theme .step-btn:hover{background:rgba(26,115,232,0.14)!important;colo
   html.light-theme #top-ml-btn.ml-ok{color:#15803d!important;border-color:#86efac!important;background:#f0fdf4!important}
   html.light-theme #top-ml-btn.ml-warn{color:#b45309!important;border-color:#fcd34d!important;background:#fffbeb!important}
   html.light-theme #top-ml-btn.ml-crit{color:#dc2626!important;border-color:#fca5a5!important;background:#fef2f2!important}
+
+.trunc-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+
+.news-ftr { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-top: 0.32rem; border-top: 1px solid rgba(148,163,184,0.12); }
+.news-ftr-left { display: inline-flex; align-items: center; gap: 0.45rem; min-width: 0; font-size: 0.82rem; font-weight: 600; }
+.news-src-link { font-size: 0.75rem; font-weight: 700; color: #38bdf8; text-decoration: none; white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 680px) {
+  .news-ftr { border-top: none; padding-top: 0; }
+  .news-src-link { display: none !important; }
+  .news-pub-name { color: #38bdf8 !important; font-weight: 700 !important; }
+  .news-pub-name::after { content: ' ↗'; }
+}

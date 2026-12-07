@@ -159,27 +159,6 @@ function getInstrumentUtcSession(sym, atype) {
   if (wd === 6) return 'CLOSED';
   return (mins >= cfg.startMin && mins < cfg.endMin) ? 'REGULAR' : 'CLOSED';
 }
-function fmtMktStateBadge(st, atype, sym) {
-  const utcSess = getInstrumentUtcSession(sym, atype);
-  const s = utcSess || String(st || '').toUpperCase();
-  const isUsEq = atype === 'Stock' && sym && !String(sym).includes('.') && !String(sym).startsWith('^');
-  if (!s) return '';
-  const base = 'display:inline-flex;align-items:center;gap:0.42rem;padding:0.28rem 0.72rem;border-radius:0.5rem;font-size:0.82rem;font-weight:700;color:#0f172a;letter-spacing:0.01em;line-height:1.25;vertical-align:middle;';
-  const svgOpen = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="5" fill="rgba(22,163,74,0.2)"/><circle cx="6" cy="6" r="2.8" fill="#16a34a"/></svg>';
-  const svgExt = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="#d97706" stroke-width="1.9" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.5"/></svg>';
-  const svgClosed = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="#dc2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
-  if (s === 'REGULAR') {
-    return '<span style="' + base + 'background:#f0fdf4;border:1px solid #bbf7d0">' + svgOpen + '<span>Market Open' + (isUsEq ? ' · 14:30–21:00 UTC' : '') + '</span></span>';
-  }
-  if (s === 'PRE' || s === 'PREPRE') {
-    return '<span style="' + base + 'background:#fffbeb;border:1px solid #fde68a">' + svgExt + '<span>Pre-Market' + (isUsEq ? ' · 09:00–14:30 UTC' : '') + '</span></span>';
-  }
-  if (s === 'POST' || s === 'POSTPOST') {
-    return '<span style="' + base + 'background:#fffbeb;border:1px solid #fde68a">' + svgExt + '<span>After-Hours' + (isUsEq ? ' · 21:00–01:00 UTC' : '') + '</span></span>';
-  }
-  const lbl = s === 'HOLIDAY' ? 'Market Closed · Bank Holiday' : 'Market Closed';
-  return '<span style="' + base + 'background:#fef2f2;border:1px solid #fecaca">' + svgClosed + '<span>' + lbl + '</span></span>';
-}
 async function loadDelegatedAdmins() {
   const el = document.getElementById('owner-admins-list');
   if (!el) return;
@@ -380,8 +359,25 @@ function captureEditSnapshot() {
   _editSnap = getEditStateSnap();
   syncEditSaveDirty();
 }
+function hasRealInstrumentPosition(h) {
+  if (!h) return false;
+  if (!String(h.id || '').startsWith('__') && Number(h.quantity || 0) > 0 && String(h.status || '').toUpperCase() !== 'WATCH') return true;
+  const norm = String(h.symbol || '').trim().replace(/^[^A-Za-z0-9]+/, '').toUpperCase();
+  return Object.values(holdingsMap || {}).some(x =>
+    x && !String(x.id || '').startsWith('__') && Number(x.quantity || 0) > 0
+    && String(x.status || '').toUpperCase() !== 'WATCH'
+    && String(x.symbol || '').trim().replace(/^[^A-Za-z0-9]+/, '').toUpperCase() === norm
+  );
+}
 function setEditFields(h) {
   dcaMode = false;
+  const hasPos = hasRealInstrumentPosition(h);
+  const drwBtn = document.getElementById('drawer-btn');
+  const clsBtn = document.getElementById('close-pos-btn');
+  const npBtn = document.getElementById('new-pos-btn');
+  if (drwBtn) drwBtn.style.display = hasPos ? '' : 'none';
+  if (clsBtn) clsBtn.style.display = hasPos ? '' : 'none';
+  if (npBtn) { npBtn.style.gridColumn = hasPos ? '' : '1 / -1'; npBtn.classList.toggle('solo-cta', !hasPos); }
   const isOpen = (h.status || 'OPEN') === 'OPEN';
   document.getElementById('edit-title').textContent = isOpen ? 'Edit SL / TP' : 'Modify Pending Order';
   document.getElementById('dca-toggle').textContent = '+ New Position';
@@ -458,7 +454,11 @@ function enterNewPosMode() {
   const qLbl = document.getElementById('edit-qty-lbl'); if (qLbl) qLbl.textContent = activeHolding.asset_type === 'Forex' ? 'Volume' : 'Quantity';
   document.getElementById('edit-title').textContent = 'New Position (' + String(activeHolding.symbol || '').replace(/^[^A-Z0-9]+/i, '') + ')';
   const dSub = document.getElementById('drawer-sub'); if (dSub) dSub.textContent = 'New Order / Position on ' + String(activeHolding.symbol || '').replace(/^[^A-Z0-9]+/i, '');
-  document.getElementById('dca-toggle').textContent = 'Back to Current';
+  const dcaTog = document.getElementById('dca-toggle');
+  if (dcaTog) {
+    dcaTog.textContent = 'Back to Current';
+    dcaTog.style.display = hasRealInstrumentPosition(activeHolding) ? '' : 'none';
+  }
   const npb = document.getElementById('new-pos-btn'); if (npb) npb.textContent = 'Editing New';
   const sw = document.getElementById('edit-side-wrap'); if (sw) { sw.style.display = 'block'; document.getElementById('edit-side').value = activeHolding.side || 'LONG'; }
   qEl.disabled = false; pEl.disabled = false; qEl.style.opacity = '1'; pEl.style.opacity = '1';
@@ -588,7 +588,7 @@ document.getElementById('close-pos-btn').onclick = async function() {
     await load();
   }, 650);
 };
-function closeDetail() { window.calShownMap = {}; window.calShowPassedMap = {};
+function closeDetail() { try { sessionStorage.removeItem('ui_detail'); } catch (_) {} window.calShownMap = {}; window.calShowPassedMap = {};
   const bg0 = document.getElementById('detail-bg'), btn0 = document.getElementById('d-full-btn');
   document.documentElement.style.overflow = ''; document.body.style.overflow = '';
   if (bg0) bg0.classList.remove('full-view');
@@ -940,53 +940,6 @@ function openHowToGuide(tab) { if (tab) window._htTab = tab;
     '</div>' + DOCS_SECTIONS.filter(s => t === 'all' || s.cat === t).map(s => '<div class="ht-sec"><h4>' + s.title + '</h4>' + s.body + '</div>').join('');
   bg.style.display = 'flex';
 }
-function _oldOpenHowToGuide() {
-  const ud = document.getElementById('user-dd'); if (ud) ud.style.display = 'none';
-  const bg = document.getElementById('howto-bg');
-  const body = document.getElementById('howto-body');
-  if (!bg || !body) return;
-  body.innerHTML =
-    '<div class="ht-sec"><h4>1. Placing an Order (Step-by-Step)</h4>' +
-      '<ol>' +
-        '<li><strong>Search Instrument:</strong> Type a ticker or company name in the Trade search bar (Stocks, ETFs, Forex pairs, CFD Indices, or Crypto).</li>' +
-        '<li><strong>Check Market Status:</strong> Review the live session notice beneath the search bar before submitting.</li>' +
-        '<li><strong>Choose Direction &amp; Size:</strong> Select <strong>Long (Buy)</strong> or <strong>Short (Sell)</strong> and enter your Quantity or Forex Volume (in lots).</li>' +
-        '<li><strong>Market vs. Pending Limit Order:</strong> Keep the live price for immediate execution during open hours, or enter a target <strong>Entry / Limit</strong> price away from the current price to queue a <strong>Pending</strong> order.</li>' +
-        '<li><strong>Risk Controls:</strong> Optionally add <strong>Stop Loss (SL)</strong> and <strong>Take Profit (TP)</strong>, then click <strong>Add</strong>.</li>' +
-      '</ol>' +
-    '</div>' +
-    '<div class="ht-sec"><h4>2. Trading Hours (UTC &amp; EET) &amp; Bank Holidays</h4>' +
-      '<div class="ht-sched">' +
-        '<div class="ht-sched-row"><div><strong>Crypto</strong> <span style="opacity:0.75">(BTC, ETH)</span></div><div class="ht-sched-times"><span class="ht-tbadge">UTC: 24/7/365</span><span class="ht-tbadge eet">EET: Always Open</span></div></div>' +
-        '<div class="ht-sched-row"><div><strong>Forex &amp; CFD Indices</strong></div><div class="ht-sched-times"><span class="ht-tbadge">UTC: Sun 22:00 – Fri 22:00</span><span class="ht-tbadge eet">EET: Mon 00:00 – Sat 00:00</span></div></div>' +
-        '<div class="ht-sched-row"><div><strong>US Stocks (Regular)</strong></div><div class="ht-sched-times"><span class="ht-tbadge">UTC: Mon–Fri 14:30 – 21:00</span><span class="ht-tbadge eet">EET: Mon–Fri 16:30 – 23:00</span></div></div>' +
-        '<div class="ht-sched-row"><div><strong>US Pre / After-Hours</strong></div><div class="ht-sched-times"><span class="ht-tbadge">UTC: 09:00–14:30 / 21:00–01:00</span><span class="ht-tbadge eet">EET: 11:00–16:30 / 23:00–03:00</span></div></div>' +
-      '</div>' +
-      '<p style="margin-top:0.65rem"><strong>Closed Markets &amp; Bank Holidays:</strong> During weekends, Pre/After-Hours, and exchange bank holidays (New Year, MLK Day, Presidents&apos; Day, Good Friday, Memorial Day, Juneteenth, July 4, Labor Day, Thanksgiving, Christmas), immediate market orders and closing open positions are disabled because market orders cannot execute until the next market open (price is not guaranteed). You can still queue <strong>Pending Limit orders</strong> 24/7.</p>' +
-    '</div>' +
-    '<div class="ht-sec"><h4>3. Managing, Modifying &amp; Closing Positions</h4>' +
-      '<ul>' +
-        '<li><strong>Instrument Detail View:</strong> Tap any row in Trade to open its interactive chart (with live Entry, SL, and TP lines), <strong>SELL | BID · SPREAD · BUY | ASK</strong> quick-trade bar, Catalysts &amp; Schedule, and the live <strong>Pre-Trade Risk-Reward &amp; Swap Calculator</strong>.</li>' +
-        '<li><strong>Closing Open Positions:</strong> Closing an active position during open hours settles at the live price, records realized P&amp;L in <strong>History &amp; Statistics</strong>, and triggers an execution alert.</li>' +
-        '<li><strong>Cancelling Pending Orders:</strong> Unfilled <strong>Pending</strong> orders can be cancelled anytime (even when markets are closed) without affecting your realized P&amp;L or win rate.</li>' +
-      '</ul>' +
-    '</div>' +
-    '<div class="ht-sec"><h4>4. Overnight Swaps, Dividends &amp; Multi-Currency</h4>' +
-      '<ul>' +
-        '<li><strong>Daily Overnight Swaps:</strong> Leveraged Forex and 24/5 CFD positions accrue daily Long or Short swap financing (with <strong>3× rollover on Wednesdays</strong>), while <strong>Crypto CFDs accrue 1× daily across all 7 nights</strong>.</li>' +
-        '<li><strong>Dividends:</strong> Dividend-paying stocks display projected annual dividend yield and payout estimates.</li>' +
-        '<li><strong>Currency Display:</strong> Switch between <strong>Default</strong>, <strong>EUR</strong>, and <strong>USD</strong> anytime in the top bar.</li>' +
-      '</ul>' +
-    '</div>' +
-    '<div class="ht-sec"><h4>5. Margin Level %, Margin Call (100%) &amp; Auto Stop-Out (50%)</h4>' +
-      '<ul>' +
-        '<li><strong>Margin Level Formula:</strong> <code>Margin Level (%) = (Equity ÷ Used Margin) × 100</code>, displayed live on the Trade Buying Power ribbon (Forex 1:30 = 3.33% margin, Indices 1:20 = 5% margin).</li>' +
-        '<li><strong>Margin Call (≤ 100%):</strong> Triggers an amber <strong>MARGIN CALL</strong> warning badge and alert when Equity falls to or below Used Margin.</li>' +
-        '<li><strong>Automatic Stop-Out (≤ 50%):</strong> Automatically liquidates open positions at live market price until Margin Level recovers above 50%, using your selected strategy in <strong>Account &amp; Settings</strong> (<strong>Largest Loss First</strong> [default], <strong>FIFO</strong>, or <strong>Largest Margin First</strong>).</li>' +
-      '</ul>' +
-    '</div>';
-  bg.style.display = 'flex';
-}
 async function openDetail(id) {
   if (!window._skipNextChartFetch) trackPageView('Instrument Chart');
   if (window._sheetClosedTs && (Date.now() - window._sheetClosedTs) < 280) return;
@@ -995,9 +948,10 @@ async function openDetail(id) {
   const prevTop = dbg ? dbg.scrollTop : 0;
   const sameTickerOpen = Boolean(dbg && dbg.classList.contains('open') && activeHolding && activeHolding.symbol === h.symbol);
   activeHolding = h; window.activePrevClose = 0;
+  try { sessionStorage.setItem('ui_detail', JSON.stringify({ id: h.id, symbol: h.symbol, name: h.name || '', asset_type: h.asset_type || 'Stock', currency: h.currency || 'USD', current_price: h.current_price ?? null })); } catch (_) {}
   setEditFields(h); toggleEditDrawer(false);
   document.getElementById('detail-bg').classList.add('open'); document.documentElement.style.overflow = 'hidden'; document.body.style.overflow = 'hidden';
-  document.getElementById('d-sym').textContent = fmtInstrumentLabel(h.symbol, h.name); syncDetailFavBtn(); if (typeof syncFavoritesFromServer === 'function') syncFavoritesFromServer().then(syncDetailFavBtn); const cpBtn = document.getElementById('close-pos-btn'); if (cpBtn) { const symLot = String(h.id).startsWith('__chart_') ? Object.values(holdingsMap).find(p => p.symbol === h.symbol && !String(p.id).startsWith('__')) : h; cpBtn.style.display = symLot ? '' : 'none'; if (symLot) cpBtn.textContent = symLot.status === 'PENDING' ? 'Cancel Order' : 'Close Position'; }
+  document.getElementById('d-sym').textContent = fmtInstrumentLabel(h.symbol, h.name); syncDetailFavBtn(); if (typeof syncFavoritesFromServer === 'function') syncFavoritesFromServer().then(syncDetailFavBtn); const cpBtn = document.getElementById('close-pos-btn'); if (cpBtn) { const norm = String(h.symbol || '').trim().replace(/^[^A-Za-z0-9]+/, '').toUpperCase(); const symLot = hasRealInstrumentPosition(h) ? ((!String(h.id || '').startsWith('__') && Number(h.quantity || 0) > 0) ? h : Object.values(holdingsMap || {}).find(x => x && !String(x.id || '').startsWith('__') && Number(x.quantity || 0) > 0 && String(x.symbol || '').trim().replace(/^[^A-Za-z0-9]+/, '').toUpperCase() === norm)) : null; cpBtn.style.display = symLot ? '' : 'none'; if (symLot) cpBtn.textContent = symLot.status === 'PENDING' ? 'Cancel Order' : 'Close Position'; }
   const cs = ccySym(h.asset_type === 'Forex' && h.symbol.length === 6 ? h.symbol.slice(3) : h.currency);
   const dpH = h.asset_type === 'Forex' ? 3 : 2;
   document.getElementById('d-px').innerHTML = h.current_price != null ? fmtCcy(Number(h.current_price).toFixed(dpH), hCcy(h)) : 'N/A';
@@ -1872,21 +1826,13 @@ function patchRow(tr, h) {
   if (pnlCell.innerHTML !== nextPnl) pnlCell.innerHTML = nextPnl;
 }
 let analyticsMode = localStorage.getItem('an_mode') || 'type';
-function toggleAnalyticsPanel() {
-  const b = document.getElementById('an-body'), btn = document.getElementById('an-toggle-btn');
-  if (!b || !btn) return;
-  const hid = b.style.display === 'none';
-  b.style.display = hid ? '' : 'none';
-  btn.textContent = hid ? 'Hide ▴' : 'Show ▾';
-  localStorage.setItem('an_hidden', hid ? '0' : '1');
-}
 function setAnalyticsMode(m) {
   analyticsMode = m;
   localStorage.setItem('an_mode', m);
   document.querySelectorAll('[data-an-mode]').forEach(el => el.classList.toggle('active', el.dataset.anMode === m));
   if (window.lastPortfolioData) renderPortfolioAnalytics(window.lastPortfolioData);
 }
-let analyticsScope = 'auto';
+let analyticsScope = sessionStorage.getItem('an_scope') || 'auto';
 window._globalAnCache = null;
 window._globalAnLoading = false;
 const ANALYTICS_PRETTY = {
@@ -1911,6 +1857,7 @@ function fmtAnalyticsName(h) {
 }
 function setAnalyticsScope(sc) {
   analyticsScope = sc;
+  try { sessionStorage.setItem('an_scope', sc); } catch (_) {}
   window._lastCorrKey = '';
   document.querySelectorAll('[data-an-scope]').forEach(b => b.classList.toggle('active', b.dataset.anScope === sc));
   if (window.lastPortfolioData) renderPortfolioAnalytics(window.lastPortfolioData);
@@ -2316,7 +2263,7 @@ function renderPnlContribution(holdings) {
     const w = Math.max(3, Math.round((Math.abs(x.pnl) / maxAbs) * 100));
     const pos = x.pnl >= 0;
     return '<div style="display:grid;grid-template-columns:minmax(125px,155px) 1fr 105px;align-items:center;gap:0.6rem;font-size:0.8rem;font-variant-numeric:tabular-nums">' +
-      '<span style="font-weight:700;white-space:nowrap">' + escH(x.sym) + ' <small style="opacity:0.65">' + (x.side === 'SHORT' ? 'S' : 'L') + '</small></span>' +
+      '<span class="trunc-lbl" title="' + escH(x.sym) + '" style="font-weight:700">' + escH(x.sym) + ' <small style="opacity:0.65">' + (x.side === 'SHORT' ? 'S' : 'L') + '</small></span>' +
       '<div style="height:10px;border-radius:999px;background:rgba(148,163,184,0.14);overflow:hidden"><div style="width:' + w + '%;height:100%;background:' + (pos ? '#10b981' : '#ef4444') + ';border-radius:999px"></div></div>' +
       '<strong class="' + (pos ? 'pos' : 'neg') + '" style="text-align:right">' + fmtCcy((pos ? '+' : '-') + fmtPnl(x.pnl), anCode) + '</strong></div>';
   }).join('');
@@ -2365,6 +2312,7 @@ function setUserMenuLabel(name, email) {
 }
 let acctHasPassword = false;
 function setAccountTab(tab, btn) {
+  try { sessionStorage.setItem('acct_tab', tab || 'general'); } catch (_) {}
   trackPageView('Settings · ' + (tab || 'general'));
   if (tab === 'admin') loadAdminTelemetry();
   document.querySelectorAll('#acct-subnav .desk-nav-item').forEach(b => b.classList.toggle('active', b === btn || b.getAttribute('data-acct-tab') === tab));
@@ -2399,7 +2347,7 @@ async function openAccountSettingsPage() {
   loadAdminTelemetry();
   const isAdm = ['acct-admin-card','acct-swap-card','acct-owner-card'].some(id => { const el = document.getElementById(id); if (el && el.style.display !== 'none') { el.dataset.allowed = '1'; return true; } return false; });
   const admBtn = document.getElementById('acct-tab-admin-btn'); if (admBtn) admBtn.style.display = isAdm ? '' : 'none';
-  setAccountTab('general');
+  setAccountTab(sessionStorage.getItem('acct_tab') || 'general');
   if (av) av.style.visibility = 'visible';
 }
 function closeAccountSettingsPage() {
@@ -2698,7 +2646,19 @@ function isHideDemoActive() {
 function slideUserMenu(idx) {
   const tr = document.getElementById('udd-track');
   if (tr) tr.style.transform = 'translateX(-' + (idx * 25) + '%)';
+  try { sessionStorage.setItem('ui_user_pane', String(idx || 0)); } catch (_) {}
 }
+(function watchUserDropdownState() {
+  const dd = document.getElementById('user-dd');
+  if (!dd || dd._uiStateWatched) return;
+  dd._uiStateWatched = true;
+  new MutationObserver(() => {
+    try {
+      if (dd.style.display === 'block') sessionStorage.setItem('ui_user_menu', '1');
+      else { sessionStorage.removeItem('ui_user_menu'); sessionStorage.removeItem('ui_user_pane'); }
+    } catch (_) {}
+  }).observe(dd, { attributes: true, attributeFilter: ['style'] });
+})();
 function syncHideDemoUi() {
   const row = document.getElementById('hide-demo-row');
   if (row) row.style.display = isDemoUser() ? 'none' : 'flex';
@@ -3430,13 +3390,35 @@ async function initSession() {
   document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app-screen').style.display = 'block';
   if (sessionStorage.getItem('onboarding_pending') === '1') { openOnboardingPage(u.provider === 'demo'); return; }
+  const restoreOverlayState = () => {
+    try {
+      const rawDet = sessionStorage.getItem('ui_detail');
+      if (rawDet) {
+        const d = JSON.parse(rawDet);
+        if (d && d.id != null) {
+          if (!holdingsMap[d.id] && String(d.id).startsWith('__')) {
+            holdingsMap[d.id] = { id: d.id, symbol: d.symbol, name: d.name || d.symbol, asset_type: d.asset_type || 'Stock', currency: d.currency || 'USD', current_price: d.current_price, quantity: 0, avg_buy_price: Number(d.current_price) || 0, status: 'WATCH', side: 'LONG' };
+          }
+          if (holdingsMap[d.id]) openDetail(d.id);
+        }
+      }
+      if (sessionStorage.getItem('ui_user_menu') === '1') {
+        const dd = document.getElementById('user-dd');
+        if (dd) {
+          dd.style.display = 'block';
+          slideUserMenu(Number(sessionStorage.getItem('ui_user_pane') || 0));
+        }
+      }
+    } catch (_) {}
+  };
   const savedView = sessionStorage.getItem('ui_view');
-  if (savedView === 'account') { await openAccountSettingsPage(); const g = document.getElementById('boot-view-guard'); if (g) g.remove(); return; }
-  if (savedView === 'analytics') { await syncPortfolios(true); await openAnalyticsSection(); const g = document.getElementById('boot-view-guard'); if (g) g.remove(); return; }
-  if (savedView === 'marketplace') { await syncPortfolios(true); await openMarketplaceNewsSection(); const g = document.getElementById('boot-view-guard'); if (g) g.remove(); return; }
-  if (savedView === 'docs') { await syncPortfolios(true); openDocsSection(); const g = document.getElementById('boot-view-guard'); if (g) g.remove(); return; }
+  if (savedView === 'account') { await openAccountSettingsPage(); restoreOverlayState(); const g = document.getElementById('boot-view-guard'); if (g) g.remove(); return; }
+  if (savedView === 'analytics') { await syncPortfolios(true); await openAnalyticsSection(); restoreOverlayState(); const g = document.getElementById('boot-view-guard'); if (g) g.remove(); return; }
+  if (savedView === 'marketplace') { await syncPortfolios(true); await openMarketplaceNewsSection(); restoreOverlayState(); const g = document.getElementById('boot-view-guard'); if (g) g.remove(); return; }
+  if (savedView === 'docs') { await syncPortfolios(true); openDocsSection(); restoreOverlayState(); const g = document.getElementById('boot-view-guard'); if (g) g.remove(); return; }
   const ready = await syncPortfolios(savedView === 'dashboard');
   if (ready) await load();
+  restoreOverlayState();
   const g = document.getElementById('boot-view-guard'); if (g) g.remove();
 }
 initSession(); connectWS();
@@ -4031,6 +4013,7 @@ async function exitDemoToRegister() {
     localStorage.setItem('demo_snapshot', JSON.stringify({ name: dName, manual, sample }));
   } catch (_) {}
   await fetch('/portfolio/api/auth/logout', { method: 'POST' });
+  try { ['ui_detail','ui_user_menu','ui_user_pane','ui_view'].forEach(k => sessionStorage.removeItem(k)); } catch (_) {}
   localStorage.setItem('prefer_register_tab', '1');
   location.reload();
 }
@@ -4339,36 +4322,6 @@ async function reverseCashEntry(btn, id) {
 }
 
 window.curMarketHubTab = 'div';
-async function renderMarketHubContent() {
-  const box = document.getElementById('mhub-body');
-  if (!box) return;
-  const tab = window.curMarketHubTab || 'div';
-  const rows = Array.isArray(window.lastPortfolioHoldings) ? window.lastPortfolioHoldings : [];
-  if (tab === 'div') {
-    const eq = rows.filter(h => h.asset_type === 'Stock' || h.asset_type === 'Index');
-    const hdr = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem;flex-wrap:wrap;gap:0.4rem"><span>Tracked equities &amp; dividend-eligible positions (' + eq.length + ')</span><button type="button" onclick="openCashModal()" style="width:auto;padding:0.3rem 0.65rem;font-size:0.76rem;background:rgba(16,185,129,0.14);color:#10b981;border:1px solid rgba(16,185,129,0.4);border-radius:0.45rem;font-weight:700">+ Log Dividend in Cash Ledger</button></div>';
-    if (!eq.length) { box.innerHTML = hdr + '<div style="opacity:0.75;padding:0.75rem 0">Add Stock or Index positions to track upcoming ex-dividend dates, payouts, and earnings schedules here.</div>'; return; }
-    box.innerHTML = hdr + '<table class="cash-tbl"><thead><tr><th>Symbol</th><th>Type</th><th>Qty</th><th>Live Price</th><th>Est. Window</th></tr></thead><tbody>' + eq.map(h => '<tr><td><strong>' + escH(String(h.symbol || '').replace(/^[^A-Z0-9]+/i, '')) + '</strong></td><td>' + escH(h.asset_type) + '</td><td>' + escH(h.quantity) + '</td><td>' + escH(h.current_price || '—') + ' ' + escH(h.currency || '') + '</td><td style="opacity:0.8">Quarterly / Earnings Cycle</td></tr>').join('') + '</tbody></table>';
-  } else if (tab === 'eco') {
-    const evs = [
-      { dt: 'Wed · 15:30 EET', ccy: 'USD', imp: 'HIGH', title: 'US ISM Manufacturing PMI & Employment Index' },
-      { dt: 'Thu · 15:30 EET', ccy: 'USD', imp: 'HIGH', title: 'US Initial Jobless Claims & Trade Balance' },
-      { dt: 'Fri · 12:00 EET', ccy: 'EUR', imp: 'HIGH', title: 'Eurozone GDP Growth Rate (QoQ / YoY)' },
-      { dt: 'Fri · 15:30 EET', ccy: 'USD', imp: 'HIGH', title: 'US Non-Farm Payrolls (NFP) & Unemployment Rate' },
-      { dt: 'Next Wed · 15:30 EET', ccy: 'USD', imp: 'HIGH', title: 'US Consumer Price Index (CPI YoY / Core CPI)' }
-    ];
-    box.innerHTML = '<table class="cash-tbl"><thead><tr><th>Time (EET)</th><th>Currency</th><th>Impact</th><th>Macro Release</th></tr></thead><tbody>' + evs.map(e => '<tr><td>' + e.dt + '</td><td><strong>' + e.ccy + '</strong></td><td><span class="pill warn" style="margin:0">' + e.imp + '</span></td><td>' + e.title + '</td></tr>').join('') + '</tbody></table>';
-  } else {
-    box.innerHTML = '<div style="opacity:0.75">Loading analyst targets &amp; market headlines...</div>';
-    const r = await fetch('/portfolio/api/news').catch(() => null);
-    const items = (r && r.ok) ? await r.json().catch(() => []) : [];
-    const tgtHtml = rows.length ? ('<div style="margin-bottom:0.8rem"><strong>Active Instrument Risk &amp; Target Levels</strong><table class="cash-tbl" style="margin-top:0.4rem"><thead><tr><th>Symbol</th><th>Entry</th><th>Live</th><th>Stop Loss</th><th>Take Profit</th></tr></thead><tbody>' + rows.slice(0, 8).map(h => '<tr><td><strong>' + escH(String(h.symbol || '').replace(/^[^A-Z0-9]+/i, '')) + '</strong></td><td>' + escH(h.avg_buy_price) + '</td><td>' + escH(h.current_price || '—') + '</td><td style="color:#ef4444">' + escH(h.stop_loss || '—') + '</td><td style="color:#10b981">' + escH(h.take_profit || '—') + '</td></tr>').join('') + '</tbody></table></div>') : '';
-    const newsHtml = Array.isArray(items) && items.length ? ('<strong>Latest Market Headlines</strong><div style="display:grid;gap:0.45rem;margin-top:0.45rem">' + items.slice(0, 6).map(n => '<a href="' + escH(n.url || '#') + '" target="_blank" rel="noopener" style="display:block;padding:0.5rem 0.65rem;border:1px solid rgba(148,163,184,0.25);border-radius:0.5rem;text-decoration:none;color:inherit"><strong>' + escH(n.headline || n.title || '') + '</strong><div style="font-size:0.74rem;opacity:0.72;margin-top:0.15rem">' + escH(n.source || '') + '</div></a>').join('') + '</div>') : '';
-    box.innerHTML = tgtHtml + (newsHtml || '<div style="opacity:0.75">No live headlines available right now.</div>');
-  }
-}
-
-
 function openOnboardingPage(isDemo) {
   resetAllTopViews();
   sessionStorage.setItem('onboarding_pending', '1');
@@ -4921,8 +4874,13 @@ async function loadInvestorHub(force) {
   loadHubCatalystsAndNews(force);
 }
 function openHubInstrument(sym, name, assetType, ccy, price) {
-  const norm = sym === 'EURUSD=X' ? 'EURUSD' : sym;
-  const existing = Object.values(holdingsMap || {}).find(h => h && !String(h.id).startsWith('__pulse_') && (h.symbol === norm || h.symbol === sym));
+  const cleanKey = s => {
+    const raw = String(s || '').trim();
+    return (raw === 'EURUSD=X' ? 'EURUSD' : raw).replace(/^[^A-Za-z0-9]+/, '').toUpperCase();
+  };
+  const key = cleanKey(sym);
+  const norm = (sym === 'EURUSD=X' ? 'EURUSD' : String(sym || '').trim()).replace(/^[^A-Za-z0-9]+/, '');
+  const existing = Object.values(holdingsMap || {}).find(h => h && !String(h.id).startsWith('__') && cleanKey(h.symbol) === key);
   if (existing) { openDetail(existing.id); return; }
   const pid = '__pulse_' + norm;
   holdingsMap[pid] = { id: pid, symbol: norm, name: name, asset_type: assetType, currency: ccy, current_price: Number(price) || null, quantity: 0, avg_buy_price: Number(price) || 0, status: 'WATCH', side: 'LONG' };
@@ -4940,12 +4898,6 @@ window.setHubModule3Tab = function(tab) {
   const mw = document.getElementById('hub-movers-wrap'), fw = document.getElementById('hub-fx-wrap');
   if (mw) mw.style.display = window.hubM3Tab === 'movers' ? 'flex' : 'none';
   if (fw) fw.style.display = window.hubM3Tab === 'fx' ? 'flex' : 'none';
-};
-window.openHubChartOnly = function(sym, name, assetType, ccy, price) {
-  const norm = sym === 'EURUSD=X' ? 'EURUSD' : String(sym || '').trim();
-  const pid = '__chart_' + norm;
-  holdingsMap[pid] = { id: pid, symbol: norm, name: name || norm, asset_type: assetType || 'Stock', currency: ccy || 'USD', current_price: Number(price) || null, quantity: 0, avg_buy_price: Number(price) || 0, status: 'WATCH', side: 'LONG' };
-  openDetail(pid);
 };
 window.stepHubMoversMore = function(expand) {
   const base = window.innerWidth <= 768 ? 3 : 5;
@@ -4965,7 +4917,7 @@ function renderHubMoversList() {
     const cls = m.chg >= 0 ? 'pos' : 'neg', barCol = m.chg >= 0 ? '#16a34a' : '#dc2626', sign = m.chg >= 0 ? '+' : '', cSign = m.dayDisp >= 0 ? '+' : '-';
     const barW = Math.min(100, Math.round((Math.abs(m.chg) / maxAbs) * 100));
     const pxLbl = m.px > 0 ? fmtCcy(Number(m.px).toFixed(m.asset_type === 'Forex' ? 4 : 2), m.ccy) : '';
-    return '<div class="inv-row" data-sym="' + escH(m.rawSym) + '" data-name="' + escH(m.name) + '" data-type="' + escH(m.asset_type) + '" data-ccy="' + escH(m.ccy) + '" data-px="' + escH(String(m.px || 0)) + '" onclick="openHubChartOnly(this.dataset.sym,this.dataset.name,this.dataset.type,this.dataset.ccy,this.dataset.px)" style="cursor:pointer;align-items:center;gap:0.65rem;font-variant-numeric:tabular-nums" title="Open clean ' + escH(m.sym) + ' chart">' +
+    return '<div class="inv-row" data-sym="' + escH(m.rawSym) + '" data-name="' + escH(m.name) + '" data-type="' + escH(m.asset_type) + '" data-ccy="' + escH(m.ccy) + '" data-px="' + escH(String(m.px || 0)) + '" onclick="openHubInstrument(this.dataset.sym,this.dataset.name,this.dataset.type,this.dataset.ccy,this.dataset.px)" style="cursor:pointer;align-items:center;gap:0.65rem;font-variant-numeric:tabular-nums" title="Open clean ' + escH(m.sym) + ' chart">' +
       '<div style="min-width:0;flex:1"><div style="display:flex;align-items:center;gap:0.45rem"><strong style="font-size:0.9rem">' + escH(fmtInstrumentLabel(m.rawSym || m.sym, m.name)) + '</strong>' + (pxLbl ? '<span style="font-size:0.84rem;font-weight:600;opacity:0.85">' + pxLbl + '</span>' : '') + '</div>' +
       '<div style="height:4px;border-radius:999px;background:rgba(148,163,184,0.18);overflow:hidden;margin-top:0.3rem;max-width:160px"><div style="width:' + barW + '%;height:100%;background:' + barCol + ';border-radius:999px"></div></div></div>' +
       '<div style="text-align:right;white-space:nowrap;flex-shrink:0"><div class="' + cls + '" style="font-size:0.88rem;font-weight:700">' + sign + m.chg.toFixed(2) + '%</div><div class="' + cls + '" style="font-size:0.82rem;font-weight:600">' + cSign + fmtCcy(Math.abs(m.dayDisp).toFixed(2), m.dispCcy) + '</div></div></div>';
@@ -5024,7 +4976,7 @@ async function renderHubMoversAndExposure() {
           const rec = Object.values(bySym).find(x => x.sym === sLbl);
           const rSym = rec ? rec.rawSym : sLbl, rDisp = fmtInstrumentLabel(rSym, rec ? rec.name : sLbl);
           const realH = openH.find(x => String(x.symbol || '').replace(/^[^A-Z0-9]+/i, '') === sLbl);
-          const actFn = realH ? ('openDetail(' + Number(realH.id) + ')') : ('openHubChartOnly(\'' + escH(rSym) + '\',\'' + escH(rDisp) + '\',\'' + escH(rec ? rec.asset_type : 'Stock') + '\',\'' + escH(rec ? rec.ccy : c) + '\',' + (rec ? (rec.px || 0) : 0) + ')');
+          const actFn = realH ? ('openDetail(' + Number(realH.id) + ')') : ('openHubInstrument(\'' + escH(rSym) + '\',\'' + escH(rDisp) + '\',\'' + escH(rec ? rec.asset_type : 'Stock') + '\',\'' + escH(rec ? rec.ccy : c) + '\',' + (rec ? (rec.px || 0) : 0) + ')');
           const legUsd = rec ? (rec.asset_type === 'Forex' ? Math.abs(rec.signedQty) * (rec.sym.startsWith('EUR') ? rFx : 1) * 0.5 : Math.abs(rec.signedQty * (rec.px || 0)) * (rec.ccy === 'EUR' ? rFx : (rec.ccy === 'JPY' && rec.px > 0 ? 1 / 155 : 1))) : 0;
           subRows.push('<div onclick="event.stopPropagation();' + actFn + '" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding:0.42rem 0.55rem;border-radius:0.45rem;background:rgba(148,163,184,0.08);cursor:pointer"><div style="min-width:0"><strong style="font-size:0.8rem">' + escH(rDisp) + '</strong>' + (realH ? '<span style="font-size:0.71rem;opacity:0.78;margin-left:0.4rem">' + escH(realH.side || 'LONG') + ' · ' + escH(String(realH.quantity)) + '</span>' : '') + '</div><span style="font-size:0.79rem;font-weight:700;white-space:nowrap">' + fmtCcy(toDispFromUsd(legUsd).toFixed(2), dispCcy) + ' →</span></div>');
           return '<span onclick="event.stopPropagation();' + actFn + '" style="text-decoration:underline;text-underline-offset:2px;cursor:pointer">' + escH(rDisp) + '</span>';
@@ -5105,7 +5057,17 @@ async function loadHubCatalystsAndNews(force) {
       const trs = (md.transcripts || []).slice(0, 2).map(t => '<div class="inv-row" style="flex-direction:column;align-items:flex-start;gap:0.25rem"><div style="display:flex;justify-content:space-between;width:100%"><strong style="color:#0284c7">INTERVIEW / EARNINGS CALL · ' + escH(t.symbol || '') + ' Q' + escH(String(t.quarter || '')) + '</strong><span style="font-size:0.7rem;opacity:0.7">' + escH(t.date || '') + '</span></div><span style="font-size:0.75rem;opacity:0.85;line-height:1.4">' + escH(String(t.excerpt || '').slice(0, 145)) + '...</span></div>').join('');
       const nr = await fetch('/portfolio/api/news');
       const nd = nr.ok ? await nr.json() : [];
-      const hRows = (Array.isArray(nd) ? nd : (nd.items || [])).slice(0, 5).map(n => '<a href="' + escH(n.link || '#') + '" target="_blank" rel="noopener" class="inv-row" style="text-decoration:none;flex-direction:column;align-items:stretch;gap:0.35rem"><strong class="news-hd-lbl" style="font-size:0.93rem;font-weight:700;line-height:1.42">' + escH(n.title || '') + '</strong><span class="news-pub-lbl" style="font-size:0.83rem;font-weight:600">' + escH(fmtNewsPublisher(n.publisher || n.source || 'Market News', n.link)) + (n.pub_date ? ' · ' + escH(fmtAgo(n.pub_date)) : '') + '</span></a>').join('');
+      const hRows = (Array.isArray(nd) ? nd : (nd.items || [])).slice(0, 5).map(n => {
+        const pub = fmtNewsPublisher(n.publisher || n.source || 'Market News', n.link);
+        const ago = n.pub_date ? fmtAgo(n.pub_date) : '';
+        return '<a href="' + escH(n.link || '#') + '" target="_blank" rel="noopener noreferrer" class="inv-row" style="text-decoration:none;flex-direction:column;align-items:stretch;gap:0.35rem">' +
+          '<strong class="news-hd-lbl" style="font-size:0.93rem;font-weight:700;line-height:1.42">' + escH(n.title || '') + '</strong>' +
+          '<div class="news-ftr">' +
+            '<span class="news-ftr-left"><span class="news-pub-name">' + escH(pub) + '</span>' + (ago ? '<span class="news-time-lbl">' + escH(ago) + '</span>' : '') + '</span>' +
+            '<span class="news-src-link">Source ↗</span>' +
+          '</div>' +
+        '</a>';
+      }).join('');
       newsEl.innerHTML = (trs + hRows) || '<div class="inv-row"><span>No headlines available right now.</span></div>';
     }
   } catch (_) {}
@@ -5675,7 +5637,7 @@ window.renderMarketplaceFeed = function() {
         topMeta +
         '<div style="font-size:0.96rem;font-weight:700;line-height:1.38;margin-bottom:' + (!isCal && snip ? '0.32rem' : '0') + '">' + escH(isCal ? calTitle : it.title) + '</div>' +
         (!isCal && snip ? '<div style="font-size:0.86rem;opacity:0.9;line-height:1.48;margin-bottom:0.48rem">' + escH(snip) + '</div>' : '') +
-        (isCal ? '' : ('<div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding-top:0.35rem;border-top:1px solid rgba(148,163,184,0.12)"><span style="font-size:0.82rem;font-weight:600">' + escH(fmtNewsPublisher(it.source, it.url)) + (it.time ? ' · ' + escH(it.time) : '') + '</span>' + (it.url ? '<a href="' + escH(it.url) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="font-size:0.75rem;font-weight:700;color:#38bdf8;text-decoration:none;white-space:nowrap">Source ↗</a>' : '') + '</div>')) +
+        (isCal ? '' : ('<div class="news-ftr"><span class="news-ftr-left"><span class="news-pub-name">' + escH(fmtNewsPublisher(it.source, it.url)) + '</span>' + (it.time ? '<span class="news-time-lbl">' + escH(it.time) + '</span>' : '') + '</span>' + (it.url ? '<a href="' + escH(it.url) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="news-src-link">Source ↗</a>' : '') + '</div>')) +
       '</div>' +
       (isCal ? calMetrics : thumbHtml) +
     '</div>';

@@ -1,4 +1,4 @@
-import os, sqlite3, sys, time
+import os, secrets, sqlite3, sys, time
 from playwright.sync_api import sync_playwright
 
 BASE = "http://localhost:8083"
@@ -127,6 +127,40 @@ def smoke_modals(page):
             cnt += 1
     return cnt
 
+def smoke_hub_and_persistence(page):
+    chk = page.evaluate("""() => {
+        const lbl = fmtInstrumentLabel('AAPL, ^GSPC, ^TNX', '');
+        const cfg = getMarketScheduleCfg('^TNX', 'Index');
+        openHubInstrument('^VIX', 'VIX Fear', 'Index', 'USD', 20.5);
+        const unheld = {
+            drw: document.getElementById('drawer-btn')?.style.display,
+            cls: document.getElementById('close-pos-btn')?.style.display,
+            solo: document.getElementById('new-pos-btn')?.classList.contains('solo-cta')
+        };
+        closeDetail();
+        holdingsMap[888881] = { id: 888881, symbol: 'MSFT', name: 'Microsoft', asset_type: 'Stock', currency: 'USD', quantity: 1, avg_buy_price: 400, current_price: 450, status: 'OPEN', side: 'LONG' };
+        openDetail(888881);
+        const held = {
+            drw: document.getElementById('drawer-btn')?.style.display,
+            cls: document.getElementById('close-pos-btn')?.style.display,
+            solo: document.getElementById('new-pos-btn')?.classList.contains('solo-cta')
+        };
+        closeDetail();
+        delete holdingsMap[888881];
+        return { lbl, kind: cfg.kind, unheld, held };
+    }""")
+    assert '^' not in chk["lbl"] and chk["kind"] == "US_RATE", f"Symbol/schedule check failed: {chk}"
+    assert chk["unheld"]["drw"] == "none" and chk["unheld"]["cls"] == "none" and chk["unheld"]["solo"], f"Unheld buttons failed: {chk}"
+    assert chk["held"]["drw"] == "" and chk["held"]["cls"] == "" and not chk["held"]["solo"], f"Held buttons failed: {chk}"
+
+    page.evaluate("openAnalyticsSection(); setAnalyticsScope('global');")
+    page.reload(wait_until="domcontentloaded", timeout=15000)
+    page.locator("#auth-screen").wait_for(state="hidden", timeout=5000)
+    page.wait_for_timeout(300)
+    assert page.evaluate("sessionStorage.getItem('an_scope')") == "global", "Global Analytics scope lost on refresh"
+    page.evaluate("sessionStorage.removeItem('an_scope'); sessionStorage.setItem('ui_view', 'dashboard');")
+    return 4
+
 def smoke_demo_stopout(browser):
     ctx = browser.new_context(extra_http_headers={"x-ui-smoke": "1"})
     page = ctx.new_page()
@@ -167,12 +201,12 @@ def run_smoke():
             page.on("pageerror", lambda err: errors.append(f"JS Error: {err}"))
             page.on("response", lambda res: server_5xx.append(f"{res.status} {res.url}") if res.status >= 500 else None)
             smoke_public_and_views(page)
-            assert ctx.request.post(f"{BASE}/portfolio/api/auth/register", data={"name": "UI Smoke", "email": email, "password": "UiSmokePassword123!"}).status in (200, 201)
+            pw = secrets.token_urlsafe(24) + "A1!"; print(f"  [ui_smoke] temp user={email} password={pw}"); assert ctx.request.post(f"{BASE}/portfolio/api/auth/register", data={"name": "UI Smoke", "email": email, "password": pw}).status in (200, 201)
             assert ctx.request.post(f"{BASE}/portfolio/api/portfolios", data={"name": "Smoke Portfolio"}).status in (200, 201)
             page.goto(URL, wait_until="domcontentloaded", timeout=15000)
             page.locator("#auth-screen").wait_for(state="hidden", timeout=5000)
             page.wait_for_timeout(300)
-            total = smoke_auth_views(page) + smoke_responsive_analytics(page) + smoke_orders_and_drawer(page) + smoke_modals(page) + smoke_demo_stopout(browser)
+            total = smoke_auth_views(page) + smoke_responsive_analytics(page) + smoke_orders_and_drawer(page) + smoke_modals(page) + smoke_hub_and_persistence(page) + smoke_demo_stopout(browser)
             browser.close()
         assert not errors and not server_5xx, f"Errors: {errors} | 5xx: {server_5xx}"
         print(f"ALL {total} GLOBAL UI SMOKE CHECKS PASSED")
