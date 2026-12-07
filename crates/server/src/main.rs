@@ -6933,11 +6933,44 @@ fn check_market_session(
             "Market is closed (Bank / Exchange Holiday) — immediate execution or close is unavailable until the next market open (no price guarantee). Set a Limit price away from market to queue a Pending order.",
         );
     }
+    let clean_up = up.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
     let (_, _, _, wday, mins) = utc_ymd_wday_mins();
-    if matches!(atype, AssetType::Forex | AssetType::Index) {
+    if matches!(atype, AssetType::Forex) {
         if wday == 6 || (wday == 5 && mins >= 1320) || (wday == 0 && mins < 1320) {
+            return Err("Market is closed for the weekend — Forex reopens Sunday 22:00 UTC.");
+        }
+        return Ok(());
+    }
+    if matches!(atype, AssetType::Index) {
+        let (s, e) = if matches!(clean_up, "TNX" | "FVX" | "TYX" | "IRX") {
+            (800, 1200)
+        } else if matches!(
+            clean_up,
+            "N225" | "TOPX" | "AXJO" | "AORD" | "KS11" | "TWII"
+        ) || up.ends_with(".T")
+            || up.ends_with(".AX")
+        {
+            (0, 360)
+        } else if matches!(clean_up, "HSI" | "HSCE" | "000001.SS" | "399001.SZ")
+            || up.ends_with(".HK")
+        {
+            (90, 480)
+        } else if matches!(
+            clean_up,
+            "FTSE" | "GDAXI" | "FCHI" | "STOXX50E" | "AEX" | "IBEX" | "SSMI" | "FTSEMIB.MI" | "OMX"
+        ) || [
+            ".L", ".DE", ".PA", ".AS", ".MI", ".MC", ".SW", ".BR", ".HE", ".ST", ".OL", ".CO",
+        ]
+        .iter()
+        .any(|x| up.ends_with(x))
+        {
+            (480, 990)
+        } else {
+            (870, 1260)
+        };
+        if wday == 0 || wday == 6 || !(s..e).contains(&mins) {
             return Err(
-                "Market is closed for the weekend — Forex & CFD Indices reopen Sunday 22:00 UTC. Set a Limit price to queue a Pending order.",
+                "Index market is currently closed — Market orders queue as Pending until next open.",
             );
         }
         return Ok(());

@@ -20,10 +20,38 @@ function onOrderTypeChange() {
   }
 }
 window._mktNoticeItems = window._mktNoticeItems || {};
+window.cleanDisplaySymbol = function(sym) {
+  return String(sym || '').trim().replace(/^[^A-Za-z0-9]+/, '');
+};
+window.cleanInstrumentText = function(txt, rawSym) {
+  let out = String(txt || '');
+  const raw = String(rawSym || '').trim();
+  const clean = window.cleanDisplaySymbol(raw);
+  if (raw && clean && raw !== clean) {
+    out = out.split(raw).join(clean);
+  }
+  return out.replace(/\(\^([A-Za-z0-9._-]+)\)/g, '($1)');
+};
 function getMarketScheduleCfg(sym, atype) {
   const up = String(sym || '').trim().toUpperCase();
+  const cleanUp = window.cleanDisplaySymbol(up).toUpperCase();
   if (atype === 'Crypto') return { kind: 'CRYPTO', openH: 0, openM: 0, startMin: 0, endMin: 1440, hrsLbl: '24/7' };
-  if (atype === 'Forex' || atype === 'Index') return { kind: 'FX', openH: 22, openM: 0, startMin: 0, endMin: 1440, hrsLbl: 'Sun 22:00–Fri 22:00 UTC' };
+  if (atype === 'Forex') return { kind: 'FX', openH: 22, openM: 0, startMin: 0, endMin: 1440, hrsLbl: 'Sun 22:00–Fri 22:00 UTC' };
+  if (atype === 'Index') {
+    if (['TNX','FVX','TYX','IRX'].includes(cleanUp)) {
+      return { kind: 'US_RATE', openH: 13, openM: 20, startMin: 800, endMin: 1200, hrsLbl: '13:20–20:00 UTC' };
+    }
+    if (['N225','TOPX','AXJO','AORD','KS11','TWII'].includes(cleanUp) || up.endsWith('.T') || up.endsWith('.AX')) {
+      return { kind: 'ASIA', openH: 0, openM: 0, startMin: 0, endMin: 360, hrsLbl: '00:00–06:00 UTC' };
+    }
+    if (['HSI','HSCE','000001.SS','399001.SZ'].includes(cleanUp) || up.endsWith('.HK')) {
+      return { kind: 'HK', openH: 1, openM: 30, startMin: 90, endMin: 480, hrsLbl: '01:30–08:00 UTC' };
+    }
+    if (['FTSE','GDAXI','FCHI','STOXX50E','AEX','IBEX','SSMI','FTSEMIB.MI','OMX'].includes(cleanUp) || ['.L','.DE','.PA','.AS','.MI','.MC','.SW','.BR','.HE','.ST','.OL','.CO'].some(s => up.endsWith(s))) {
+      return { kind: 'EU', openH: 8, openM: 0, startMin: 480, endMin: 990, hrsLbl: '08:00–16:30 UTC' };
+    }
+    return { kind: 'US_IDX', openH: 14, openM: 30, startMin: 870, endMin: 1260, hrsLbl: '14:30–21:00 UTC' };
+  }
   const isUsEq = atype === 'Stock' && up && (!up.includes('.') || up.endsWith('.TO')) && !up.startsWith('^');
   if (isUsEq) return { kind: 'US', openH: 14, openM: 30, startMin: 870, endMin: 1260, hrsLbl: '14:30–21:00 UTC' };
   if (up.endsWith('.T') || up.endsWith('.AX')) return { kind: 'ASIA', openH: 0, openM: 0, startMin: 0, endMin: 360, hrsLbl: '00:00–06:00 UTC' };
@@ -111,7 +139,7 @@ function isBankHolidayUtc(isUsEq) {
 function getInstrumentUtcSession(sym, atype) {
   if (atype === 'Crypto') return 'REGULAR';
   const cfg = getMarketScheduleCfg(sym, atype);
-  const isUsEq = cfg.kind === 'US';
+  const isUsEq = cfg.kind === 'US' || cfg.kind === 'US_IDX' || cfg.kind === 'US_RATE';
   if (isBankHolidayUtc(isUsEq)) return 'HOLIDAY';
   const now = new Date();
   const wd = now.getUTCDay();
@@ -1755,9 +1783,14 @@ function renderRowHtml(h) {
 function patchRow(tr, h) {
   const cs = ccySym(h.asset_type === "Forex" && h.symbol.length === 6 ? h.symbol.slice(3) : h.currency);
   const qCcy = cs;
-  const st = h.market_state || '';
+  const utcSess = getInstrumentUtcSession(h.symbol, h.asset_type);
+  const st = utcSess || String(h.market_state || '').toUpperCase();
   const cls = (st === 'LIVE' || st === 'REGULAR' || st === '24/7') ? 'pill live' : 'pill closed';
-  const stLbl = st === 'CLOSED' ? 'MKT CLOSED' : st; const badge = stLbl ? '<span class="' + cls + '">' + stLbl + '</span>' : '';
+  const stLbl = (st === 'CLOSED' || st === 'HOLIDAY') ? 'MKT CLOSED'
+    : (st === 'PRE' || st === 'PREPRE') ? 'PRE-MKT'
+    : (st === 'POST' || st === 'POSTPOST') ? 'AFTER-HRS'
+    : (st === 'REGULAR' ? 'OPEN' : st);
+  const badge = stLbl ? '<span class="' + cls + '">' + stLbl + '</span>' : '';
   const vol = (h.volume != null && h.volume > 0) ? '<span class="sub">Vol: ' + Number(h.volume).toLocaleString('en-US') + '</span>' : '';
   const dpR = h.asset_type === 'Forex' ? 3 : 2;
   const hc = hCcy(h);
@@ -3432,6 +3465,9 @@ function queueInstrumentTitleResolve(rawSym) {
 }
 function fmtInstrumentLabel(rawSym, explicitName) {
   const orig = String(rawSym || '').trim();
+  if (orig.includes(',')) {
+    return orig.split(',').map(part => fmtInstrumentLabel(part.trim(), '')).filter(Boolean).join(', ');
+  }
   const clean = orig.replace(/^[^A-Z0-9]+/i, '');
   if (!clean) return explicitName || '';
   const up = clean.toUpperCase();
@@ -4088,14 +4124,15 @@ async function openInstrumentInfo() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const d = await res.json();
 
-    titleEl.textContent = d.title || activeHolding.name || cleanSym;
+    const cleanApiSym = window.cleanDisplaySymbol(d.symbol || sym);
+    titleEl.textContent = window.cleanInstrumentText(d.title || activeHolding.name || cleanApiSym, d.symbol || sym);
     if (badgeEl) badgeEl.textContent = d.asset_type || activeHolding.asset_type || '';
-    subEl.textContent = [d.symbol, d.exchange, d.currency].filter(Boolean).join(' · ');
+    subEl.textContent = [cleanApiSym, d.exchange, d.currency].filter(Boolean).join(' · ');
 
     let html = '';
 
     if (d.about) {
-      html += '<div class="ii-sec"><div class="ii-sec-lbl">Overview</div><p class="ii-about">' + escH(d.about) + '</p></div>';
+      html += '<div class="ii-sec"><div class="ii-sec-lbl">Overview</div><p class="ii-about">' + escH(window.cleanInstrumentText(d.about, d.symbol || sym)) + '</p></div>';
     }
 
     if (Array.isArray(d.essentials) && d.essentials.length) {
@@ -5016,12 +5053,17 @@ async function loadHubCatalystsAndNews(force) {
   let hList = Object.values(holdingsMap || {});
   if (!hList.length) {
     try {
-      const hr = await fetch('/portfolio/api/holdings');
+      const pQ = window.activePortfolioId ? '&portfolio_id=' + encodeURIComponent(window.activePortfolioId) : '';
+      const hr = await fetch('/portfolio/api/portfolio?base=' + encodeURIComponent(baseSel?.value || 'EUR') + pQ);
+      if (hr.ok) {
+        const hd = await hr.json();
+        hList = Array.isArray(hd.holdings) ? hd.holdings : [];
+      }
     } catch (_) {}
   }
   const holdSyms = hList.filter(h => !h.asset_type || h.asset_type === 'Stock' || h.asset_type === 'ETF').map(h => h.symbol).filter(Boolean);
-  const allHoldSyms = hList.map(h => h.symbol).filter(Boolean).slice(0, 8);
-  const qSyms = allHoldSyms.length ? allHoldSyms.join(',') : 'AAPL,MSFT,NVDA,USDJPY,EURUSD';
+  const allHoldSyms = [...new Set(hList.map(h => h.symbol).filter(Boolean))].slice(0, 20);
+  const qSyms = allHoldSyms.join(',');
   try {
     const [r, rGlob] = await Promise.all([
       fetch('/portfolio/api/market-intel?symbols=' + encodeURIComponent(qSyms)),
@@ -5031,7 +5073,7 @@ async function loadHubCatalystsAndNews(force) {
     if (catEl && md) {
       const evs = (md.macro_events || []).slice(0, 5);
       window.lastCatalystEvents = evs;
-      catEl.innerHTML = evs.map((e, i) => '<div class="inv-row" onclick="openCatalystSummary(' + i + ')" style="cursor:pointer"><div><strong style="color:#0284c7">' + escH(e.instrument ? fmtInstrumentLabel(e.instrument, '') : (e.ccy || '')) + '</strong> · ' + escH(e.title || '') + '</div><strong style="white-space:nowrap">' + escH(e.time_eet || e.date || '') + '</strong></div>').join('') || '<div class="inv-row"><span>No high-impact releases in the next 7 days.</span></div>';
+      catEl.innerHTML = evs.map((e, i) => '<div class="inv-row" onclick="openCatalystSummary(' + i + ')" style="cursor:pointer"><div><strong style="color:#0284c7">' + escH(e.instrument ? String(e.instrument).split(',').map(s => s.trim().replace(/^[^A-Za-z0-9]+/, '')).filter(Boolean).join(', ') : (e.ccy || '')) + '</strong> · ' + escH(e.title || '') + '</div><strong style="white-space:nowrap">' + escH(e.time_eet || e.date || '') + '</strong></div>').join('') || '<div class="inv-row"><span>No high-impact releases in the next 7 days.</span></div>';
     }
     const enrichDivs = async (rawDivs, fbSyms) => {
       const seen = new Set(), out = [];
