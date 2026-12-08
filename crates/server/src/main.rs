@@ -31,11 +31,13 @@ use std::{
 };
 use tokio::sync::{RwLock, broadcast};
 
+type BrokerPriceMap = Arc<RwLock<HashMap<(i64, String), (Decimal, String)>>>;
+
 #[derive(Clone)]
 struct AppState {
     db: SqlitePool,
     prices: Arc<RwLock<HashMap<String, PriceTick>>>,
-    broker_prices: Arc<RwLock<HashMap<(i64, String), (Decimal, String)>>>,
+    broker_prices: BrokerPriceMap,
     prev_closes: Arc<RwLock<HashMap<String, Decimal>>>,
     price_tx: broadcast::Sender<Vec<PriceTick>>,
     admin_claim: Arc<RwLock<Option<(String, i64)>>>,
@@ -7609,7 +7611,8 @@ async fn delete_holding(
     let Some(user) = current_user(&state.db, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let meta: Option<(String, String, String, String, String, String, Option<i64>)> = sqlx::query_as(
+    type HoldingMetaRow = (String, String, String, String, String, String, Option<i64>);
+    let meta: Option<HoldingMetaRow> = sqlx::query_as(
         "SELECT symbol, side, quantity, avg_buy_price, currency, status, portfolio_id FROM holdings WHERE id = ? AND user_id = ?",
     )
     .bind(id)
@@ -7675,10 +7678,9 @@ async fn close_holding(
         .bind(user.id)
         .fetch_optional(&state.db)
         .await
+            && let Err(e) = ensure_portfolio_writable(&state.db, user.id, pid).await
         {
-            if let Err(e) = ensure_portfolio_writable(&state.db, user.id, pid).await {
-                return e.into_response();
-            }
+            return e.into_response();
         }
         let _ = sqlx::query("DELETE FROM holdings WHERE id = ? AND user_id = ?")
             .bind(id)
@@ -9901,7 +9903,7 @@ mod ledger_qa_tests {
         let (code, yr_2d, dte) = next_imm_quarterly_from_unix(dec_2026_unix);
         assert_eq!(code, 'H');
         assert_eq!(yr_2d, 27);
-        assert!(dte >= 30.0 && dte <= 130.0);
+        assert!((30.0..=130.0).contains(&dte));
 
         // Sweep full year in 15-day steps: always valid IMM code and >=30 DTE
         for step in 0..26 {

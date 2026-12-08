@@ -156,16 +156,15 @@ pub(crate) async fn fetch_broker_positions(
                 .send()
                 .await
                 .map_err(|e| e.to_string())?;
-            if r.status() == reqwest::StatusCode::FORBIDDEN {
-                if let Ok(dr) = client
+            if r.status() == reqwest::StatusCode::FORBIDDEN
+                && let Ok(dr) = client
                     .get(t212_url("demo", "portfolio"))
                     .header("Authorization", &auth_hdr)
                     .send()
                     .await
-                    && dr.status().is_success()
-                {
-                    r = dr;
-                }
+                && dr.status().is_success()
+            {
+                r = dr;
             }
             if !r.status().is_success() {
                 let st = r.status();
@@ -266,16 +265,15 @@ pub(crate) async fn sync_t212_free_cash(
         Ok(res) => res,
         Err(_) => return,
     };
-    if r.status() == reqwest::StatusCode::FORBIDDEN {
-        if let Ok(dr) = client
+    if r.status() == reqwest::StatusCode::FORBIDDEN
+        && let Ok(dr) = client
             .get(t212_url("demo", "account/cash"))
             .header("Authorization", &auth_hdr)
             .send()
             .await
-            && dr.status().is_success()
-        {
-            r = dr;
-        }
+        && dr.status().is_success()
+    {
+        r = dr;
     }
     if !r.status().is_success() {
         return;
@@ -720,7 +718,17 @@ pub(crate) async fn list_broker_connections(
     let Some(user) = current_user(&state.db, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let rows: Vec<(i64, i64, String, String, String, String, Option<i64>, String)> = sqlx::query_as("SELECT c.id, c.portfolio_id, COALESCE(p.name, 'Read-Only'), c.broker, c.api_key_enc, c.api_secret_enc, c.last_synced_at, c.last_status FROM user_broker_connections c LEFT JOIN portfolios p ON p.id = c.portfolio_id WHERE c.user_id = ? ORDER BY c.id DESC")
+    type BrokerConnRow = (
+        i64,
+        i64,
+        String,
+        String,
+        String,
+        String,
+        Option<i64>,
+        String,
+    );
+    let rows: Vec<BrokerConnRow> = sqlx::query_as("SELECT c.id, c.portfolio_id, COALESCE(p.name, 'Read-Only'), c.broker, c.api_key_enc, c.api_secret_enc, c.last_synced_at, c.last_status FROM user_broker_connections c LEFT JOIN portfolios p ON p.id = c.portfolio_id WHERE c.user_id = ? ORDER BY c.id DESC")
         .bind(user.id).fetch_all(&state.db).await.unwrap_or_default();
     let list: Vec<BrokerConnectionView> = rows
         .into_iter()

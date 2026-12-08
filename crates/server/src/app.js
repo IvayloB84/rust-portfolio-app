@@ -326,8 +326,9 @@ function nudgeNumericField(id, dir) {
   const el = document.getElementById(id);
   if (!el || el.disabled) return;
   syncSmartStep(el);
-  const step = Number(el.step) || 0.01;
-  const dp = (String(el.step).split('.')[1] || '').length;
+  const stepStr = el.dataset.step || el.getAttribute('step') || '0.01';
+  const step = Number(stepStr) || 0.01;
+  const dp = (stepStr.split('.')[1] || '').length;
   const cur = Number(cleanDec(el.value || '0')) || 0;
   const next = Math.max(0, +(cur + dir * step).toFixed(dp));
   el.value = dp > 0 ? next.toFixed(dp) : String(next);
@@ -353,15 +354,16 @@ function initSideSteppers() {
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initSideSteppers);
 else initSideSteppers();
 function syncSmartStep(el) {
-  if (!el || el.type !== 'number') return;
+  if (!el || (el.type !== 'number' && el.inputMode !== 'decimal')) return;
+  const setSt = v => { el.dataset.step = v; try { el.step = v; } catch (_) {} };
   const isQty = el.id === 'quantity' || el.id === 'edit-qty';
   const atype = el.id.startsWith('edit-') ? (activeHolding?.asset_type || 'Stock') : (document.getElementById('asset_type')?.value || 'Stock');
-  if (isQty) { el.step = atype === 'Crypto' ? '0.0001' : '0.01'; return; }
+  if (isQty) { setSt(atype === 'Crypto' ? '0.0001' : '0.01'); return; }
   const raw = String(el.value || '').trim().replace(/0+$/, '');
   const dec = raw.includes('.') ? raw.split('.')[1].length : 0;
-  if (dec >= 5) el.step = '0.00001';
-  else if (dec === 4) el.step = '0.0001';
-  else if (dec === 3) el.step = '0.001';
+  if (dec >= 5) setSt('0.00001');
+  else if (dec === 4) setSt('0.0001');
+  else if (dec === 3) setSt('0.001');
   else el.step = atype === 'Forex' ? '0.001' : '0.01';
 }
 document.addEventListener('focusin', e => { if (e.target && e.target.type === 'number') syncSmartStep(e.target); });
