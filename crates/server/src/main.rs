@@ -128,6 +128,8 @@ struct PortfolioSummary {
     total_account_value: Decimal,
     twr_pct: Decimal,
     update_interval_secs: u64,
+    #[serde(default)]
+    broker_pies: Vec<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -595,7 +597,23 @@ async fn main() -> anyhow::Result<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'email', provider_sub TEXT, password_hash TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(&db).await.expect("users table");
     sqlx::query("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)").execute(&db).await.expect("sessions table");
     sqlx::query("CREATE TABLE IF NOT EXISTS portfolios (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))").execute(&db).await.expect("portfolios table");
-    sqlx::query("CREATE TABLE IF NOT EXISTS user_favorites (user_id INTEGER NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', asset_type TEXT NOT NULL DEFAULT 'Stock', currency TEXT NOT NULL DEFAULT 'USD', price REAL, PRIMARY KEY (user_id, symbol))").execute(&db).await.expect("user_favorites table");
+    sqlx::query("CREATE TABLE IF NOT EXISTS user_favorites (user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL DEFAULT 0, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', asset_type TEXT NOT NULL DEFAULT 'Stock', currency TEXT NOT NULL DEFAULT 'USD', price REAL, PRIMARY KEY (user_id, portfolio_id, symbol))").execute(&db).await.expect("user_favorites table");
+    if let Ok(cols) = sqlx::query_as::<_, (i64, String, String, i64, Option<String>, i64)>(
+        "PRAGMA table_info(user_favorites)",
+    )
+    .fetch_all(&db)
+    .await
+        && !cols.iter().any(|c| c.1 == "portfolio_id")
+    {
+        let _ = sqlx::query("ALTER TABLE user_favorites RENAME TO user_favorites_legacy")
+            .execute(&db)
+            .await;
+        sqlx::query("CREATE TABLE user_favorites (user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL DEFAULT 0, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', asset_type TEXT NOT NULL DEFAULT 'Stock', currency TEXT NOT NULL DEFAULT 'USD', price REAL, PRIMARY KEY (user_id, portfolio_id, symbol))").execute(&db).await.expect("user_favorites migrated table");
+        let _ = sqlx::query("INSERT OR IGNORE INTO user_favorites (user_id, portfolio_id, symbol, name, asset_type, currency, price) SELECT uf.user_id, COALESCE((SELECT MIN(p.id) FROM portfolios p WHERE p.user_id = uf.user_id), 0), uf.symbol, uf.name, uf.asset_type, uf.currency, uf.price FROM user_favorites_legacy uf").execute(&db).await;
+        let _ = sqlx::query("DROP TABLE IF EXISTS user_favorites_legacy")
+            .execute(&db)
+            .await;
+    }
     sqlx::query("CREATE TABLE IF NOT EXISTS price_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, symbol TEXT NOT NULL, asset_type TEXT NOT NULL DEFAULT 'Stock', direction TEXT NOT NULL DEFAULT 'ABOVE', target_price TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, triggered_at INTEGER, created_at INTEGER NOT NULL)").execute(&db).await.expect("price_alerts table");
     sqlx::query("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, symbol TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)").execute(&db).await.expect("notifications table");
     sqlx::query("CREATE TABLE IF NOT EXISTS cash_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL, entry_type TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', note TEXT NOT NULL DEFAULT '', occurred_at INTEGER NOT NULL)").execute(&db).await.expect("cash_ledger table");
@@ -622,6 +640,9 @@ async fn main() -> anyhow::Result<()> {
         .execute(&db)
         .await;
     let _ = sqlx::query("ALTER TABLE user_broker_connections ADD COLUMN acct_ccy TEXT")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE user_broker_connections ADD COLUMN pies_json TEXT")
         .execute(&db)
         .await;
     sqlx::query("CREATE TABLE IF NOT EXISTS admin_telemetry_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT 'Local', city TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)").execute(&db).await.expect("admin_telemetry_events table");
@@ -2336,6 +2357,8 @@ struct DeleteAccountInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct FavoriteItem {
+    #[serde(default)]
+    portfolio_id: Option<i64>,
     symbol: String,
     #[serde(default)]
     name: String,
@@ -2352,20 +2375,24 @@ struct FavoriteItem {
 async fn list_favorites(
     State((state, _)): State<(AppState, u64)>,
     headers: HeaderMap,
+    Query(q): Query<PortfolioQuery>,
 ) -> impl IntoResponse {
     let Some(user) = current_user(&state.db, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    let pid = resolve_portfolio_id(&state.db, user.id, q.portfolio_id).await;
     let rows: Vec<(String, String, String, String, Option<f64>)> = sqlx::query_as(
-        "SELECT symbol, name, asset_type, currency, price FROM user_favorites WHERE user_id = ? ORDER BY symbol ASC",
+        "SELECT symbol, name, asset_type, currency, price FROM user_favorites WHERE user_id = ? AND portfolio_id = ? ORDER BY symbol ASC",
     )
     .bind(user.id)
+    .bind(pid)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
     let items: Vec<FavoriteItem> = rows
         .into_iter()
         .map(|(symbol, name, asset_type, currency, price)| FavoriteItem {
+            portfolio_id: Some(pid),
             symbol,
             name,
             asset_type,
@@ -2386,27 +2413,32 @@ async fn upsert_favorite(
     let Some(user) = current_user(&state.db, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    let pid = resolve_portfolio_id(&state.db, user.id, req.portfolio_id).await;
     let sym = req.symbol.trim().trim_start_matches('^').to_uppercase();
     if sym.is_empty() {
         return StatusCode::BAD_REQUEST.into_response();
     }
     if req.remove {
-        let _ = sqlx::query("DELETE FROM user_favorites WHERE user_id = ? AND symbol = ?")
-            .bind(user.id)
-            .bind(&sym)
-            .execute(&state.db)
-            .await;
+        let _ = sqlx::query(
+            "DELETE FROM user_favorites WHERE user_id = ? AND portfolio_id = ? AND symbol = ?",
+        )
+        .bind(user.id)
+        .bind(pid)
+        .bind(&sym)
+        .execute(&state.db)
+        .await;
     } else {
         let _ = sqlx::query(
-            "INSERT INTO user_favorites (user_id, symbol, name, asset_type, currency, price)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(user_id, symbol) DO UPDATE SET
+            "INSERT INTO user_favorites (user_id, portfolio_id, symbol, name, asset_type, currency, price)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(user_id, portfolio_id, symbol) DO UPDATE SET
                name = excluded.name,
                asset_type = excluded.asset_type,
                currency = excluded.currency,
                price = COALESCE(excluded.price, user_favorites.price)",
         )
         .bind(user.id)
+        .bind(pid)
         .bind(&sym)
         .bind(&req.name)
         .bind(&req.asset_type)
@@ -4307,7 +4339,21 @@ async fn get_portfolio(
             }
         }
     }
+    let broker_pies: Vec<serde_json::Value> = if is_broker_pf
+        && let Ok(Some((pj,))) = sqlx::query_as::<_, (String,)>(
+            "SELECT COALESCE(pies_json, '[]') FROM user_broker_connections WHERE user_id = ? AND portfolio_id = ? LIMIT 1",
+        )
+        .bind(user.id)
+        .bind(pid)
+        .fetch_optional(&state.db)
+        .await
+    {
+        serde_json::from_str(&pj).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     Json(PortfolioSummary {
+        broker_pies,
         base_currency: summary_ccy.to_string(),
         eur_usd_rate: eur_usd,
         holdings,
@@ -4477,8 +4523,54 @@ struct HistoryQuery {
     asset_type: Option<String>,
     range: Option<String>,
     name: Option<String>,
+    #[serde(default)]
+    currency: Option<String>,
 }
-
+async fn resolve_ccy_ticker(
+    client: &reqwest::Client,
+    raw: &str,
+    name: Option<&str>,
+    currency: Option<&str>,
+) -> String {
+    let ccy = currency.unwrap_or("").trim().to_uppercase();
+    if ccy.is_empty() || ccy == "USD" || raw.contains('.') || raw.contains('=') || raw.contains('-')
+    {
+        return raw.to_string();
+    }
+    let q = name.filter(|s| !s.trim().is_empty()).unwrap_or(raw);
+    let mut enc = String::with_capacity(q.len() * 3);
+    for b in q.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                enc.push(*b as char)
+            }
+            b' ' => enc.push_str("%20"),
+            _ => enc.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    let host = ["query2", "finance", "yahoo", "com"].join(".");
+    let url = format!("https://{host}/v1/finance/search?q={enc}&quotesCount=10&newsCount=0");
+    if let Ok(resp) = client.get(&url).send().await
+        && let Ok(v) = resp.json::<serde_json::Value>().await
+        && let Some(arr) = v["quotes"].as_array()
+    {
+        for it in arr {
+            let sym = it["symbol"].as_str().unwrap_or("");
+            let q_ccy = it["currency"].as_str().unwrap_or("").to_uppercase();
+            if !sym.is_empty() && q_ccy == ccy && sym.starts_with(raw) {
+                return sym.to_string();
+            }
+        }
+        for it in arr {
+            let sym = it["symbol"].as_str().unwrap_or("");
+            let q_ccy = it["currency"].as_str().unwrap_or("").to_uppercase();
+            if !sym.is_empty() && q_ccy == ccy {
+                return sym.to_string();
+            }
+        }
+    }
+    raw.to_string()
+}
 #[derive(Serialize)]
 struct HistoryPoint {
     ts: i64,
@@ -4972,6 +5064,11 @@ async fn get_instrument_info(
     let (mut title, mut exchange, mut currency) = (raw.clone(), String::new(), "USD".to_string());
     let (mut periods, mut returns) = (Vec::new(), Vec::new());
 
+    let ticker = if at == "Stock" {
+        resolve_ccy_ticker(&client, &ticker, hq.name.as_deref(), hq.currency.as_deref()).await
+    } else {
+        ticker
+    };
     let yf_host = ["query1", "finance", "yahoo", "com"].join(".");
     let enc_t = ticker.replace('^', "%5E");
     let (resp_res, day_res) = tokio::join!(
@@ -5697,6 +5794,10 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
         .timeout(Duration::from_secs(6))
         .build()
         .unwrap();
+    if at == "Stock" {
+        ticker =
+            resolve_ccy_ticker(&client, &ticker, hq.name.as_deref(), hq.currency.as_deref()).await;
+    }
     let mut out = HistoryResponse {
         symbol: raw.clone(),
         exchange: None,
@@ -8912,6 +9013,7 @@ async fn get_equity_curve(
         asset_type: Some(bench_type.into()),
         range: Some(rng.clone()),
         name: None,
+        currency: None,
     }))
     .await
     .0;
@@ -8935,6 +9037,7 @@ async fn get_equity_curve(
                 asset_type: Some(at),
                 range: Some(rg),
                 name: None,
+                currency: None,
             }))
             .await
             .0;

@@ -68,3 +68,5 @@
 ## Dec 8, 2026 — Read-Only Broker Sync, Leveraged Margin & Global Chart Resolution
 - Added AES-256-GCM encrypted Read-Only Broker API Sync (**Trading 212**, **Binance Spot**, **IBKR Flex**) inside **Account & Settings → Trading & Preferences** with 60s background auto-sync.
 - Standardized leveraged margin valuation (`1:30` Forex, `1:20` Indices) across Live & Demo accounts, mobile comma-to-dot decimal entry, per-portfolio Hub & alert deduplication, newest-first news sorting, and instrument-name Yahoo Finance chart resolution.
+
+- **Trading 212 Instrument Modal & Currency-Aware ETP Resolution (Dec 8, 2026):** Read-only Trading 212 portfolios display `BUY`/`SELL` labels, omit the simulated `SELL | BID · SPREAD · BUY | ASK` bar and order-queue notices, hide dividends/52W performance on leveraged/inverse ETPs, and pass `&currency=` to resolve European ETPs (`ELONM` -> `ELONM.DE`) in native currency.

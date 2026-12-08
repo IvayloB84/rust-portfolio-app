@@ -330,3 +330,8 @@ paths:
       responses:
         "200":
           description: Sync completed
+
+- in: query
+          name: currency
+          schema: { type: string }
+          description: Optional holding currency code (e.g. EUR, GBP) to disambiguate multi-listed European ETPs

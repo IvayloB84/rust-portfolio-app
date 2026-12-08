@@ -31,3 +31,5 @@ Executed automatically on every server boot via `rust-portfolio-server` (and `py
 - **Multi-Asset & Multi-Currency Order Ticket Matrix (`6` checks):** Tests `USDJPY`, `EURUSD`, `AAPL`, `BTC-USD`, `US500`, and `XAUUSD` across `USD`/`EUR` display currencies (`Contract`, `Margin`, `Pip`, `Commission`, zero false Buying Power warnings).
 - **Drawer `−`/`+` Steppers, `1:3.00` SL/TP Risk:Reward & Dirty-State `Save Changes` Lock (`2` checks):** Confirms numeric steppers on `#edit-drawer`, `LONG`/`SHORT` `1 : 3.00` Risk:Reward math, and disabled `#edit-save` until values change.
 - **Core Modals & Live Demo Stop-Out Persistence (`7` checks):** Exercises Cash Ledger, Set Alarm, CSV Sample Import, Create Portfolio, and Live Demo `stopout_strategy` (`FIFO`, `LARGEST_MARGIN`, `LARGEST_LOSS`) persistence.
+
+- **Deterministic `PUT /portfolio/api/account/profile` Synchronization (`scripts/ui_smoke.py`):** Uses `page.expect_response` on `/api/account/profile` before verifying Live Demo `stopout_strategy` persistence.

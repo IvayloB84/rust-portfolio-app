@@ -179,8 +179,8 @@ def smoke_demo_stopout(browser):
         for strat in ("FIFO", "LARGEST_MARGIN", "LARGEST_LOSS"):
             dis = page.evaluate("document.getElementById('acct-stopout-sel')?.disabled")
             assert dis is False, "Expected #acct-stopout-sel enabled in Live Demo"
-            page.select_option("#acct-stopout-sel", strat)
-            page.wait_for_timeout(250)
+            with page.expect_response(lambda r: "/api/account/profile" in r.url and r.request.method == "PUT", timeout=5000):
+                page.select_option("#acct-stopout-sel", strat)
             acct = ctx.request.get(f"{BASE}/portfolio/api/account").json()
             demo_email = acct.get("email")
             assert acct.get("stopout_strategy") == strat, f"Demo stopout_strategy did not persist {strat}: {acct}"

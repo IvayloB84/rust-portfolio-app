@@ -124,6 +124,69 @@ pub(crate) fn t212_session_state(raw_t: &str, sym: &str) -> String {
     }
 }
 
+type T212InstMetaMap = std::collections::HashMap<String, (String, String, String)>;
+static T212_META_CACHE: std::sync::OnceLock<tokio::sync::RwLock<(i64, T212InstMetaMap)>> =
+    std::sync::OnceLock::new();
+
+async fn get_t212_inst_meta(
+    client: &reqwest::Client,
+    env: &str,
+    auth_hdr: &str,
+) -> std::collections::HashMap<String, (String, String, String)> {
+    let lock = T212_META_CACHE
+        .get_or_init(|| tokio::sync::RwLock::new((0, std::collections::HashMap::new())));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    {
+        let rd = lock.read().await;
+        if !rd.1.is_empty() && (now - rd.0) < 600 {
+            return rd.1.clone();
+        }
+    }
+    if let Ok(mr) = client
+        .get(t212_url(env, "metadata/instruments"))
+        .header("Authorization", auth_hdr)
+        .send()
+        .await
+        && mr.status().is_success()
+        && let Ok(m_list) = mr.json::<Vec<serde_json::Value>>().await
+    {
+        let mut map = std::collections::HashMap::new();
+        for m in m_list {
+            let Some(t) = m.get("ticker").and_then(|x| x.as_str()) else {
+                continue;
+            };
+            let short = m
+                .get("shortName")
+                .and_then(|x| x.as_str())
+                .map(|s| s.trim().to_uppercase())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| t.split('_').next().unwrap_or(t).trim().to_uppercase());
+            let full_name = m
+                .get("name")
+                .and_then(|x| x.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| short.clone());
+            let m_ccy = m
+                .get("currencyCode")
+                .and_then(|x| x.as_str())
+                .map(|s| s.trim().to_uppercase())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "USD".to_string());
+            map.insert(t.trim().to_string(), (short, full_name, m_ccy));
+        }
+        if !map.is_empty() {
+            let mut wr = lock.write().await;
+            *wr = (now, map.clone());
+            return map;
+        }
+    }
+    lock.read().await.1.clone()
+}
+
 fn t212_url(sub: &str, path: &str) -> String {
     format!(
         "https://{}.{}.com/api/v0/equity/{}",
@@ -150,8 +213,9 @@ pub(crate) async fn fetch_broker_positions(
                     b64_encode(format!("{}:{}", api_key.trim(), api_secret.trim()).as_bytes())
                 )
             };
+            let mut env = "live";
             let mut r = client
-                .get(t212_url("live", "portfolio"))
+                .get(t212_url(env, "portfolio"))
                 .header("Authorization", &auth_hdr)
                 .send()
                 .await
@@ -164,6 +228,7 @@ pub(crate) async fn fetch_broker_positions(
                     .await
                 && dr.status().is_success()
             {
+                env = "demo";
                 r = dr;
             }
             if !r.status().is_success() {
@@ -176,6 +241,7 @@ pub(crate) async fn fetch_broker_positions(
                 ));
             }
             let arr: Vec<serde_json::Value> = r.json().await.map_err(|e| e.to_string())?;
+            let inst_meta_pos = get_t212_inst_meta(&client, env, &auth_hdr).await;
             let mut out = Vec::new();
             for row in arr {
                 let raw_t = row
@@ -195,14 +261,17 @@ pub(crate) async fn fetch_broker_positions(
                     continue;
                 }
                 let sym = raw_t.split('_').next().unwrap_or(raw_t).to_uppercase();
-                let ccy = row
-                    .get("currencyCode")
-                    .or_else(|| row.get("instrument").and_then(|i| i.get("currency")))
-                    .or_else(|| row.get("instrument").and_then(|i| i.get("currency")))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("USD")
-                    .trim()
-                    .to_uppercase();
+                let ccy = inst_meta_pos
+                    .get(raw_t)
+                    .map(|(_, _, c)| c.clone())
+                    .or_else(|| {
+                        row.get("currencyCode")
+                            .or_else(|| row.get("instrument").and_then(|i| i.get("currency")))
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.trim().to_uppercase())
+                            .filter(|s| !s.is_empty())
+                    })
+                    .unwrap_or_else(|| "USD".to_string());
                 let mkt_st = t212_session_state(raw_t, &sym);
                 let cur_px = row
                     .get("currentPrice")
@@ -317,6 +386,235 @@ pub(crate) async fn sync_t212_free_cash(
             .bind(user_id).bind(pid).bind(format!("{:.2}", total_free)).bind(&ccy).bind(now_ts).execute(&state.db).await;
     }
     sync_t212_history(&client, &auth_hdr, "live", &state.db, user_id, pid, &ccy).await;
+    sync_t212_pies(&client, &auth_hdr, &state.db, user_id, pid, &ccy).await;
+}
+
+async fn sync_t212_pies(
+    client: &reqwest::Client,
+    auth_hdr: &str,
+    db: &SqlitePool,
+    user_id: i64,
+    pid: i64,
+    ccy: &str,
+) {
+    let mut env = "live";
+    let mut r = match client
+        .get(t212_url(env, "pies"))
+        .header("Authorization", auth_hdr)
+        .send()
+        .await
+    {
+        Ok(res) => res,
+        Err(_) => return,
+    };
+    if r.status() == reqwest::StatusCode::FORBIDDEN
+        && let Ok(dr) = client
+            .get(t212_url("demo", "pies"))
+            .header("Authorization", auth_hdr)
+            .send()
+            .await
+        && dr.status().is_success()
+    {
+        env = "demo";
+        r = dr;
+    }
+    if !r.status().is_success() {
+        return;
+    }
+    let Ok(list) = r.json::<Vec<serde_json::Value>>().await else {
+        return;
+    };
+
+    let inst_meta = get_t212_inst_meta(client, env, auth_hdr).await;
+
+    let prev_pies: Vec<serde_json::Value> = sqlx::query_as::<_, (String,)>(
+        "SELECT COALESCE(pies_json, '[]') FROM user_broker_connections WHERE user_id = ? AND portfolio_id = ? AND broker = 'trading212' LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(pid)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten()
+    .and_then(|(s,)| serde_json::from_str(&s).ok())
+    .unwrap_or_default();
+
+    let mut pies_out: Vec<serde_json::Value> = Vec::new();
+    for (idx, item) in list.iter().take(24).enumerate() {
+        let Some(pie_id) = item.get("id").and_then(|x| x.as_i64()) else {
+            continue;
+        };
+        if idx > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5200)).await;
+        }
+        let cash = item.get("cash").and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let res_obj = item.get("result");
+        let invested = res_obj
+            .and_then(|x| x.get("priceAvgInvestedValue"))
+            .and_then(|x| x.as_f64())
+            .unwrap_or(0.0);
+        let cur_val = res_obj
+            .and_then(|x| x.get("priceAvgValue"))
+            .and_then(|x| x.as_f64())
+            .unwrap_or(invested);
+        let pnl = res_obj
+            .and_then(|x| x.get("priceAvgResult"))
+            .and_then(|x| x.as_f64())
+            .unwrap_or(cur_val - invested);
+        let pnl_pct = res_obj
+            .and_then(|x| x.get("priceAvgResultCoef"))
+            .and_then(|x| x.as_f64())
+            .map(|c| c * 100.0)
+            .unwrap_or_else(|| {
+                if invested > 0.0 {
+                    (pnl / invested) * 100.0
+                } else {
+                    0.0
+                }
+            });
+
+        let cached = prev_pies
+            .iter()
+            .find(|p| p.get("id").and_then(|x| x.as_i64()) == Some(pie_id));
+        let mut name = cached
+            .and_then(|p| p.get("name").and_then(|x| x.as_str()))
+            .filter(|n| !n.starts_with("Pie #"))
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Pie #{}", pie_id));
+        let mut slices: Vec<serde_json::Value> = cached
+            .and_then(|p| p.get("slices").and_then(|x| x.as_array()))
+            .cloned()
+            .unwrap_or_default();
+
+        let mut dr_opt = client
+            .get(t212_url(env, &format!("pies/{}", pie_id)))
+            .header("Authorization", auth_hdr)
+            .send()
+            .await
+            .ok();
+        if dr_opt
+            .as_ref()
+            .is_some_and(|res| res.status() == reqwest::StatusCode::TOO_MANY_REQUESTS)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(5500)).await;
+            dr_opt = client
+                .get(t212_url(env, &format!("pies/{}", pie_id)))
+                .header("Authorization", auth_hdr)
+                .send()
+                .await
+                .ok();
+        }
+        if let Some(dr) = dr_opt
+            && dr.status().is_success()
+            && let Ok(dv) = dr.json::<serde_json::Value>().await
+        {
+            if let Some(n) = dv
+                .get("settings")
+                .and_then(|s| s.get("name"))
+                .and_then(|x| x.as_str())
+                && !n.trim().is_empty()
+            {
+                name = n.trim().to_string();
+            }
+            if let Some(insts) = dv.get("instruments").and_then(|x| x.as_array()) {
+                let mut fresh_slices: Vec<serde_json::Value> = Vec::new();
+                for ins in insts {
+                    let raw_t = ins.get("ticker").and_then(|x| x.as_str()).unwrap_or("");
+                    if raw_t.is_empty() {
+                        continue;
+                    }
+                    let (sym, full_name, s_ccy) =
+                        inst_meta.get(raw_t).cloned().unwrap_or_else(|| {
+                            let fb = raw_t
+                                .split('_')
+                                .next()
+                                .unwrap_or(raw_t)
+                                .trim()
+                                .to_uppercase();
+                            let prev_sl = cached
+                                .and_then(|p| p.get("slices").and_then(|x| x.as_array()))
+                                .and_then(|arr| {
+                                    arr.iter().find(|s| {
+                                        s.get("symbol").and_then(|v| v.as_str())
+                                            == Some(fb.as_str())
+                                            || s.get("raw_symbol").and_then(|v| v.as_str())
+                                                == Some(fb.as_str())
+                                    })
+                                });
+                            let ps = prev_sl
+                                .and_then(|s| s.get("symbol").and_then(|v| v.as_str()))
+                                .unwrap_or(&fb)
+                                .to_string();
+                            let pn = prev_sl
+                                .and_then(|s| s.get("name").and_then(|v| v.as_str()))
+                                .filter(|n| !n.is_empty() && *n != fb)
+                                .unwrap_or(&ps)
+                                .to_string();
+                            let pc = prev_sl
+                                .and_then(|s| s.get("currency").and_then(|v| v.as_str()))
+                                .unwrap_or("USD")
+                                .to_string();
+                            (ps, pn, pc)
+                        });
+                    let cur_share = ins
+                        .get("currentShare")
+                        .and_then(|x| x.as_f64())
+                        .unwrap_or(0.0);
+                    let exp_share = ins
+                        .get("expectedShare")
+                        .and_then(|x| x.as_f64())
+                        .unwrap_or(0.0);
+                    let share_pct = if cur_share > 0.0 {
+                        cur_share * 100.0
+                    } else {
+                        exp_share * 100.0
+                    };
+                    let s_val = ins
+                        .get("result")
+                        .and_then(|r| r.get("priceAvgValue"))
+                        .and_then(|x| x.as_f64())
+                        .unwrap_or(0.0);
+                    fresh_slices.push(serde_json::json!({
+                        "raw_ticker": raw_t,
+                        "symbol": sym,
+                        "name": full_name,
+                        "currency": s_ccy,
+                        "share_pct": (share_pct * 10.0).round() / 10.0,
+                        "value": (s_val * 100.0).round() / 100.0,
+                    }));
+                }
+                if !fresh_slices.is_empty() {
+                    slices = fresh_slices;
+                }
+            }
+        }
+        slices.sort_by(|a, b| {
+            b.get("share_pct")
+                .and_then(|x| x.as_f64())
+                .unwrap_or(0.0)
+                .partial_cmp(&a.get("share_pct").and_then(|x| x.as_f64()).unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        pies_out.push(serde_json::json!({
+            "id": pie_id,
+            "name": name,
+            "currency": ccy,
+            "value": ((cur_val + cash) * 100.0).round() / 100.0,
+            "invested": (invested * 100.0).round() / 100.0,
+            "cash": (cash * 100.0).round() / 100.0,
+            "pnl": (pnl * 100.0).round() / 100.0,
+            "pnl_pct": (pnl_pct * 100.0).round() / 100.0,
+            "slices": slices,
+        }));
+    }
+    if let Ok(raw_json) = serde_json::to_string(&pies_out) {
+        let _ = sqlx::query("UPDATE user_broker_connections SET pies_json = ? WHERE user_id = ? AND portfolio_id = ? AND broker = 'trading212'")
+            .bind(raw_json)
+            .bind(user_id)
+            .bind(pid)
+            .execute(db)
+            .await;
+    }
 }
 
 fn parse_iso_ts(raw: &str) -> Option<i64> {
@@ -594,7 +892,7 @@ pub(crate) async fn reconcile_broker_positions(
     items: Vec<CreateHoldingRequest>,
 ) -> BulkImportResponse {
     let src_tag = format!("broker:{}", broker);
-    let existing: Vec<(i64, String, String, String, String)> = sqlx::query_as("SELECT id, symbol, side, quantity, avg_buy_price FROM holdings WHERE user_id = ? AND portfolio_id = ? AND source = ?")
+    let existing: Vec<(i64, String, String, String, String, String)> = sqlx::query_as("SELECT id, symbol, side, quantity, avg_buy_price, currency FROM holdings WHERE user_id = ? AND portfolio_id = ? AND source = ?")
         .bind(user_id).bind(pid).bind(&src_tag).fetch_all(&state.db).await.unwrap_or_default();
     let (mut seen, mut imported, mut updated, mut errors) =
         (std::collections::HashSet::new(), 0usize, 0usize, Vec::new());
@@ -650,9 +948,9 @@ pub(crate) async fn reconcile_broker_positions(
             }
         }
         let bst = input.order_type.clone().unwrap_or_else(|| "REGULAR".into());
-        if let Some((hid, _, _, eq, epx)) = existing.iter().find(|(hid, es, eside, _, _)| !seen.contains(hid) && es == &sym && eside == side) {
+        if let Some((hid, _, _, eq, epx, eccy)) = existing.iter().find(|(hid, es, eside, _, _, _)| !seen.contains(hid) && es == &sym && eside == side) {
             seen.insert(*hid);
-            if eq != &qs || epx != &ps {
+            if eq != &qs || epx != &ps || eccy != &ccy {
                 let _ = sqlx::query("UPDATE holdings SET quantity = ?, avg_buy_price = ?, currency = ? WHERE id = ? AND user_id = ?")
                     .bind(&qs).bind(&ps).bind(&ccy).bind(*hid).bind(user_id).execute(&state.db).await;
                 updated += 1;
@@ -674,7 +972,7 @@ pub(crate) async fn reconcile_broker_positions(
             }
         }
     }
-    for (hid, _, _, _, _) in existing {
+    for (hid, _, _, _, _, _) in existing {
         if !seen.contains(&hid) {
             let _ = sqlx::query("DELETE FROM holdings WHERE id = ? AND user_id = ?")
                 .bind(hid)
