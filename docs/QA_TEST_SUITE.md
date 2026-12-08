@@ -23,3 +23,11 @@ All test suites run automatically during build and deployment:
 7. **Suite 7 — Custom Price Alerts CRUD**: Creates, lists, and deletes target price alerts via `/portfolio/api/alerts`.
 8. **Suite 8 — CSV Bulk Import & Demo Sandbox Isolation**: Tests CSV holdings import with duplicate skipping and enforces HTTP `403` withdrawal blocks on Demo accounts.
 9. **Suite 9 — Legacy Pre-Ledger Cash Preservation**: Ensures accounts created prior to cash-ledger migration retain post-ledger deposits without double-counting historical holdings.
+
+## 4. Headless Playwright UI Smoke Suite (`scripts/ui_smoke.py`)
+Executed automatically on every server boot via `rust-portfolio-server` (and `python3 -m py_compile` in `start.sh`) with `x-ui-smoke: 1` telemetry isolation and automatic SQLite cleanup:
+- **Public Landing & Views (`8` checks):** Verifies `/portfolio` `200 OK`, `#boot-screen` dismissal, hero carousel pills, `Dashboard`, `Analytics`, `Docs`, and all `Account` sub-tabs.
+- **Mobile & Tablet Responsive Analytics (`2` checks):** Verifies `scrollWidth - window.innerWidth <= 2` across `390x844` (iPhone) and `820x1180` (Tablet) viewports across `Asset Class`, `Symbol`, and `Currency` modes.
+- **Multi-Asset & Multi-Currency Order Ticket Matrix (`6` checks):** Tests `USDJPY`, `EURUSD`, `AAPL`, `BTC-USD`, `US500`, and `XAUUSD` across `USD`/`EUR` display currencies (`Contract`, `Margin`, `Pip`, `Commission`, zero false Buying Power warnings).
+- **Drawer `−`/`+` Steppers, `1:3.00` SL/TP Risk:Reward & Dirty-State `Save Changes` Lock (`2` checks):** Confirms numeric steppers on `#edit-drawer`, `LONG`/`SHORT` `1 : 3.00` Risk:Reward math, and disabled `#edit-save` until values change.
+- **Core Modals & Live Demo Stop-Out Persistence (`7` checks):** Exercises Cash Ledger, Set Alarm, CSV Sample Import, Create Portfolio, and Live Demo `stopout_strategy` (`FIFO`, `LARGEST_MARGIN`, `LARGEST_LOSS`) persistence.

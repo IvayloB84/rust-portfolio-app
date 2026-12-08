@@ -1,3 +1,4 @@
+mod broker_sync;
 mod security;
 use axum::http::{
     HeaderMap,
@@ -34,6 +35,7 @@ use tokio::sync::{RwLock, broadcast};
 struct AppState {
     db: SqlitePool,
     prices: Arc<RwLock<HashMap<String, PriceTick>>>,
+    broker_prices: Arc<RwLock<HashMap<(i64, String), (Decimal, String)>>>,
     prev_closes: Arc<RwLock<HashMap<String, Decimal>>>,
     price_tx: broadcast::Sender<Vec<PriceTick>>,
     admin_claim: Arc<RwLock<Option<(String, i64)>>>,
@@ -595,10 +597,43 @@ async fn main() -> anyhow::Result<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS price_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, symbol TEXT NOT NULL, asset_type TEXT NOT NULL DEFAULT 'Stock', direction TEXT NOT NULL DEFAULT 'ABOVE', target_price TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, triggered_at INTEGER, created_at INTEGER NOT NULL)").execute(&db).await.expect("price_alerts table");
     sqlx::query("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, symbol TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)").execute(&db).await.expect("notifications table");
     sqlx::query("CREATE TABLE IF NOT EXISTS cash_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL, entry_type TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', note TEXT NOT NULL DEFAULT '', occurred_at INTEGER NOT NULL)").execute(&db).await.expect("cash_ledger table");
+    sqlx::query("CREATE TABLE IF NOT EXISTS user_broker_connections (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL, broker TEXT NOT NULL, api_key_enc TEXT NOT NULL, api_secret_enc TEXT NOT NULL DEFAULT '', last_synced_at INTEGER, last_status TEXT NOT NULL DEFAULT 'Connected', UNIQUE(user_id, portfolio_id, broker))").execute(&db).await.expect("user_broker_connections table");
+    let _ = sqlx::query("ALTER TABLE portfolios ADD COLUMN mode TEXT NOT NULL DEFAULT 'simulated'")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE portfolios ADD COLUMN broker TEXT NOT NULL DEFAULT ''")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE holdings ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE user_broker_connections ADD COLUMN acct_invested TEXT")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE user_broker_connections ADD COLUMN acct_ppl TEXT")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE user_broker_connections ADD COLUMN acct_free TEXT")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE user_broker_connections ADD COLUMN acct_total TEXT")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE user_broker_connections ADD COLUMN acct_ccy TEXT")
+        .execute(&db)
+        .await;
+    sqlx::query("CREATE TABLE IF NOT EXISTS admin_telemetry_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT 'Local', city TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)").execute(&db).await.expect("admin_telemetry_events table");
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_admin_telemetry_created ON admin_telemetry_events (created_at, event_type)").execute(&db).await.expect("admin_telemetry_events idx");
     sqlx::query("ALTER TABLE holdings ADD COLUMN portfolio_id INTEGER")
         .execute(&db)
         .await
         .ok();
+    let _ = sqlx::query("ALTER TABLE price_alerts ADD COLUMN portfolio_id INTEGER")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("UPDATE price_alerts SET portfolio_id = (SELECT MIN(id) FROM portfolios WHERE portfolios.user_id = price_alerts.user_id) WHERE portfolio_id IS NULL").execute(&db).await;
+    let _ = sqlx::query("UPDATE notifications SET portfolio_id = (SELECT MIN(id) FROM portfolios WHERE portfolios.user_id = notifications.user_id) WHERE portfolio_id IS NULL").execute(&db).await;
+    let _ = sqlx::query("UPDATE closed_trades SET portfolio_id = (SELECT MIN(id) FROM portfolios WHERE portfolios.user_id = closed_trades.user_id) WHERE portfolio_id IS NULL").execute(&db).await;
     sqlx::query("ALTER TABLE closed_trades ADD COLUMN portfolio_id INTEGER")
         .execute(&db)
         .await
@@ -610,10 +645,50 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         db: db.clone(),
         prices: Arc::new(RwLock::new(HashMap::new())),
+        broker_prices: Arc::new(RwLock::new(HashMap::new())),
         prev_closes: Arc::new(RwLock::new(HashMap::new())),
         price_tx,
         admin_claim: Arc::new(RwLock::new(None)),
     };
+    let bsync_state = state.clone();
+    tokio::spawn(async move {
+        // immediate initial broker sync on boot
+        let mut iv = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            iv.tick().await;
+            let conns: Vec<(i64, i64, i64, String, String, String)> = sqlx::query_as(
+                "SELECT id, user_id, portfolio_id, broker, api_key_enc, api_secret_enc FROM user_broker_connections"
+            ).fetch_all(&bsync_state.db).await.unwrap_or_default();
+            for (cid, uid, pid, broker, k_enc, s_enc) in conns {
+                let ak = security::decrypt_secret(&k_enc).unwrap_or(k_enc);
+                let asc = if s_enc.is_empty() {
+                    String::new()
+                } else {
+                    security::decrypt_secret(&s_enc).unwrap_or(s_enc)
+                };
+                if let Ok(items) = broker_sync::fetch_broker_positions(&broker, &ak, &asc).await {
+                    let resp = broker_sync::reconcile_broker_positions(
+                        &bsync_state,
+                        uid,
+                        pid,
+                        &broker,
+                        items,
+                    )
+                    .await;
+                    if broker == "trading212" {
+                        broker_sync::sync_t212_free_cash(&bsync_state, uid, pid, &ak, &asc).await;
+                    }
+                    let now_ts = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs() as i64;
+                    let _ = sqlx::query("UPDATE user_broker_connections SET last_synced_at = ?, last_status = ? WHERE id = ?")
+                        .bind(now_ts).bind(format!("Auto-synced {} new, {} updated", resp.imported, resp.skipped_duplicates)).bind(cid)
+                        .execute(&bsync_state.db).await;
+                }
+            }
+        }
+    });
 
     let mut owner_val: String =
         sqlx::query_scalar("SELECT val FROM app_settings WHERE key = 'ROOT_OWNER_USER_ID'")
@@ -671,6 +746,28 @@ async fn main() -> anyhow::Result<()> {
     let addr = SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, port));
     println!("Listening on {}", addr);
     let listener = tokio::net::TcpListener::bind(addr).await?;
+    if std::env::var("SKIP_BOOT_SMOKE").as_deref() != Ok("1") {
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            if let Ok(out) = tokio::process::Command::new("python3")
+                .arg("scripts/ui_smoke.py")
+                .output()
+                .await
+            {
+                println!(
+                    "BOOT_UI_SMOKE status={} {}",
+                    out.status,
+                    String::from_utf8_lossy(&out.stdout).trim()
+                );
+                if !out.status.success() {
+                    eprintln!(
+                        "BOOT_UI_SMOKE_ERR: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    );
+                }
+            }
+        });
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
@@ -1162,7 +1259,7 @@ async fn run_binance_ws(state: AppState) {
     loop {
         subscribed.clear();
         let Ok((ws_stream, _)) = connect_async(&url).await else {
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            // immediate initial broker sync on boot
             continue;
         };
         let (mut write, mut read) = ws_stream.split();
@@ -1387,6 +1484,7 @@ async fn archive_and_close_holding(
 async fn push_notif(
     db: &SqlitePool,
     user_id: i64,
+    portfolio_id: Option<i64>,
     kind: &str,
     symbol: &str,
     title: &str,
@@ -1396,8 +1494,8 @@ async fn push_notif(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64;
-    let _ = sqlx::query("INSERT INTO notifications (user_id, kind, symbol, title, body, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)")
-        .bind(user_id).bind(kind).bind(symbol).bind(title).bind(body).bind(now)
+    let _ = sqlx::query("INSERT INTO notifications (user_id, portfolio_id, kind, symbol, title, body, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)")
+        .bind(user_id).bind(portfolio_id).bind(kind).bind(symbol).bind(title).bind(body).bind(now)
         .execute(db).await;
 }
 
@@ -1447,7 +1545,14 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
                     price.normalize(),
                     row.currency
                 );
-                push_notif(db, row.user_id, "OPENED", &row.symbol, &t, &b).await;
+                let pf_id: Option<i64> =
+                    sqlx::query_scalar("SELECT portfolio_id FROM holdings WHERE id = ?")
+                        .bind(row.id)
+                        .fetch_optional(db)
+                        .await
+                        .ok()
+                        .flatten();
+                push_notif(db, row.user_id, pf_id, "OPENED", &row.symbol, &t, &b).await;
             }
         } else if let Some(reason) = st.close_reason {
             let (r, lbl) = match reason {
@@ -1455,6 +1560,13 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
                 CloseReason::TakeProfit => ("TP", "Take Profit Hit"),
                 CloseReason::Manual => ("MANUAL", "Position Closed"),
             };
+            let pf_id: Option<i64> =
+                sqlx::query_scalar("SELECT portfolio_id FROM holdings WHERE id = ?")
+                    .bind(row.id)
+                    .fetch_optional(db)
+                    .await
+                    .ok()
+                    .flatten();
             let _ = archive_and_close_holding(db, &row, price, r).await;
             let t = format!("{}: {}", lbl, row.symbol);
             let b = format!(
@@ -1465,18 +1577,18 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
                 price.normalize(),
                 row.currency
             );
-            push_notif(db, row.user_id, r, &row.symbol, &t, &b).await;
+            push_notif(db, row.user_id, pf_id, r, &row.symbol, &t, &b).await;
         }
     }
-    if let Ok(alerts) = sqlx::query_as::<_, (i64, i64, String, String, String)>(
-        "SELECT id, user_id, direction, target_price, note FROM price_alerts WHERE symbol = ? AND active = 1",
+    if let Ok(alerts) = sqlx::query_as::<_, (i64, i64, Option<i64>, String, String, String)>(
+        "SELECT id, user_id, portfolio_id, direction, target_price, note FROM price_alerts WHERE symbol = ? AND active = 1",
     )
     .bind(symbol)
     .fetch_all(db)
     .await
     {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
-        for (aid, uid, dir, tgt_s, note) in alerts {
+        for (aid, uid, alert_pid, dir, tgt_s, note) in alerts {
             let Ok(tgt) = Decimal::from_str(&tgt_s) else { continue };
             let hit = if dir.eq_ignore_ascii_case("BELOW") { price <= tgt } else { price >= tgt };
             if hit
@@ -1490,7 +1602,7 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
                 } else {
                     format!("{} {} {} — {}", symbol, arrow, tgt.normalize(), note.trim())
                 };
-                push_notif(db, uid, "ALERT", symbol, &t, &b).await;
+                push_notif(db, uid, alert_pid, "ALERT", symbol, &t, &b).await;
             }
         }
     }
@@ -1621,12 +1733,12 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
                         .unwrap_or_default()
                         .as_secs() as i64;
                     let _ = sqlx::query("INSERT INTO closed_trades (user_id, portfolio_id, symbol, asset_type, side, quantity, entry_price, exit_price, realized_pnl, currency, close_reason, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', 'STOP_OUT', ?)").bind(uid).bind(pid).bind(&vsym).bind(&vat).bind(&vside).bind(vq.to_string()).bind(vep.to_string()).bind(vpx.to_string()).bind(format!("{:.2}", vpnl)).bind(ts).execute(db).await;
-                    push_notif(db, uid, "STOP_OUT", &vsym, &format!("Stop-Out Executed ({}) - {} {}", strat, vside, vsym), &format!("Margin Level fell to {:.1}% (<= 50%). Auto-closed {} {} @ {:.4} (P&L: {:.2} USD).", ml, vq, vsym, vpx, vpnl)).await;
+                    push_notif(db, uid, Some(pid), "STOP_OUT", &vsym, &format!("Stop-Out Executed ({}) - {} {}", strat, vside, vsym), &format!("Margin Level fell to {:.1}% (<= 50%). Auto-closed {} {} @ {:.4} (P&L: {:.2} USD).", ml, vq, vsym, vpx, vpnl)).await;
                     continue;
                 } else if ml <= Decimal::from(100) {
                     let seen: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND portfolio_id = ? AND kind = 'MARGIN_CALL' AND is_read = 0").bind(uid).bind(pid).fetch_one(db).await.unwrap_or(0);
                     if seen == 0 {
-                        push_notif(db, uid, "MARGIN_CALL", "MARGIN", &format!("Margin Call Warning: Margin Level {:.1}%", ml), &format!("Margin Level is {:.1}% (<= 100%). Deposit funds or close positions to avoid Stop-Out at 50%.", ml)).await;
+                        push_notif(db, uid, Some(pid), "MARGIN_CALL", "MARGIN", &format!("Margin Call Warning: Margin Level {:.1}%", ml), &format!("Margin Level is {:.1}% (<= 100%). Deposit funds or close positions to avoid Stop-Out at 50%.", ml)).await;
                     }
                 }
                 break;
@@ -2017,7 +2129,10 @@ async fn seed_demo_portfolio(state: &AppState, user_id: i64, portfolio_id: Optio
     }
 }
 
-async fn auth_demo(State((state, _)): State<(AppState, u64)>) -> impl IntoResponse {
+async fn auth_demo(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     let mut rnd = [0u8; 6];
     rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut rnd);
     let hex_id: String = rnd.iter().map(|b| format!("{:02x}", b)).collect();
@@ -2051,6 +2166,9 @@ async fn auth_demo(State((state, _)): State<(AppState, u64)>) -> impl IntoRespon
     let Ok(token) = create_session(&state.db, user_id).await else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Session failed.").into_response();
     };
+    if headers.get("x-ui-smoke").is_none() {
+        log_telemetry(&state.db, &headers, "LOGIN", "demo").await;
+    }
     let mut resp = Json(AuthUser {
         id: user_id,
         email: demo_email,
@@ -2464,7 +2582,10 @@ async fn record_page_telemetry(
     let Some(u) = current_user(&state.db, &headers).await else {
         return StatusCode::NO_CONTENT;
     };
-    if u.email.starts_with("qa_") {
+    if u.email.starts_with("qa_")
+        || u.email.starts_with("ui_smoke_")
+        || headers.get("x-ui-smoke").is_some()
+    {
         return StatusCode::NO_CONTENT;
     }
     let pg: String = req.page.trim().chars().take(48).collect();
@@ -2862,13 +2983,9 @@ async fn get_market_intel(
             })
             .cloned()
             .collect();
-        let inst_lbl = if related.is_empty() {
-            ccy.clone()
-        } else {
-            related.join(", ")
-        };
+        let _ = &related;
         macro_events.push(serde_json::json!({
-            "instrument": inst_lbl,
+            "instrument": ccy,
             "ccy": ccy,
             "category": format!("{} Macro", ccy),
             "title": title,
@@ -3021,11 +3138,31 @@ async fn update_account_profile(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     if user.provider == "demo" {
-        return (
-            StatusCode::FORBIDDEN,
-            "Demo account profile cannot be modified.",
-        )
-            .into_response();
+        let strat = match input
+            .stopout_strategy
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .to_uppercase()
+            .as_str()
+        {
+            "FIFO" => "FIFO",
+            "LARGEST_MARGIN" => "LARGEST_MARGIN",
+            "LARGEST_LOSS" => "LARGEST_LOSS",
+            _ => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    "Demo account profile cannot be modified.",
+                )
+                    .into_response();
+            }
+        };
+        let _ = sqlx::query("UPDATE users SET stopout_strategy = ? WHERE id = ?")
+            .bind(strat)
+            .bind(user.id)
+            .execute(&state.db)
+            .await;
+        return Json(serde_json::json!({ "id": user.id, "name": user.name, "email": user.email, "stopout_strategy": strat })).into_response();
     }
     let clean_name: String = input.name.trim().chars().take(60).collect();
     if clean_name.is_empty() {
@@ -3609,6 +3746,8 @@ struct PortfolioItem {
     id: i64,
     name: String,
     created_at: String,
+    mode: String,
+    broker: String,
 }
 
 #[derive(Deserialize)]
@@ -3679,7 +3818,7 @@ async fn list_portfolios(
         let _ = resolve_portfolio_id(&state.db, user.id, None).await;
     }
     let items: Vec<PortfolioItem> = sqlx::query_as(
-        "SELECT id, name, created_at FROM portfolios WHERE user_id = ? ORDER BY id ASC",
+        "SELECT id, name, created_at, COALESCE(mode, 'simulated') AS mode, COALESCE(broker, '') AS broker FROM portfolios WHERE user_id = ? ORDER BY id ASC",
     )
     .bind(user.id)
     .fetch_all(&state.db)
@@ -3738,6 +3877,8 @@ async fn create_portfolio(
                     id,
                     name: name.to_string(),
                     created_at: String::new(),
+                    mode: "simulated".to_string(),
+                    broker: String::new(),
                 }),
             )
                 .into_response()
@@ -3808,6 +3949,15 @@ async fn get_portfolio(
     .await
     .unwrap_or_default();
 
+    let is_broker_pf =
+        sqlx::query_scalar::<_, String>("SELECT COALESCE(mode, '') FROM portfolios WHERE id = ?")
+            .bind(pid)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None)
+            .as_deref()
+            == Some("broker_sync");
+    let broker_prices = state.broker_prices.read().await;
     let prices = state.prices.read().await;
     let mut holdings = Vec::with_capacity(rows.len());
     let mut total_market_value = Decimal::ZERO;
@@ -3826,9 +3976,27 @@ async fn get_portfolio(
         };
 
         let tick = prices.get(&row.symbol);
-        let current_price = tick.map(|t| t.price);
+        let b_entry = if is_broker_pf {
+            broker_prices.get(&(pid, row.symbol.clone())).cloned()
+        } else {
+            None
+        };
+        let current_price = if is_broker_pf {
+            b_entry
+                .as_ref()
+                .map(|(p, _)| *p)
+                .or_else(|| tick.map(|t| t.price))
+        } else {
+            tick.map(|t| t.price)
+        };
         let volume = tick.and_then(|t| t.volume);
-        let market_state = tick.and_then(|t| t.market_state.clone());
+        let market_state = if is_broker_pf {
+            b_entry
+                .map(|(_, st)| st)
+                .or_else(|| tick.and_then(|t| t.market_state.clone()))
+        } else {
+            tick.and_then(|t| t.market_state.clone())
+        };
         let to_usd = if row.currency == "USD" {
             Decimal::ONE
         } else if let Some(m) = prices.get(&format!("{}USD", row.currency)) {
@@ -3871,6 +4039,15 @@ async fn get_portfolio(
                 parse_side(&row.side),
                 parse_status(&row.status),
             );
+            let lev = match asset_type {
+                AssetType::Forex => Decimal::from(30),
+                AssetType::Index => Decimal::from(20),
+                _ => Decimal::ONE,
+            };
+            if lev > Decimal::ONE && parse_status(&row.status) == OrderStatus::Open {
+                v.cost_basis /= lev;
+                v.market_value = v.cost_basis + v.unrealized_pnl;
+            }
             total_market_value += v.market_value * to_usd;
             total_cost_basis += v.cost_basis * to_usd;
             total_unrealized_pnl += v.unrealized_pnl * to_usd;
@@ -4106,6 +4283,28 @@ async fn get_portfolio(
         net_deposits /= eur_usd;
         total_account_value /= eur_usd;
     }
+    if is_broker_pf
+        && let Ok(Some((inv_s, ppl_s, free_s, tot_s, b_ccy))) = sqlx::query_as::<_, (String, String, String, String, String)>(
+            "SELECT COALESCE(acct_invested,''), COALESCE(acct_ppl,''), COALESCE(acct_free,''), COALESCE(acct_total,''), COALESCE(acct_ccy,'EUR') FROM user_broker_connections WHERE user_id = ? AND portfolio_id = ? LIMIT 1"
+        ).bind(user.id).bind(pid).fetch_optional(&state.db).await
+        && let (Ok(b_inv), Ok(b_ppl), Ok(b_free), Ok(b_tot)) = (Decimal::from_str(&inv_s), Decimal::from_str(&ppl_s), Decimal::from_str(&free_s), Decimal::from_str(&tot_s))
+        && (b_inv > Decimal::ZERO || b_tot > Decimal::ZERO)
+    {
+        let conv = if summary_ccy == b_ccy { Decimal::ONE } else if b_ccy == "EUR" && summary_ccy == "USD" { eur_usd } else if b_ccy == "USD" && summary_ccy == "EUR" && !eur_usd.is_zero() { Decimal::ONE / eur_usd } else { Decimal::ONE };
+        total_cost_basis = b_inv * conv;
+        total_unrealized_pnl = b_ppl * conv;
+        total_market_value = (b_inv + b_ppl) * conv;
+        cash_balance = b_free * conv;
+        total_account_value = b_tot * conv;
+        if holdings.len() == 1 && let Some(v) = holdings[0].valuation.as_mut() {
+            v.cost_basis = total_cost_basis;
+            v.market_value = total_market_value;
+            v.unrealized_pnl = total_unrealized_pnl;
+            if total_cost_basis > Decimal::ZERO {
+                v.pnl_percent = (total_unrealized_pnl / total_cost_basis) * Decimal::from(100);
+            }
+        }
+    }
     Json(PortfolioSummary {
         base_currency: summary_ccy.to_string(),
         eur_usd_rate: eur_usd,
@@ -4275,6 +4474,7 @@ struct HistoryQuery {
     symbol: String,
     asset_type: Option<String>,
     range: Option<String>,
+    name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -4737,9 +4937,20 @@ async fn get_instrument_info(
 ) -> Json<InstrumentInfoResponse> {
     let raw = hq.symbol.trim().to_uppercase();
     let at = hq.asset_type.unwrap_or_else(|| "Stock".to_string());
-    let ticker = if at == "Index" {
-        map_cfd_index(&raw).unwrap_or(&raw).to_string()
-    } else if at == "Forex" && raw.len() == 6 {
+    let ticker = if let Some(idx_sym) = map_cfd_index(&raw) {
+        idx_sym.to_string()
+    } else if (at == "Forex"
+        || (at.is_empty() && raw.len() == 6 && raw.chars().all(|c| c.is_ascii_alphabetic())))
+        && raw.len() == 6
+        && matches!(
+            &raw[..3],
+            "EUR" | "USD" | "GBP" | "JPY" | "CHF" | "CAD" | "AUD" | "NZD"
+        )
+        && matches!(
+            &raw[3..],
+            "EUR" | "USD" | "GBP" | "JPY" | "CHF" | "CAD" | "AUD" | "NZD"
+        )
+    {
         format!("{}=X", raw)
     } else if at == "Crypto" && !raw.contains('-') {
         format!(
@@ -5432,9 +5643,20 @@ async fn get_instrument_info(
 async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
     let raw = hq.symbol.trim().to_uppercase();
     let at = hq.asset_type.unwrap_or_default();
-    let ticker = if at == "Index" {
-        map_cfd_index(&raw).unwrap_or(&raw).to_string()
-    } else if at == "Forex" && raw.len() == 6 {
+    let mut ticker = if let Some(idx_sym) = map_cfd_index(&raw) {
+        idx_sym.to_string()
+    } else if (at == "Forex"
+        || (at.is_empty() && raw.len() == 6 && raw.chars().all(|c| c.is_ascii_alphabetic())))
+        && raw.len() == 6
+        && matches!(
+            &raw[..3],
+            "EUR" | "USD" | "GBP" | "JPY" | "CHF" | "CAD" | "AUD" | "NZD"
+        )
+        && matches!(
+            &raw[3..],
+            "EUR" | "USD" | "GBP" | "JPY" | "CHF" | "CAD" | "AUD" | "NZD"
+        )
+    {
         format!("{}=X", raw)
     } else if at == "Crypto" && !raw.contains('-') {
         format!(
@@ -5474,7 +5696,7 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
         .build()
         .unwrap();
     let mut out = HistoryResponse {
-        symbol: raw,
+        symbol: raw.clone(),
         exchange: None,
         currency: None,
         volume: None,
@@ -5577,6 +5799,131 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+    if out.points.is_empty() && !ticker.contains('^') && !ticker.contains('=') {
+        let mut cands: Vec<String> = Vec::new();
+        let mut search_terms = vec![raw.clone()];
+        if let Some(nm) = hq
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&raw))
+        {
+            search_terms.push(nm.to_string());
+        }
+        for term in search_terms {
+            let enc: String = term
+                .bytes()
+                .map(|b| {
+                    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
+                        (b as char).to_string()
+                    } else if b == b' ' {
+                        "%20".to_string()
+                    } else {
+                        format!("%{:02X}", b)
+                    }
+                })
+                .collect();
+            let su = format!(
+                "https://{}/v1/finance/search?q={}&quotesCount=5&newsCount=0",
+                yf_host, enc
+            );
+            if let Ok(sr) = client
+                .get(&su)
+                .header("User-Agent", "Mozilla/5.0")
+                .send()
+                .await
+                && let Ok(sv) = sr.json::<serde_json::Value>().await
+                && let Some(quotes) = sv["quotes"].as_array()
+            {
+                for q_item in quotes {
+                    if let Some(sym) = q_item["symbol"].as_str()
+                        && !sym.is_empty()
+                        && sym != ticker
+                        && !cands.contains(&sym.to_string())
+                    {
+                        cands.push(sym.to_string());
+                    }
+                }
+            }
+        }
+        if !raw.contains('.') {
+            for sfx in [".L", ".DE", ".AS", ".PA", ".MI", ".SW"] {
+                let c = format!("{}{}", raw, sfx);
+                if !cands.contains(&c) {
+                    cands.push(c);
+                }
+            }
+        }
+        let (fb_span, fb_int) = match hq.range.as_deref() {
+            Some("1m") | Some("5m") | Some("15m") | Some("1h") | Some("1w") | Some("7d")
+            | Some("5d") => ("5d", "1h"),
+            Some("6mo") => ("6mo", "1d"),
+            Some("1y") => ("1y", "1wk"),
+            _ => ("1mo", "1d"),
+        };
+        for cand in cands.iter().take(6) {
+            let cu = format!(
+                "https://{}/v8/finance/chart/{}?interval={}&range={}",
+                yf_host, cand, fb_int, fb_span
+            );
+            if let Ok(cr) = client
+                .get(&cu)
+                .header("User-Agent", "Mozilla/5.0")
+                .send()
+                .await
+                && let Ok(cv) = cr.json::<serde_json::Value>().await
+                && let Some(cres) = cv["chart"]["result"].as_array().and_then(|a| a.first())
+                && let (Some(ts_a), Some(cl_a)) = (
+                    cres["timestamp"].as_array(),
+                    cres["indicators"]["quote"][0]["close"].as_array(),
+                )
+            {
+                let meta = &cres["meta"];
+                out.exchange = meta["exchangeName"].as_str().map(String::from);
+                out.currency = meta["currency"].as_str().map(String::from);
+                out.volume = meta["regularMarketVolume"].as_u64();
+                out.prev_close = meta["regularMarketPreviousClose"]
+                    .as_f64()
+                    .or_else(|| meta["previousClose"].as_f64())
+                    .or_else(|| meta["chartPreviousClose"].as_f64());
+                out.high_52w = meta["fiftyTwoWeekHigh"].as_f64();
+                out.low_52w = meta["fiftyTwoWeekLow"].as_f64();
+                let op_a = cres["indicators"]["quote"][0]["open"].as_array();
+                let hi_a = cres["indicators"]["quote"][0]["high"].as_array();
+                let lo_a = cres["indicators"]["quote"][0]["low"].as_array();
+                out.points.clear();
+                for (i, t_v) in ts_a.iter().enumerate() {
+                    if let (Some(ts), Some(cl)) =
+                        (t_v.as_i64(), cl_a.get(i).and_then(|v| v.as_f64()))
+                    {
+                        let op = op_a
+                            .and_then(|a| a.get(i))
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(cl);
+                        let hi = hi_a
+                            .and_then(|a| a.get(i))
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(cl.max(op));
+                        let lo = lo_a
+                            .and_then(|a| a.get(i))
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(cl.min(op));
+                        out.points.push(HistoryPoint {
+                            ts,
+                            open: op,
+                            high: hi,
+                            low: lo,
+                            close: cl,
+                        });
+                    }
+                }
+                if out.points.len() > 1 {
+                    ticker = cand.clone();
+                    break;
                 }
             }
         }
@@ -6880,11 +7227,44 @@ fn check_market_session(
             "Market is closed (Bank / Exchange Holiday) — immediate execution or close is unavailable until the next market open (no price guarantee). Set a Limit price away from market to queue a Pending order.",
         );
     }
+    let clean_up = up.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
     let (_, _, _, wday, mins) = utc_ymd_wday_mins();
-    if matches!(atype, AssetType::Forex | AssetType::Index) {
+    if matches!(atype, AssetType::Forex) {
         if wday == 6 || (wday == 5 && mins >= 1320) || (wday == 0 && mins < 1320) {
+            return Err("Market is closed for the weekend — Forex reopens Sunday 22:00 UTC.");
+        }
+        return Ok(());
+    }
+    if matches!(atype, AssetType::Index) {
+        let (s, e) = if matches!(clean_up, "TNX" | "FVX" | "TYX" | "IRX") {
+            (800, 1200)
+        } else if matches!(
+            clean_up,
+            "N225" | "TOPX" | "AXJO" | "AORD" | "KS11" | "TWII"
+        ) || up.ends_with(".T")
+            || up.ends_with(".AX")
+        {
+            (0, 360)
+        } else if matches!(clean_up, "HSI" | "HSCE" | "000001.SS" | "399001.SZ")
+            || up.ends_with(".HK")
+        {
+            (90, 480)
+        } else if matches!(
+            clean_up,
+            "FTSE" | "GDAXI" | "FCHI" | "STOXX50E" | "AEX" | "IBEX" | "SSMI" | "FTSEMIB.MI" | "OMX"
+        ) || [
+            ".L", ".DE", ".PA", ".AS", ".MI", ".MC", ".SW", ".BR", ".HE", ".ST", ".OL", ".CO",
+        ]
+        .iter()
+        .any(|x| up.ends_with(x))
+        {
+            (480, 990)
+        } else {
+            (870, 1260)
+        };
+        if wday == 0 || wday == 6 || !(s..e).contains(&mins) {
             return Err(
-                "Market is closed for the weekend — Forex & CFD Indices reopen Sunday 22:00 UTC. Set a Limit price to queue a Pending order.",
+                "Index market is currently closed — Market orders queue as Pending until next open.",
             );
         }
         return Ok(());
@@ -6907,6 +7287,29 @@ fn check_market_session(
     Ok(())
 }
 
+async fn ensure_portfolio_writable(
+    db: &SqlitePool,
+    user_id: i64,
+    pid: i64,
+) -> Result<(), (StatusCode, &'static str)> {
+    let m: String = sqlx::query_scalar(
+        "SELECT COALESCE(mode, 'simulated') FROM portfolios WHERE id = ? AND user_id = ?",
+    )
+    .bind(pid)
+    .bind(user_id)
+    .fetch_optional(db)
+    .await
+    .unwrap_or(None)
+    .unwrap_or_else(|| "simulated".to_string());
+    if m == "broker_sync" {
+        Err((
+            StatusCode::FORBIDDEN,
+            "Read-only broker-synced portfolio cannot be modified manually.",
+        ))
+    } else {
+        Ok(())
+    }
+}
 async fn add_holding(
     State((state, _)): State<(AppState, u64)>,
     headers: HeaderMap,
@@ -6936,6 +7339,10 @@ async fn add_holding(
         input.take_profit,
     ) {
         return (StatusCode::BAD_REQUEST, msg).into_response();
+    }
+    let pid_chk = resolve_portfolio_id(&state.db, user.id, input.portfolio_id).await;
+    if let Err(e) = ensure_portfolio_writable(&state.db, user.id, pid_chk).await {
+        return e.into_response();
     }
     let asset_type_str = match input.asset_type {
         AssetType::Stock => "Stock",
@@ -7070,7 +7477,7 @@ async fn add_holding(
                 let sd = if input.side.as_deref().unwrap_or("LONG").eq_ignore_ascii_case("SHORT") { "SHORT" } else { "LONG" };
                 let t = format!("Order Executed: {} {}", sd, symbol);
                 let b = format!("{} {} {} opened @ {} {}", sd, input.quantity.normalize(), symbol, input.avg_buy_price.normalize(), currency);
-                push_notif(&state.db, user.id, "OPENED", &symbol, &t, &b).await;
+                push_notif(&state.db, user.id, Some(pid), "OPENED", &symbol, &t, &b).await;
             }
             update_price_meta(&state, &symbol, live_px, live_vol, live_st).await;
             StatusCode::CREATED.into_response()
@@ -7202,8 +7609,8 @@ async fn delete_holding(
     let Some(user) = current_user(&state.db, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let meta: Option<(String, String, String, String, String, String)> = sqlx::query_as(
-        "SELECT symbol, side, quantity, avg_buy_price, currency, status FROM holdings WHERE id = ? AND user_id = ?",
+    let meta: Option<(String, String, String, String, String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT symbol, side, quantity, avg_buy_price, currency, status, portfolio_id FROM holdings WHERE id = ? AND user_id = ?",
     )
     .bind(id)
     .bind(user.id)
@@ -7219,7 +7626,7 @@ async fn delete_holding(
     {
         Ok(res) => {
             if res.rows_affected() > 0
-                && let Some((sym, side, qty, px, ccy, st)) = meta
+                && let Some((sym, side, qty, px, ccy, st, h_pid)) = meta
             {
                 let is_watch = qty.trim().parse::<f64>().unwrap_or(0.0) == 0.0;
                 let title = if st == "PENDING" {
@@ -7234,7 +7641,7 @@ async fn delete_holding(
                 } else {
                     format!("{side} {qty} {sym} @ {px} {ccy} removed")
                 };
-                push_notif(&state.db, user.id, "MANUAL", &sym, &title, &body).await;
+                push_notif(&state.db, user.id, h_pid, "MANUAL", &sym, &title, &body).await;
             }
             StatusCode::NO_CONTENT.into_response()
         }
@@ -7261,6 +7668,18 @@ async fn close_holding(
     };
     let Some(row): Option<HoldingRow> = sqlx::query_as("SELECT id, user_id, symbol, asset_type, quantity, avg_buy_price, currency, side, status, trigger_dir, stop_loss, take_profit FROM holdings WHERE id = ? AND user_id = ?").bind(id).bind(user.id).fetch_optional(&state.db).await.unwrap_or(None) else { return StatusCode::NOT_FOUND.into_response(); };
     if row.status.eq_ignore_ascii_case("PENDING") {
+        if let Ok(Some(pid)) = sqlx::query_scalar::<_, i64>(
+            "SELECT portfolio_id FROM holdings WHERE id = ? AND user_id = ?",
+        )
+        .bind(id)
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        {
+            if let Err(e) = ensure_portfolio_writable(&state.db, user.id, pid).await {
+                return e.into_response();
+            }
+        }
         let _ = sqlx::query("DELETE FROM holdings WHERE id = ? AND user_id = ?")
             .bind(id)
             .bind(user.id)
@@ -7290,6 +7709,12 @@ async fn close_holding(
             .map(|(p, _, _)| p)
             .unwrap_or(fb),
     };
+    let pf_id: Option<i64> = sqlx::query_scalar("SELECT portfolio_id FROM holdings WHERE id = ?")
+        .bind(row.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten();
     match archive_and_close_holding(&state.db, &row, px, "MANUAL").await {
         Ok(_) => {
             let t = format!("Position Closed: {}", row.symbol);
@@ -7301,7 +7726,7 @@ async fn close_holding(
                 px.normalize(),
                 row.currency
             );
-            push_notif(&state.db, row.user_id, "MANUAL", &row.symbol, &t, &b).await;
+            push_notif(&state.db, row.user_id, pf_id, "MANUAL", &row.symbol, &t, &b).await;
             StatusCode::OK.into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -8484,6 +8909,7 @@ async fn get_equity_curve(
         symbol: bench.clone(),
         asset_type: Some(bench_type.into()),
         range: Some(rng.clone()),
+        name: None,
     }))
     .await
     .0;
@@ -8506,6 +8932,7 @@ async fn get_equity_curve(
                 symbol: sym,
                 asset_type: Some(at),
                 range: Some(rg),
+                name: None,
             }))
             .await
             .0;
@@ -8777,6 +9204,33 @@ async fn create_cash_entry(
         .unwrap_or(None) else {
             return (StatusCode::BAD_REQUEST, "Destination portfolio not found").into_response();
         };
+        let dst_mode = sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(mode, 'manual') FROM portfolios WHERE id = ? AND user_id = ?",
+        )
+        .bind(dst_id)
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "manual".into());
+        let src_mode = sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(mode, 'manual') FROM portfolios WHERE id = ? AND user_id = ?",
+        )
+        .bind(pid)
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "manual".into());
+        if dst_mode == "broker_sync" || src_mode == "broker_sync" {
+            return (
+                StatusCode::FORBIDDEN,
+                "Cannot transfer funds to or from a Read-Only broker portfolio",
+            )
+                .into_response();
+        }
         let src_nm = sqlx::query_scalar::<_, String>(
             "SELECT name FROM portfolios WHERE id = ? AND user_id = ?",
         )
@@ -8825,6 +9279,21 @@ async fn reverse_cash_entry(
     let Some(user) = current_user(&state.db, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    let ro_chk: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM cash_ledger c LEFT JOIN user_broker_connections b ON b.portfolio_id = c.portfolio_id WHERE c.id = ? AND c.user_id = ? AND (b.id IS NOT NULL OR c.note LIKE 'T212%')",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+    if ro_chk > 0 {
+        return (
+            StatusCode::FORBIDDEN,
+            "Broker-synced ledger entries cannot be reversed",
+        )
+            .into_response();
+    }
     if user.provider == "demo" {
         return (
             StatusCode::FORBIDDEN,
@@ -8951,6 +9420,19 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/api/auth/google/callback", get(auth_google_callback))
         .route("/api/holdings", post(add_holding))
         .route("/api/import/holdings", post(import_holdings))
+        .route(
+            "/api/broker-sync/connections",
+            get(broker_sync::list_broker_connections),
+        )
+        .route(
+            "/api/broker-sync/connect",
+            post(broker_sync::connect_broker_sync),
+        )
+        .route("/api/broker-sync/sync", post(broker_sync::run_broker_sync))
+        .route(
+            "/api/broker-sync/connections/{id}",
+            delete(broker_sync::delete_broker_connection),
+        )
         .route("/api/holdings/{id}/close", post(close_holding))
         .route("/api/trades", get(list_trades))
         .route("/api/trades/{id}", delete(delete_trade))
@@ -8992,6 +9474,7 @@ mod tests {
         let state = AppState {
             db,
             prices: Arc::new(RwLock::new(HashMap::new())),
+            broker_prices: Arc::new(RwLock::new(HashMap::new())),
             prev_closes: Arc::new(RwLock::new(HashMap::new())),
             price_tx,
             admin_claim: Arc::new(RwLock::new(None)),
@@ -9036,6 +9519,7 @@ mod tests {
         let state = AppState {
             db,
             prices: Arc::new(RwLock::new(initial_prices)),
+            broker_prices: Arc::new(RwLock::new(HashMap::new())),
             prev_closes: Arc::new(RwLock::new(HashMap::new())),
             price_tx,
             admin_claim: Arc::new(RwLock::new(None)),
@@ -9223,6 +9707,7 @@ mod ledger_qa_tests {
         let state = AppState {
             db: pool,
             prices: Arc::new(RwLock::new(HashMap::new())),
+            broker_prices: Arc::new(RwLock::new(HashMap::new())),
             prev_closes: Arc::new(RwLock::new(HashMap::new())),
             price_tx: broadcast::channel(16).0,
             admin_claim: Arc::new(RwLock::new(None)),
@@ -9479,6 +9964,7 @@ struct PriceAlertRow {
 
 #[derive(Deserialize)]
 struct CreatePriceAlertReq {
+    portfolio_id: Option<i64>,
     symbol: String,
     asset_type: Option<String>,
     direction: String,
@@ -9500,15 +9986,16 @@ struct NotificationRow {
 async fn list_price_alerts(
     State((state, _)): State<(AppState, u64)>,
     headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<NotifQuery>,
 ) -> Result<Json<Vec<PriceAlertRow>>, StatusCode> {
     let uid = current_user(&state.db, &headers)
         .await
         .map(|u| u.id)
         .unwrap_or(1);
     let rows = sqlx::query_as::<_, PriceAlertRow>(
-        "SELECT id, symbol, asset_type, direction, target_price, note, active, triggered_at, created_at FROM price_alerts WHERE user_id = ? ORDER BY active DESC, id DESC LIMIT 100",
+        "SELECT id, symbol, asset_type, direction, target_price, note, active, triggered_at, created_at FROM price_alerts WHERE user_id = ? AND (? IS NULL OR portfolio_id = ?) ORDER BY active DESC, id DESC LIMIT 100",
     )
-    .bind(uid)
+    .bind(uid).bind(q.portfolio_id).bind(q.portfolio_id)
     .fetch_all(&state.db)
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -9540,8 +10027,8 @@ async fn create_price_alert(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64;
-    let res = sqlx::query("INSERT INTO price_alerts (user_id, symbol, asset_type, direction, target_price, note, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)")
-        .bind(uid).bind(&sym).bind(&at).bind(dir).bind(tgt.normalize().to_string()).bind(&note).bind(now)
+    let res = sqlx::query("INSERT INTO price_alerts (user_id, portfolio_id, symbol, asset_type, direction, target_price, note, active, created_at) VALUES (?, COALESCE(?, (SELECT MIN(id) FROM portfolios WHERE user_id = ?)), ?, ?, ?, ?, ?, 1, ?)")
+        .bind(uid).bind(req.portfolio_id).bind(uid).bind(&sym).bind(&at).bind(dir).bind(tgt.normalize().to_string()).bind(&note).bind(now)
         .execute(&state.db)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -9589,7 +10076,7 @@ async fn list_notifications(
         .map(|u| u.id)
         .unwrap_or(1);
     let rows = if let Some(pid) = q.portfolio_id {
-        sqlx::query_as::<_, NotificationRow>("SELECT id, kind, symbol, title, body, is_read, created_at FROM notifications WHERE user_id = ? AND (portfolio_id IS NULL OR portfolio_id = ?) ORDER BY id DESC LIMIT 40")
+        sqlx::query_as::<_, NotificationRow>("SELECT id, kind, symbol, title, body, is_read, created_at FROM notifications WHERE user_id = ? AND portfolio_id = ? ORDER BY id DESC LIMIT 40")
             .bind(uid).bind(pid).fetch_all(&state.db).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     } else {
         sqlx::query_as::<_, NotificationRow>("SELECT id, kind, symbol, title, body, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 40")
@@ -9601,13 +10088,14 @@ async fn list_notifications(
 async fn mark_notifications_read(
     State((state, _)): State<(AppState, u64)>,
     headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<NotifQuery>,
 ) -> StatusCode {
     let uid = current_user(&state.db, &headers)
         .await
         .map(|u| u.id)
         .unwrap_or(1);
-    let _ = sqlx::query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0")
-        .bind(uid)
+    let _ = sqlx::query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND (? IS NULL OR portfolio_id = ?) AND is_read = 0")
+        .bind(uid).bind(q.portfolio_id).bind(q.portfolio_id)
         .execute(&state.db)
         .await;
     StatusCode::NO_CONTENT

@@ -1,3 +1,4 @@
+import secrets
 #!/usr/bin/env python3
 import http.cookiejar, json, os, sqlite3, time, urllib.error, urllib.request
 
@@ -55,7 +56,7 @@ def run_suites():
         assert st_js == 200 and "Confirm Deposit?" in live_js and "Portfolio Exposure" in live_js, "Stale app.js in binary"
 
         # Suite 2: Email Auth Registration, Profile Update & Multi-Portfolio Creation
-        st, raw = req("POST", "/portfolio/api/auth/register", {"name": "QA Runner", "email": email, "password": "QaRunnerPassword123!"})
+        pw = secrets.token_urlsafe(24) + "A1!"; st, raw = req("POST", "/portfolio/api/auth/register", {"name": "QA Runner", "email": email, "password": pw})
         assert st in (200, 201), f"Register failed: {st} {raw}"
         assert req("PUT", "/portfolio/api/account/profile", {"name": "QA Updated", "stopout_strategy": "FIFO"})[0] == 200
         assert json.loads(req("GET", "/portfolio/api/account")[1]).get("stopout_strategy") == "FIFO"
@@ -160,7 +161,21 @@ def run_suites():
         finally:
             cleanup_qa_users([leg_em])
 
-        print("ALL 9 E2E QA SUITES PASSED")
+                # 10. Direct Broker Read-Only API Sync & Read-Only Portfolio 403 Guards
+        st, _ = demo_req("POST", "/portfolio/api/broker-sync/connect", {"broker": "trading212", "api_key": "t212_ro_secret_key_9876", "skip_sync": True})
+        assert st == 403, f"Expected 403 on Demo broker-sync, got {st}"
+        st, raw = req("POST", "/portfolio/api/broker-sync/connect", {"broker": "trading212", "api_key": "t212_ro_secret_key_9876", "skip_sync": True})
+        assert st == 200, f"Expected 200 saving broker key, got {st}: {raw}"
+        ro_pid = json.loads(raw)["portfolio_id"]
+        st_ro, _ = req("POST", "/portfolio/api/holdings", {"portfolio_id": ro_pid, "symbol": "AAPL", "asset_type": "Stock", "quantity": "1", "avg_buy_price": "200", "currency": "USD"})
+        assert st_ro == 403, f"Expected 403 adding manual trade to read-only portfolio, got {st_ro}"
+        st, raw = req("GET", "/portfolio/api/broker-sync/connections")
+        conns = json.loads(raw)
+        assert st == 200 and len(conns) == 1 and "••••" in conns[0]["masked_key"] and "t212_ro_secret_key" not in raw, f"Masking failed: {raw}"
+        st, _ = req("DELETE", f"/portfolio/api/broker-sync/connections/{conns[0]['id']}")
+        assert st in (200, 204), f"Expected 204 deleting broker conn, got {st}"
+
+        print("ALL 10 E2E QA SUITES PASSED")
     finally:
         cleanup_qa_users([email, g_email] + demo_emails)
 
