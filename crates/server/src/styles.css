@@ -1,3 +1,4 @@
+body.hide-ml-t212 .ml-wrap, body.hide-ml-t212 #top-ml-btn, body.hide-ml-t212 #ml-dd { display: none !important; }
   :root { --font-sans: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif; --font-mono: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif; --fs-xs: 0.72rem; --fs-sm: 0.8rem; --fs-base: 0.9rem; --fs-lg: 1.15rem; --fs-xl: 1.45rem; }
   body, input, select, button, textarea, svg { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   .card strong, .px-cell { font-family: var(--font-mono); letter-spacing: -0.02em; }
@@ -1138,6 +1139,7 @@ html.light-theme #err-msg:not(:empty){background:#fef2f2!important;color:#991b1b
 html.light-theme #add-cost-preview{background:#f8fafc!important;border-color:#cbd5e1!important;color:#0f172a!important}
 
 html.light-theme #trade-bp-bar{background:#ffffff!important;border-color:#cbd5e1!important;color:#0f172a!important}
+html.light-theme #ro-sync-banner{background:#ffffff!important;border-color:#cbd5e1!important;color:#0f172a!important}
 
 .step-wrap{display:inline-flex;align-items:stretch;border:1px solid #334155;border-radius:0.48rem;background:#1e293b;overflow:hidden;min-width:0}
 .step-wrap input{border:none!important;border-radius:0!important;background:transparent!important;text-align:center;min-width:0;flex:1;padding-left:0.25rem!important;padding-right:0.25rem!important;box-shadow:none!important;-moz-appearance:textfield}
@@ -1204,4 +1206,23 @@ html.light-theme .step-btn:hover{background:rgba(26,115,232,0.14)!important;colo
   .news-src-link { display: none !important; }
   .news-pub-name { color: #38bdf8 !important; font-weight: 700 !important; }
   .news-pub-name::after { content: ' ↗'; }
+}
+
+body.ro-portfolio #trade-bp-bar, body.ro-portfolio #mob-add-btn, body.ro-portfolio #add-form, body.ro-portfolio #add-mkt-notice, body.ro-portfolio #new-pos-btn, body.ro-portfolio #drawer-btn, body.ro-portfolio #close-pos-btn, body.ro-portfolio #edit-drawer, body.ro-portfolio .pos-lot-btn, body.ro-portfolio td button.del { display: none !important; }
+
+body.hide-ml-t212 .ml-wrap, body.hide-ml-t212 #top-ml-btn, body.hide-ml-t212 #ml-dd { display: none !important; }
+
+/* Light-theme & Mobile/Tablet Optimization for Broker Sync, KPI Cards & Drawers */
+html.light-theme #acct-bsync-card { background: #f8fafc !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+html.light-theme #bsync-list > div { background: #ffffff !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+.card, .acct-card, .d-stat, .an-kpi, .nd-box, #acct-bsync-card, #trade-bp-bar, #ro-sync-banner { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.bsync-form-grid > * { min-width: 0; width: 100%; box-sizing: border-box; }
+@media (max-width: 1024px) {
+  .bsync-form-grid { grid-template-columns: 1fr 1fr !important; }
+}
+@media (max-width: 680px) {
+  .bsync-form-grid { grid-template-columns: 1fr !important; }
+  .card strong { font-size: 1.05rem !important; }
+  .kpi-sub { font-size: 0.72rem !important; white-space: normal !important; }
+  #trade-bp-bar, #ro-sync-banner { padding: 0.65rem 0.75rem !important; gap: 0.5rem !important; }
 }

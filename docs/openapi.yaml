@@ -308,3 +308,25 @@ paths:
       responses:
         "200":
           description: Updated profile / stop-out strategy
+
+  /portfolio/api/broker-sync:
+    get:
+      summary: List configured Read-Only broker API connections (Trading 212, Binance Spot, IBKR Flex)
+      tags: [BrokerSync]
+      responses:
+        "200":
+          description: Array of active broker sync connections
+  /portfolio/api/broker-sync/connect:
+    post:
+      summary: Save encrypted Read-Only broker API credentials & trigger initial sync into a read-only portfolio
+      tags: [BrokerSync]
+      responses:
+        "200":
+          description: Synced imported and updated position counts
+  /portfolio/api/broker-sync/{id}/sync:
+    post:
+      summary: Trigger immediate manual or active-portfolio broker sync
+      tags: [BrokerSync]
+      responses:
+        "200":
+          description: Sync completed

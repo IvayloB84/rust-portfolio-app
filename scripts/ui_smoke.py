@@ -37,7 +37,7 @@ def smoke_auth_views(page):
     visited = ["dashboard"]
     for fn, name in (("openAnalyticsSection", "analytics"), ("openDocsSection", "docs"), ("openAccountSettingsPage", "account")):
         page.evaluate(f"if (typeof {fn} === 'function') {fn}();")
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(500)
         visited.append(name)
     acct_tabs = []
     page.locator(".desk-nav-item").first.wait_for(state="visible", timeout=5000)
@@ -201,7 +201,7 @@ def run_smoke():
             page.on("pageerror", lambda err: errors.append(f"JS Error: {err}"))
             page.on("response", lambda res: server_5xx.append(f"{res.status} {res.url}") if res.status >= 500 else None)
             smoke_public_and_views(page)
-            pw = secrets.token_urlsafe(24) + "A1!"; print(f"  [ui_smoke] temp user={email} password={pw}"); assert ctx.request.post(f"{BASE}/portfolio/api/auth/register", data={"name": "UI Smoke", "email": email, "password": pw}).status in (200, 201)
+            pw = secrets.token_urlsafe(24) + "A1!"; assert ctx.request.post(f"{BASE}/portfolio/api/auth/register", data={"name": "UI Smoke", "email": email, "password": pw}).status in (200, 201)
             assert ctx.request.post(f"{BASE}/portfolio/api/portfolios", data={"name": "Smoke Portfolio"}).status in (200, 201)
             page.goto(URL, wait_until="domcontentloaded", timeout=15000)
             page.locator("#auth-screen").wait_for(state="hidden", timeout=5000)

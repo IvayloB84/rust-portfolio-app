@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261206f">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261208w">
 <style id="desktop-shell-css">
 .desk-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.25rem;align-items:start;width:100%;max-width:100%;box-sizing:border-box}
 .desk-main,.acct-shell,.acct-grid,.acct-card{min-width:0;max-width:100%;box-sizing:border-box}
@@ -290,7 +290,20 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
             <select id="acct-ccy-sel" onchange="setDisplayCcy(this.value)" style="margin-bottom:0.75rem"><option value="NATIVE">Original Asset Currency</option><option value="USD">US Dollar (USD $)</option><option value="EUR">Euro (EUR €)</option></select>
             <div class="acct-row-box"><span style="font-size:0.84rem;font-weight:600">Color Theme</span><span class="tv-switch" onclick="toggleUiTheme()"><span class="tv-theme-lbl">Dark</span><span class="tv-track"><span class="tv-dot"></span></span></span></div>
           </div>
-          <div><button type="button" class="acct-btn-sec" onclick="exportHoldingsCsv()">↓ Export Positions Backup (CSV)</button></div>
+          <div style="display:flex;flex-direction:column;gap:0.75rem">
+            <div id="acct-bsync-card" style="display:none;padding:0.75rem;border-radius:0.65rem;background:rgba(15,23,42,0.55);border:1px solid #334155">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem"><strong style="font-size:0.88rem">Broker API Sync (Read-Only)</strong><span class="pill" style="margin:0">Auto-Sync 60s</span></div>
+              <div class="bsync-form-grid" style="display:grid;grid-template-columns:1fr 1.3fr 1.3fr auto;gap:0.45rem;align-items:center;margin-bottom:0.45rem">
+                <select id="bsync-broker" onchange="onBrokerSyncChange()"><option value="trading212">Trading 212</option><option value="binance">Binance Spot</option><option value="ibkr">IBKR Flex</option></select>
+                <input id="bsync-key" type="password" autocomplete="off" placeholder="Read-Only API Key / Token">
+                <input id="bsync-secret" type="password" autocomplete="off" placeholder="API Secret (optional)">
+                <button type="button" id="bsync-save-btn" onclick="submitBrokerConnect()" style="width:auto;padding:0.5rem 0.9rem;background:#0284c7;color:#fff;border:none;font-weight:700">Save &amp; Sync</button>
+              </div>
+              <div id="bsync-msg" style="font-size:0.78rem;min-height:0.9rem;margin-bottom:0.35rem"></div>
+              <div id="bsync-list" style="display:flex;flex-direction:column;gap:0.4rem"></div>
+            </div>
+            <button type="button" class="acct-btn-sec" onclick="exportHoldingsCsv()">↓ Export Positions Backup (CSV)</button>
+          </div>
         </div>
       </div>
       <!-- ADMIN_ONLY_START -->
@@ -632,16 +645,20 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
     <div class="card"><small>Realized Gain</small><strong id="total-rpnl">$0.00</strong><span id="total-div" class="kpi-sub">Total dividends $0.00</span></div>
   </div>
   <button type="button" id="mob-add-btn">+ Add Instrument</button>
+    <div id="ro-sync-banner" style="display:none;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:0.85rem;padding:0.75rem 0.95rem;border-radius:0.75rem;background:rgba(30,41,59,0.55);border:1px solid rgba(148,163,184,0.28);font-size:0.9rem">
+    <strong id="ro-sync-title" style="font-size:0.92rem">Broker Auto-Sync (60s)</strong>
+    <button type="button" onclick="triggerActivePortfolioSync(this)" style="width:auto;padding:0.42rem 0.9rem;font-size:0.84rem;border-radius:0.5rem;background:#10b981;color:#ffffff;border:none;font-weight:700">Sync Now</button>
+  </div>
   <div id="trade-bp-bar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:0.85rem;padding:0.75rem 0.95rem;border-radius:0.75rem;background:rgba(30,41,59,0.55);border:1px solid rgba(148,163,184,0.28);font-size:0.9rem"></div>
   <form id="add-form" class="mob-hidden" autocomplete="off">
     <div class="sym-wrap"><input id="symbol" placeholder="Search symbol (AAPL, US500, EURUSD)" required><div id="ac-list"></div></div>
     <select id="asset_type"><option value="Stock">Stock</option><option value="Forex">Forex</option><option value="Crypto">Crypto</option><option value="Index">Index</option></select>
     <select id="side"><option value="LONG">Long (Buy)</option><option value="SHORT">Short (Sell)</option></select>
     <select id="order_type" onchange="onOrderTypeChange()"><option value="MARKET">Market</option><option value="LIMIT">Limit</option><option value="STOP">Stop</option></select>
-    <input id="quantity" type="number" step="any" inputmode="decimal" placeholder="Quantity" required>
-    <input id="avg_buy_price" type="number" step="any" inputmode="decimal" placeholder="Entry / Limit (auto)">
-    <input id="stop_loss" type="number" step="any" inputmode="decimal" placeholder="Stop Loss (opt)">
-    <input id="take_profit" type="number" step="any" inputmode="decimal" placeholder="Take Profit (opt)" style="max-width:118px">
+    <input id="quantity" type="text" inputmode="decimal" placeholder="Quantity" required>
+    <input id="avg_buy_price" type="text" inputmode="decimal" placeholder="Entry / Limit (auto)">
+    <input id="stop_loss" type="text" inputmode="decimal" placeholder="Stop Loss (opt)">
+    <input id="take_profit" type="text" inputmode="decimal" placeholder="Take Profit (opt)" style="max-width:118px">
     <button id="add-btn" type="submit">Add</button>
     <button type="button" id="csv-open-btn" style="background:#1e293b;color:#0284c7;border:1px solid rgba(2,132,199,0.45)">↑ CSV</button>
   </form>
@@ -728,10 +745,10 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
           <div id="edit-calc-box" class="d-calc-card"></div>
           <div id="edit-side-wrap" style="display:none;margin-bottom:0.5rem"><label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Direction / Side<select id="edit-side"><option value="LONG">Long (Buy)</option><option value="SHORT">Short (Sell)</option></select></label></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">
-            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span><span id="edit-qty-lbl">Quantity</span> <strong style="color:#ef4444">*</strong></span><input id="edit-qty" type="number" step="any" inputmode="decimal" placeholder="Required (e.g. 1.0)" oninput="this.classList.remove('field-err');updateEditOrderPreview()"></label>
-            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span>Entry / Trigger Price <strong style="color:#ef4444">*</strong></span><input id="edit-px" type="number" step="any" inputmode="decimal" placeholder="Required" oninput="this.classList.remove('field-err');updateEditOrderPreview()"></label>
-            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Stop Loss (SL)<input id="edit-sl" type="number" step="any" inputmode="decimal" placeholder="Optional" oninput="this.classList.remove('field-err')"></label>
-            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Take Profit (TP)<input id="edit-tp" type="number" step="any" inputmode="decimal" placeholder="Optional" oninput="this.classList.remove('field-err')"></label>
+            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span><span id="edit-qty-lbl">Quantity</span> <strong style="color:#ef4444">*</strong></span><input id="edit-qty" type="text" inputmode="decimal" placeholder="Required (e.g. 1.0)" oninput="this.classList.remove('field-err');updateEditOrderPreview()"></label>
+            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem"><span>Entry / Trigger Price <strong style="color:#ef4444">*</strong></span><input id="edit-px" type="text" inputmode="decimal" placeholder="Required" oninput="this.classList.remove('field-err');updateEditOrderPreview()"></label>
+            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Stop Loss (SL)<input id="edit-sl" type="text" inputmode="decimal" placeholder="Optional" oninput="this.classList.remove('field-err')"></label>
+            <label style="font-size:0.8rem;font-weight:600;color:#cbd5e1;display:flex;flex-direction:column;gap:0.2rem">Take Profit (TP)<input id="edit-tp" type="text" inputmode="decimal" placeholder="Optional" oninput="this.classList.remove('field-err')"></label>
           </div>
           <button type="button" id="edit-save" style="width:100%;margin-top:0.55rem;padding:0.55rem">Save Changes</button>
         </div>
@@ -877,7 +894,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
     <div class="tbl-wrap"><table class="cash-tbl"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody id="cash-rows"></tbody></table></div>
   </div>
 </div>
-<script src="/portfolio/app.js?v=20261206f"></script>
+<script src="/portfolio/app.js?v=20261208w"></script>
   <style>
     #div-modal-bg { display:none; position:fixed; inset:0; background:rgba(2,6,23,0.80); backdrop-filter:blur(4px); z-index:1060; align-items:center; justify-content:center; padding:0.65rem; }
     #div-modal-bg.open { display:flex; }
@@ -962,5 +979,5 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
       </div>
     </div>
   </div>
-<div id="toast-stack" class="toast-stack"></div><div id="alert-modal-bg" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,0.75);backdrop-filter:blur(5px);align-items:center;justify-content:center;padding:1rem;z-index:5000" onclick="if(event.target===this)closeCreateAlertModal()"><div class="alert-modal-box"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem"><strong id="am-title" style="font-size:1.02rem;font-weight:800">Set alarm</strong><button type="button" onclick="closeCreateAlertModal()" class="nd-del-btn">✕</button></div><div id="am-search-wrap" style="display:none;position:relative;margin-bottom:0.75rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;margin-bottom:0.28rem">Instrument</label><input id="am-search" type="text" placeholder="Search symbol or company (e.g. NVDA, USDJPY, BTC)" oninput="searchAlertSymbol(this.value)" autocomplete="off" style="margin:0"><div id="am-search-res" class="am-srch-dd" style="display:none"></div></div><input type="hidden" id="am-dir" value="ABOVE"><div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;margin-bottom:0.75rem"><button type="button" id="am-card-sell" class="am-side-card sell" onclick="selectAlertSide('BELOW')"><span class="am-sc-lbl">SELL PRICE</span><strong id="am-sell-px" class="am-sc-px">--</strong></button><button type="button" id="am-card-buy" class="am-side-card buy active" onclick="selectAlertSide('ABOVE')"><span class="am-sc-lbl">BUY PRICE</span><strong id="am-buy-px" class="am-sc-px">--</strong></button></div><div style="margin-bottom:0.75rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;text-align:center;margin-bottom:0.28rem">Price</label><div style="display:flex;align-items:center;gap:0.45rem"><button type="button" class="nd-del-btn" onclick="nudgeAlertPips(-1)" style="padding:0.48rem 0.78rem!important;font-size:1rem!important;line-height:1">−</button><input id="am-px" type="number" step="any" placeholder="0.00" oninput="syncAlertSideFromInput()" style="margin:0;text-align:center;font-size:0.96rem;font-weight:700"><button type="button" class="nd-del-btn" onclick="nudgeAlertPips(1)" style="padding:0.48rem 0.78rem!important;font-size:1rem!important;line-height:1">+</button></div></div><div style="margin-bottom:0.9rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;margin-bottom:0.28rem">Comment</label><textarea id="am-note" rows="3" maxlength="140" placeholder="Optional note (max 140 characters)" oninput="document.getElementById('am-char-cnt').textContent=this.value.length+'/140'" style="width:100%;box-sizing:border-box;margin:0;resize:vertical;min-height:70px;font-family:var(--font-sans);font-size:0.86rem"></textarea><div id="am-char-cnt" class="am-char-cnt">0/140</div></div><button type="button" onclick="submitPriceAlert()" style="margin:0;padding:0.62rem;border-radius:0.55rem;background:#0284c7;color:#fff;font-size:0.88rem;font-weight:800">Set alarm</button></div></div></body>
+<div id="toast-stack" class="toast-stack"></div><div id="alert-modal-bg" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,0.75);backdrop-filter:blur(5px);align-items:center;justify-content:center;padding:1rem;z-index:5000" onclick="if(event.target===this)closeCreateAlertModal()"><div class="alert-modal-box"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem"><strong id="am-title" style="font-size:1.02rem;font-weight:800">Set alarm</strong><button type="button" onclick="closeCreateAlertModal()" class="nd-del-btn">✕</button></div><div id="am-search-wrap" style="display:none;position:relative;margin-bottom:0.75rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;margin-bottom:0.28rem">Instrument</label><input id="am-search" type="text" placeholder="Search symbol or company (e.g. NVDA, USDJPY, BTC)" oninput="searchAlertSymbol(this.value)" autocomplete="off" style="margin:0"><div id="am-search-res" class="am-srch-dd" style="display:none"></div></div><input type="hidden" id="am-dir" value="ABOVE"><div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;margin-bottom:0.75rem"><button type="button" id="am-card-sell" class="am-side-card sell" onclick="selectAlertSide('BELOW')"><span class="am-sc-lbl">SELL PRICE</span><strong id="am-sell-px" class="am-sc-px">--</strong></button><button type="button" id="am-card-buy" class="am-side-card buy active" onclick="selectAlertSide('ABOVE')"><span class="am-sc-lbl">BUY PRICE</span><strong id="am-buy-px" class="am-sc-px">--</strong></button></div><div style="margin-bottom:0.75rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;text-align:center;margin-bottom:0.28rem">Price</label><div style="display:flex;align-items:center;gap:0.45rem"><button type="button" class="nd-del-btn" onclick="nudgeAlertPips(-1)" style="padding:0.48rem 0.78rem!important;font-size:1rem!important;line-height:1">−</button><input id="am-px" type="text" inputmode="decimal" placeholder="0.00" oninput="syncAlertSideFromInput()" style="margin:0;text-align:center;font-size:0.96rem;font-weight:700"><button type="button" class="nd-del-btn" onclick="nudgeAlertPips(1)" style="padding:0.48rem 0.78rem!important;font-size:1rem!important;line-height:1">+</button></div></div><div style="margin-bottom:0.9rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;margin-bottom:0.28rem">Comment</label><textarea id="am-note" rows="3" maxlength="140" placeholder="Optional note (max 140 characters)" oninput="document.getElementById('am-char-cnt').textContent=this.value.length+'/140'" style="width:100%;box-sizing:border-box;margin:0;resize:vertical;min-height:70px;font-family:var(--font-sans);font-size:0.86rem"></textarea><div id="am-char-cnt" class="am-char-cnt">0/140</div></div><button type="button" onclick="submitPriceAlert()" style="margin:0;padding:0.62rem;border-radius:0.55rem;background:#0284c7;color:#fff;font-size:0.88rem;font-weight:800">Set alarm</button></div></div></body>
 </html>

@@ -64,3 +64,7 @@
 - **Analytics `My Analytics` | `Global Market` & Mobile/Tablet Polish:** Added live Global Market benchmark analytics (`S&P 500`, `Nasdaq 100`, `Nvidia`, `Bitcoin`, `Gold`, `EUR / USD`, `USD / JPY`) with human-readable labels, macro attribution KPIs, and responsive mobile/tablet grid & correlation scrolling.
 - **Order Ticket & Header Ergonomics:** Full-word `Commission`, 20s hover-pausing order breakdown in active user currency, site-matched `.pos`/`.neg` colors, drawer `−`/`+` steppers with dirty-state `Save Changes` lock, Dark Theme `Set alarm` modal, uniform `Hub | Trade | Analytics | Pulse` pills, and full `Margin Level` desktop / non-overlapping iPhone header.
 - **Admin Telemetry & 23-Check Playwright Smoke Suite:** Added `admin_telemetry_events` startup migration + `demo` login tracking and expanded `scripts/ui_smoke.py` to 23 global checks.
+
+## Dec 8, 2026 — Read-Only Broker Sync, Leveraged Margin & Global Chart Resolution
+- Added AES-256-GCM encrypted Read-Only Broker API Sync (**Trading 212**, **Binance Spot**, **IBKR Flex**) inside **Account & Settings → Trading & Preferences** with 60s background auto-sync.
+- Standardized leveraged margin valuation (`1:30` Forex, `1:20` Indices) across Live & Demo accounts, mobile comma-to-dot decimal entry, per-portfolio Hub & alert deduplication, newest-first news sorting, and instrument-name Yahoo Finance chart resolution.
