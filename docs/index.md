@@ -70,3 +70,5 @@
 - Standardized leveraged margin valuation (`1:30` Forex, `1:20` Indices) across Live & Demo accounts, mobile comma-to-dot decimal entry, per-portfolio Hub & alert deduplication, newest-first news sorting, and instrument-name Yahoo Finance chart resolution.
 
 - **Trading 212 Instrument Modal & Currency-Aware ETP Resolution (Dec 8, 2026):** Read-only Trading 212 portfolios display `BUY`/`SELL` labels, omit the simulated `SELL | BID · SPREAD · BUY | ASK` bar and order-queue notices, hide dividends/52W performance on leveraged/inverse ETPs, and pass `&currency=` to resolve European ETPs (`ELONM` -> `ELONM.DE`) in native currency.
+- **Per-Portfolio Alerts Isolation, T212 Venue & Daily Reference, and 4-Decimal Chart Formatting (Dec 9, 2026):** Scoped alerts, notifications, and trade history by `portfolio_id`; resolved T212 exchange venues (`Borsa Italiana`) and `t212_daily_ref` CET previous closes in SQLite; standardized 4-decimal price formatting and separated Current Price / Buy Order chart lines.
+

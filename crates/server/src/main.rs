@@ -5061,9 +5061,21 @@ async fn get_instrument_info(
         .timeout(Duration::from_secs(6))
         .build()
         .unwrap();
-    let (mut title, mut exchange, mut currency) = (raw.clone(), String::new(), "USD".to_string());
+    let init_ccy = hq
+        .currency
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_uppercase)
+        .unwrap_or_else(|| "USD".to_string());
+    let (mut title, mut exchange, mut currency) = (raw.clone(), String::new(), init_ccy);
     let (mut periods, mut returns) = (Vec::new(), Vec::new());
 
+    if let Some((t212_ex, _isin)) =
+        broker_sync::lookup_t212_venue(&state.db, &raw, hq.currency.as_deref().unwrap_or("")).await
+    {
+        exchange = t212_ex;
+    }
     let ticker = if at == "Stock" {
         resolve_ccy_ticker(&client, &ticker, hq.name.as_deref(), hq.currency.as_deref()).await
     } else {
@@ -5117,7 +5129,9 @@ async fn get_instrument_info(
         {
             title = ln.trim().to_string();
         }
-        if let Some(ex) = meta["exchangeName"].as_str() {
+        if exchange.is_empty()
+            && let Some(ex) = meta["exchangeName"].as_str()
+        {
             exchange = exchange_display(ex);
         }
         if let Some(c) = meta["currency"].as_str() {
@@ -6113,6 +6127,16 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
                 out.atr_14d_pips = Some((atr / pip * 10.0).round() / 10.0);
             }
         }
+    }
+    if let Some(t212_pc) =
+        broker_sync::get_t212_prev_close(&raw, hq.currency.as_deref().unwrap_or("")).await
+    {
+        out.prev_close = Some(t212_pc);
+    }
+    if let Some(t212_pc) =
+        broker_sync::get_t212_prev_close(&raw, hq.currency.as_deref().unwrap_or("")).await
+    {
+        out.prev_close = Some(t212_pc);
     }
     Json(out)
 }
@@ -7853,7 +7877,7 @@ async fn list_trades(
     let rows: Vec<ClosedTradeRow> = if let Some(pid) = q.portfolio_id {
         sqlx::query_as("SELECT id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at FROM closed_trades WHERE user_id = ? AND portfolio_id = ? ORDER BY closed_at DESC, id DESC").bind(user.id).bind(pid).fetch_all(&state.db).await.unwrap_or_default()
     } else {
-        sqlx::query_as("SELECT id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at FROM closed_trades WHERE user_id = ? ORDER BY closed_at DESC, id DESC").bind(user.id).fetch_all(&state.db).await.unwrap_or_default()
+        sqlx::query_as("SELECT id, symbol, asset_type, side, currency, quantity, entry_price, exit_price, realized_pnl, close_reason, closed_at FROM closed_trades WHERE user_id = ? AND portfolio_id = (SELECT MIN(id) FROM portfolios WHERE user_id = ?) ORDER BY closed_at DESC, id DESC").bind(user.id).bind(user.id).fetch_all(&state.db).await.unwrap_or_default()
     };
     let prices = state.prices.read().await;
     let eur_usd = prices
@@ -10098,9 +10122,9 @@ async fn list_price_alerts(
         .map(|u| u.id)
         .unwrap_or(1);
     let rows = sqlx::query_as::<_, PriceAlertRow>(
-        "SELECT id, symbol, asset_type, direction, target_price, note, active, triggered_at, created_at FROM price_alerts WHERE user_id = ? AND (? IS NULL OR portfolio_id = ?) ORDER BY active DESC, id DESC LIMIT 100",
+        "SELECT id, symbol, asset_type, direction, target_price, note, active, triggered_at, created_at FROM price_alerts WHERE user_id = ? AND portfolio_id = COALESCE(?, (SELECT MIN(id) FROM portfolios WHERE user_id = ?)) ORDER BY active DESC, id DESC LIMIT 100",
     )
-    .bind(uid).bind(q.portfolio_id).bind(q.portfolio_id)
+    .bind(uid).bind(q.portfolio_id).bind(uid)
     .fetch_all(&state.db)
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -10184,8 +10208,8 @@ async fn list_notifications(
         sqlx::query_as::<_, NotificationRow>("SELECT id, kind, symbol, title, body, is_read, created_at FROM notifications WHERE user_id = ? AND portfolio_id = ? ORDER BY id DESC LIMIT 40")
             .bind(uid).bind(pid).fetch_all(&state.db).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     } else {
-        sqlx::query_as::<_, NotificationRow>("SELECT id, kind, symbol, title, body, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 40")
-            .bind(uid).fetch_all(&state.db).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        sqlx::query_as::<_, NotificationRow>("SELECT id, kind, symbol, title, body, is_read, created_at FROM notifications WHERE user_id = ? AND portfolio_id = (SELECT MIN(id) FROM portfolios WHERE user_id = ?) ORDER BY id DESC LIMIT 40")
+            .bind(uid).bind(uid).fetch_all(&state.db).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     };
     Ok(Json(rows))
 }

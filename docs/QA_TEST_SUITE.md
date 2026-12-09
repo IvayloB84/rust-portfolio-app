@@ -33,3 +33,5 @@ Executed automatically on every server boot via `rust-portfolio-server` (and `py
 - **Core Modals & Live Demo Stop-Out Persistence (`7` checks):** Exercises Cash Ledger, Set Alarm, CSV Sample Import, Create Portfolio, and Live Demo `stopout_strategy` (`FIFO`, `LARGEST_MARGIN`, `LARGEST_LOSS`) persistence.
 
 - **Deterministic `PUT /portfolio/api/account/profile` Synchronization (`scripts/ui_smoke.py`):** Uses `page.expect_response` on `/api/account/profile` before verifying Live Demo `stopout_strategy` persistence.
+- **Per-Portfolio Alerts Isolation & T212 Venue/Daily-Ref Verification (Dec 9, 2026):** Verified `POST /portfolio/api/alerts` with `portfolio_id`, isolated `GET /portfolio/api/alerts` and `/api/trades` across Live/Demo/T212 portfolios, and confirmed `Borsa Italiana | Stock`, `08:00–16:30 UTC` EU session hours, and 4-decimal price formatting.
+

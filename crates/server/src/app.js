@@ -6,7 +6,7 @@ document.addEventListener('input', e => {
     try { if (p != null) t.setSelectionRange(p, p); } catch (_) {}
   }
 }, true);
-function fmtExactPx(v, minDp) { const n = Number(v); if (!Number.isFinite(n)) return String(v); const clean = Number(n.toFixed(6)); const maxDp = minDp >= 3 ? 5 : (Math.abs(clean) < 2 ? 4 : 2); const s = String(clean); const dec = s.includes('.') ? s.split('.')[1].length : 0; return dec <= minDp ? clean.toFixed(minDp) : (dec > maxDp ? clean.toFixed(maxDp) : s); }
+function fmtExactPx(v, minDp) { const n = Number(v); if (!Number.isFinite(n)) return String(v); const clean = Number(n.toFixed(6)); const maxDp = minDp >= 3 ? 5 : 4; const s = String(clean); const dec = s.includes('.') ? s.split('.')[1].length : 0; return dec <= minDp ? clean.toFixed(minDp) : (dec > maxDp ? clean.toFixed(maxDp) : s); }
 window.toggleMarginDrawer = function(ev) {
   if (ev) ev.stopPropagation();
   ['user-dd', 'notif-dd'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
@@ -61,7 +61,9 @@ function getMarketScheduleCfg(sym, atype) {
     }
     return { kind: 'US_IDX', openH: 14, openM: 30, startMin: 870, endMin: 1260, hrsLbl: '14:30–21:00 UTC' };
   }
-  const isRoEu = cleanUp === 'ELONM' || (typeof window !== 'undefined' && window.activePortfolioReadOnly && typeof holdingsMap !== 'undefined' && Object.values(holdingsMap || {}).some(x => x && String(x.symbol || '').toUpperCase() === up && x.market_state === 'CLOSED'));
+  const matchedH = (typeof holdingsMap !== 'undefined' && holdingsMap) ? Object.values(holdingsMap).find(x => x && String(x.symbol || '').toUpperCase() === up) : null;
+  const hCcyU = String(matchedH?.currency || '').toUpperCase();
+  const isRoEu = ['EUR', 'GBP', 'GBX', 'CHF'].includes(hCcyU) || (typeof window !== 'undefined' && window.activePortfolioReadOnly && matchedH && matchedH.market_state === 'CLOSED');
   if (atype === 'Stock' && isRoEu) return { kind: 'EU', openH: 8, openM: 0, startMin: 480, endMin: 990, hrsLbl: '08:00–16:30 UTC' };
   const isUsEq = atype === 'Stock' && up && (!up.includes('.') || up.endsWith('.TO')) && !up.startsWith('^');
   if (isUsEq) return { kind: 'US', openH: 14, openM: 30, startMin: 870, endMin: 1260, hrsLbl: '14:30–21:00 UTC' };
@@ -110,12 +112,14 @@ function renderMktNotice(elId, it) {
   window._mktNoticeItems[elId] = it;
   const utcSess = getInstrumentUtcSession(it.symbol, it.asset_type);
   const s = utcSess || String(it.market_state || '').toUpperCase();
-  const isUsEq = it.asset_type === 'Stock' && it.symbol && !String(it.symbol).includes('.') && !String(it.symbol).startsWith('^');
+  const schedCfg = getMarketScheduleCfg(it.symbol, it.asset_type);
+  const isUsEq = schedCfg.kind === 'US';
+  const hrsTag = (it.asset_type === 'Stock' && schedCfg.hrsLbl) ? (' (' + schedCfg.hrsLbl + ')') : '';
   if (!s) { el.style.display = 'none'; return; }
   el.style.display = 'block';
   el.className = 'mkt-notice';
   if (s === 'REGULAR') {
-    el.textContent = isT212Port() ? ('Market Open' + (isUsEq ? ' (14:30–21:00 UTC)' : '')) : ('Market Open' + (isUsEq ? ' (14:30–21:00 UTC)' : '') + ' — Market and Limit orders execute immediately.');
+    el.textContent = isT212Port() ? ('Market Open' + hrsTag) : ('Market Open' + hrsTag + ' — Market and Limit orders execute immediately.');
     return;
   }
   const nxt = getNextMarketOpenInfo(it.symbol, it.asset_type);
@@ -1334,7 +1338,7 @@ async function loadHistory() {
 
   try {
   if (pts.length > 1) {
-    const dp = h.asset_type === 'Forex' ? 3 : 2;
+    const dp = h.asset_type === 'Forex' ? 3 : 4;
     const isMob = window.innerWidth <= 680;
     const sampleMax = Math.max(...pts.map(p => p.high), h.current_price != null ? Number(h.current_price) : 0);
     const isBigPx = sampleMax.toFixed(dp).length >= 8;
@@ -1414,20 +1418,39 @@ async function loadHistory() {
     const minGapY = 24;
     const askY = (rawBidY - rawAskY) < minGapY ? Math.max(plotT + 12, rawAskY - (minGapY - (rawBidY - rawAskY)) / 2) : rawAskY;
     const bidY = (rawBidY - rawAskY) < minGapY ? Math.min(plotB - 12, rawBidY + (minGapY - (rawBidY - rawAskY)) / 2) : rawBidY;
-    usedRightY[0] = askY;
-    usedRightY.push(bidY);
+    const curLineY = Number(yOf(Math.max(min, Math.min(max, dispC))).toFixed(1));
+    const fixedEntryPx = Number(h.avg_buy_price) || 0;
+    const fixedEntryY = (fixedEntryPx >= min && fixedEntryPx <= max && fixedEntryPx > 0) ? Number(yOf(fixedEntryPx).toFixed(1)) : null;
+    window.activeEntryY = fixedEntryY;
+    if (isT212Port()) {
+      usedRightY.length = 0;
+      if (fixedEntryY != null) usedRightY.push(fixedEntryY);
+    } else {
+      usedRightY[0] = askY;
+      usedRightY.push(bidY);
+    }
     let chartLinesLayer = '', chartBadgesLayer = '';
-    const addQuoteLayer = (pxVal, yCoord, strokeCol, tintFill, txtCol, sideLbl, idPfx) => {
-      const fullTxt = sideLbl + '  ' + pxVal.toFixed(dp);
+    const addQuoteLayer = (pxVal, yCoord, strokeCol, tintFill, txtCol, sideLbl, idPfx, solidLine, badgeYOpt) => {
+      const bY = badgeYOpt != null ? badgeYOpt : yCoord;
+      const fullTxt = sideLbl ? (sideLbl + '  ' + pxVal.toFixed(dp)) : pxVal.toFixed(dp);
       const fSz = isMob ? 11 : 12.8, bH = isMob ? 22 : 25;
       const pillW = Math.max(isMob ? 88 : 106, fullTxt.length * (isMob ? 6.6 : 7.6) + 20);
-      const pillX = Math.max(10, W - pillW - 6), rY = yCoord - bH / 2;
-      chartLinesLayer += '<line id="' + idPfx + '-line" x1="6" y1="' + yCoord.toFixed(1) + '" x2="' + pillX.toFixed(1) + '" y2="' + yCoord.toFixed(1) + '" stroke="' + strokeCol + '" stroke-opacity="0.72" stroke-width="1.2" stroke-dasharray="3,3"/>';
-      chartBadgesLayer += '<rect id="' + idPfx + '-rect" x="' + pillX.toFixed(1) + '" y="' + rY.toFixed(1) + '" width="' + pillW.toFixed(1) + '" height="' + bH + '" rx="5" fill="' + tintFill + '" fill-opacity="1" stroke="' + strokeCol + '" stroke-opacity="0.78" stroke-width="1.15" style="filter:drop-shadow(0 1px 2px rgba(15,23,42,0.14))"/>'
-        + '<text id="' + idPfx + '-txt" x="' + (pillX + 10).toFixed(1) + '" y="' + yCoord.toFixed(1) + '" dominant-baseline="central" fill="' + txtCol + '" font-size="' + fSz + '" font-weight="700" style="fill:' + txtCol + '!important;font-variant-numeric:tabular-nums">' + fullTxt + '</text>';
+      const pillX = Math.max(10, W - pillW - 6), rY = bY - bH / 2;
+      if (Math.abs(bY - yCoord) > 1.5) {
+        chartLinesLayer += '<polyline id="' + idPfx + '-line" fill="none" points="6,' + yCoord.toFixed(1) + ' ' + (pillX - 6).toFixed(1) + ',' + yCoord.toFixed(1) + ' ' + pillX.toFixed(1) + ',' + bY.toFixed(1) + '" stroke="' + strokeCol + '" stroke-opacity="0.85" stroke-width="1.3"' + (solidLine ? '' : ' stroke-dasharray="3,3"') + '/>';
+      } else {
+        chartLinesLayer += '<line id="' + idPfx + '-line" x1="6" y1="' + yCoord.toFixed(1) + '" x2="' + pillX.toFixed(1) + '" y2="' + yCoord.toFixed(1) + '" stroke="' + strokeCol + '" stroke-opacity="0.85" stroke-width="1.3"' + (solidLine ? '' : ' stroke-dasharray="3,3"') + '/>';
+      }
+      chartBadgesLayer += '<rect id="' + idPfx + '-rect" x="' + pillX.toFixed(1) + '" y="' + rY.toFixed(1) + '" width="' + pillW.toFixed(1) + '" height="' + bH + '" rx="5" fill="' + tintFill + '" fill-opacity="1" stroke="' + strokeCol + '" stroke-opacity="0.88" stroke-width="1.2" style="filter:drop-shadow(0 1px 2px rgba(15,23,42,0.14))"/>'
+        + '<text id="' + idPfx + '-txt" x="' + (pillX + 10).toFixed(1) + '" y="' + bY.toFixed(1) + '" dominant-baseline="central" fill="' + txtCol + '" font-size="' + fSz + '" font-weight="700" style="fill:' + txtCol + '!important;font-variant-numeric:tabular-nums">' + fullTxt + '</text>';
     };
-    addQuoteLayer(askPx, askY, '#16a34a', '#dcfce7', '#14532d', 'BUY', 'd-ask');
-    addQuoteLayer(bidPx, bidY, '#dc2626', '#fee2e2', '#7f1d1d', 'SELL', 'd-bid');
+    if (isT212Port()) {
+      const curBadgeY = freeY(usedRightY, curLineY);
+      addQuoteLayer(dispC, curLineY, '#1d4ed8', '#dbeafe', '#1e3a8a', '', 'd-cur', true, curBadgeY);
+    } else {
+      addQuoteLayer(askPx, askY, '#16a34a', '#dcfce7', '#14532d', 'BUY', 'd-ask', false);
+      addQuoteLayer(bidPx, bidY, '#dc2626', '#fee2e2', '#7f1d1d', 'SELL', 'd-bid', false);
+    }
     const xFracs = isMob ? new Array(0, 0.2, 0.4, 0.6, 0.8, 1) : new Array(0, 0.167, 0.333, 0.5, 0.667, 0.833, 1);
     const xAxis = xFracs.map((f, idx) => {
       const i = Math.min(viewPts.length - 1, Math.round(f * (viewPts.length - 1)));
@@ -1479,7 +1502,7 @@ async function loadHistory() {
           ? { st: '#16a34a', bg: '#dcfce7', tx: '#14532d' }
           : (colH === '#f59e0b' || colH === '#fbbf24' || colH === '#d97706'
             ? { st: '#d97706', bg: '#fef3c7', tx: '#78350f' }
-            : { st: '#0284c7', bg: '#e0f2fe', tx: '#0c4a6e' }));
+            : { st: '#475569', bg: '#e2e8f0', tx: '#0f172a' }));
       const tFsz = isMob ? 11 : 12.8;
       const tBh = isMob ? 22 : 25;
       const tCpw = isMob ? 6.6 : 7.6;
@@ -1496,14 +1519,14 @@ async function loadHistory() {
         return '<rect x="' + ex.toFixed(1) + '" y="' + ey.toFixed(1) + '" width="' + ew.toFixed(1) + '" height="' + tBh + '" rx="5" fill="' + pal.bg + '" fill-opacity="1" stroke="' + pal.st + '" stroke-opacity="0.78" stroke-width="1.15"' + tShd + '/><text x="' + (ex + 9).toFixed(1) + '" y="' + (ey + tBh / 2).toFixed(1) + '" dominant-baseline="central" fill="' + pal.tx + '" font-size="' + tFsz + '" font-weight="700" style="fill:' + pal.tx + '!important;font-variant-numeric:tabular-nums">' + lbl + '</text>';
       }
       const y = yOf(val);
-      const ry = freeY(usedRightY, y);
+      const ry = (isT212Port() && fixedEntryY != null && Math.abs(y - fixedEntryY) < 0.5) ? y : freeY(usedRightY, y);
       const vStr = val.toFixed(dp);
       const pW = Math.max(isMob ? 68 : 84, vStr.length * (tCpw + 0.4) + 18);
       const pX = Math.max(10, W - pW - 6);
       const pY = ry - tBh / 2;
       const rPill = '<rect x="' + pX.toFixed(1) + '" y="' + pY.toFixed(1) + '" width="' + pW.toFixed(1) + '" height="' + tBh + '" rx="5" fill="' + pal.bg + '" fill-opacity="' + alpha.toFixed(2) + '" stroke="' + pal.st + '" stroke-opacity="' + (0.78 * alpha).toFixed(2) + '" stroke-width="1.15"' + tShd + '/><text x="' + (pX + 10).toFixed(1) + '" y="' + ry.toFixed(1) + '" dominant-baseline="central" fill="' + pal.tx + '" font-size="' + tFsz + '" font-weight="700" style="fill:' + pal.tx + '!important;font-variant-numeric:tabular-nums">' + vStr + '</text>';
       const bw = badgeTxt ? Math.max(isMob ? 60 : 74, badgeTxt.length * tCpw + 20) : 0;
-      const ly = badgeTxt ? freeY(usedLeftY, y) : y;
+      const ly = (isT212Port() && fixedEntryY != null && Math.abs(y - fixedEntryY) < 0.5) ? y : (badgeTxt ? freeY(usedLeftY, y) : y);
       const lFlag = badgeTxt ? '<rect x="16" y="' + (ly - tBh / 2).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + tBh + '" rx="5" fill="' + pal.bg + '" fill-opacity="' + alpha.toFixed(2) + '" stroke="' + pal.st + '" stroke-opacity="' + (0.78 * alpha).toFixed(2) + '" stroke-width="1.15"' + tShd + '/><text x="26" y="' + ly.toFixed(1) + '" dominant-baseline="central" fill="' + pal.tx + '" font-size="' + tFsz + '" font-weight="700" style="fill:' + pal.tx + '!important;font-variant-numeric:tabular-nums">' + badgeTxt + '</text>' : '';
       const connSeg = (badgeTxt && Math.abs(ly - y) > 1.5) ? ('<polyline fill="none" points="' + (16 + bw).toFixed(1) + ',' + ly.toFixed(1) + ' ' + (16 + bw + 8).toFixed(1) + ',' + y.toFixed(1) + ' ' + pX.toFixed(1) + ',' + y.toFixed(1) + '" stroke="' + pal.st + '" stroke-width="1.25" stroke-opacity="' + (0.72 * alpha).toFixed(2) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + '/>') : ('<line x1="' + (badgeTxt ? (16 + bw).toFixed(1) : '6') + '" y1="' + y.toFixed(1) + '" x2="' + pX.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="' + pal.st + '" stroke-width="1.25" stroke-opacity="' + (0.72 * alpha).toFixed(2) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + '/>');
       chartLinesLayer += connSeg; chartBadgesLayer += lFlag + rPill; return '';
@@ -1512,14 +1535,14 @@ async function loadHistory() {
     const entryPx = Number(h.avg_buy_price), sw = (h.side || 'LONG') === 'SHORT' ? 'SELL' : 'BUY';
     const rawDiff = (h.side || 'LONG') === 'SHORT' ? (entryPx - curNum2) : (curNum2 - entryPx);
     const liveOrdPnl = toAcct2(rawDiff * units2);
-    const unitTag = isFx2 ? '' : (' ' + (h.asset_type === 'Crypto' ? String(h.symbol || '').split('-')[0] : (h.asset_type === 'Index' ? 'units' : 'sh')));
+    const unitTag = isFx2 ? '' : (h.asset_type === 'Crypto' ? (' ' + String(h.symbol || '').split('-')[0]) : (h.asset_type === 'Index' ? ' units' : ''));
     const ordNotional = toAcct2(entryPx * units2);
     const ordCashExact = Math.abs(ordNotional).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const ordPnlTag = h.status === 'PENDING'
       ? (' · ' + ordCashExact + ' ' + flagCode)
       : (curNum2 > 0 ? (' | ' + (liveOrdPnl >= 0 ? '+' : '-') + fmtFlagCash(liveOrdPnl) + ' ' + flagCode) : '');
     const entryLbl = (h.status === 'PENDING' ? 'PENDING ' : '') + sw + ' ' + h.quantity + unitTag + ordPnlTag;
-    const entryLine = h.status === 'PENDING' ? drawTagLine(entryPx, '#f59e0b', '5,3', entryLbl, 1) : drawTagLine(entryPx, '#2dd4bf', '', entryLbl, 1);
+    const entryLine = h.status === 'PENDING' ? drawTagLine(entryPx, '#f59e0b', '5,3', entryLbl, 1) : drawTagLine(entryPx, '#2dd4bf', '5,4', entryLbl, 1);
     const sibLines = sameSymAll.filter(x => x.id !== h.id).map(x => { const sp = Number(x.avg_buy_price), s2 = (x.side || 'LONG') === 'SHORT' ? 'SELL' : 'BUY'; return x.status === 'PENDING' ? drawTagLine(sp, '#d97706', '3,3', s2 + ' ' + x.quantity, 0.72) : drawTagLine(sp, '#14b8a6', '2,2', s2 + ' ' + x.quantity, 0.65); }).join('');
     const slVal = h.stop_loss != null ? Number(h.stop_loss) : 0;
     const tpVal = h.take_profit != null ? Number(h.take_profit) : 0;
@@ -2601,6 +2624,7 @@ async function switchPortfolioFromHub(pid) {
   localStorage.setItem('active_portfolio_id', String(window.activePortfolioId));
   await syncPortfolios(document.getElementById('create-portfolio-view')?.style.display !== 'block');
   await load();
+  pollAlertsAndNotifs(false);
 }
 
 function focusAddInstrument() {
@@ -2995,6 +3019,33 @@ async function load() {
       const dpH = h.asset_type === 'Forex' ? 3 : 2;
       const pxEl = document.getElementById('d-px'), nextPx = fmtCcy(fmtExactPx(h.current_price, dpH), hCcy(h));
       if (pxEl && pxEl.innerHTML !== nextPx) pxEl.innerHTML = nextPx;
+      const curT = document.getElementById('d-cur-txt');
+      if (curT) {
+        const dp = h.asset_type === 'Forex' ? 3 : 4, lp = Number(h.current_price);
+        curT.textContent = lp.toFixed(dp);
+        const cb = window.activeChartBounds;
+        if (cb && cb.sym === h.symbol && cb.max > cb.min && cb.plotB > cb.plotT) {
+          const yFn = v => cb.plotB - ((Math.max(cb.min, Math.min(cb.max, v)) - cb.min) / (cb.max - cb.min)) * (cb.plotB - cb.plotT);
+          const cY = yFn(lp), bH2 = (window.innerWidth <= 680 ? 22 : 25) / 2;
+          const eY = window.activeEntryY;
+          let bY = cY;
+          if (eY != null && Math.abs(cY - eY) < 25) {
+            const upY = eY - 25, dnY = eY + 25;
+            bY = cY <= eY ? (upY >= cb.plotT + 11 ? upY : Math.min(cb.plotB - 11, dnY)) : (dnY <= cb.plotB - 11 ? dnY : Math.max(cb.plotT + 11, upY));
+          }
+          const ln = document.getElementById('d-cur-line'), rc = document.getElementById('d-cur-rect');
+          if (ln) {
+            if (ln.tagName.toLowerCase() === 'polyline' && rc) {
+              const pX2 = Number(rc.getAttribute('x') || 0);
+              ln.setAttribute('points', '6,' + cY.toFixed(1) + ' ' + (pX2 - 6).toFixed(1) + ',' + cY.toFixed(1) + ' ' + pX2.toFixed(1) + ',' + bY.toFixed(1));
+            } else {
+              ln.setAttribute('y1', cY.toFixed(1)); ln.setAttribute('y2', cY.toFixed(1));
+            }
+          }
+          if (rc) rc.setAttribute('y', (bY - bH2).toFixed(1));
+          curT.setAttribute('y', bY.toFixed(1));
+        }
+      }
       const askT = document.getElementById('d-ask-txt'), bidT = document.getElementById('d-bid-txt');
       if (askT && bidT) {
         const dp = h.asset_type === 'Forex' ? 3 : 2, lp = Number(h.current_price);
@@ -3008,7 +3059,7 @@ async function load() {
           const bH2 = (window.innerWidth <= 680 ? 22 : 25) / 2; const mv = (p, yC) => { const ln = document.getElementById(p + '-line'), rc = document.getElementById(p + '-rect'), tx = document.getElementById(p + '-txt'); if (ln) { ln.setAttribute('y1', yC.toFixed(1)); ln.setAttribute('y2', yC.toFixed(1)); } if (rc) rc.setAttribute('y', (yC - bH2).toFixed(1)); if (tx) tx.setAttribute('y', yC.toFixed(1)); };
           mv('d-ask', aY); mv('d-bid', bY);
         }
-      } const ce = document.getElementById('d-chg'); if (ce && window.activePrevClose > 0) { const isOp = ['LIVE', 'REGULAR', '24/7'].includes(h.market_state || ''); const lp = Number(h.current_price), dPct = isOp ? (((lp - window.activePrevClose) / window.activePrevClose) * 100).toFixed(2) : '0.00'; ce.textContent = 'Today ' + (isOp ? ((lp >= window.activePrevClose ? '+' : '') + dPct + '%') : '0.00%'); ce.className = isOp ? (lp >= window.activePrevClose ? 'pos' : 'neg') : ''; ce.style.color = isOp ? '' : '#94a3b8'; }
+      } const ce = document.getElementById('d-chg'); if (ce && window.activePrevClose > 0) { const isOp = isT212Port() || ['LIVE', 'REGULAR', 'OPEN', '24/7'].includes(h.market_state || ''); const lp = Number(h.current_price), dPct = isOp ? (((lp - window.activePrevClose) / window.activePrevClose) * 100).toFixed(2) : '0.00'; ce.textContent = 'Today ' + (isOp ? ((lp >= window.activePrevClose ? '+' : '') + dPct + '%') : '0.00%'); ce.className = isOp ? (lp >= window.activePrevClose ? 'pos' : 'neg') : ''; ce.style.color = isOp ? '' : '#94a3b8'; }
     }
     const pnlEl = document.getElementById('d-pos-pnl');
     if (pnlEl && h.status !== 'PENDING') {
@@ -6151,7 +6202,8 @@ async function submitPriceAlert() {
   const target_price = String(document.getElementById('am-px').value || '').trim();
   const note = String(document.getElementById('am-note').value || '').trim();
   if (!sym || !target_price || Number(target_price) <= 0) return;
-  const r = await fetch('/portfolio/api/alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, asset_type: at, direction: dir, target_price, note }) });
+  const pid = window.activePortfolioId ? Number(window.activePortfolioId) : null;
+  const r = await fetch('/portfolio/api/alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: sym, asset_type: at, direction: dir, target_price, note, portfolio_id: pid }) });
   if (r.ok) { closeCreateAlertModal(); pollAlertsAndNotifs(false); showExecToast({ kind: 'ALERT', title: 'Price Alert Saved', body: fmtInstrumentLabel(sym) + ' ' + (dir === 'BELOW' ? 'Sell @ ' : 'Buy @ ') + target_price }); }
 }
 document.addEventListener('click', e => { if (!e.target.closest('.notif-wrap')) { const dd = document.getElementById('notif-dd'); if (dd) dd.style.display = 'none'; } });

@@ -88,3 +88,6 @@
 - `GET /portfolio/api/history`: Supports `&name=` instrument title fallback alongside Yahoo Finance `/v1/finance/search` + exchange suffix resolution (`.L`, `.DE`, `.AS`, `.PA`, `.MI`, `.SW`) to load candlestick charts for Cboe DXE / European leveraged ETPs (`ELONM`, etc.) while preserving exchange badges (`DXE | Stock`).
 
 - `GET /portfolio/api/history` & `GET /portfolio/api/instrument`: Accept optional `&currency=EUR|GBP|CHF` alongside `&name=` so `resolve_ccy_ticker` resolves multi-listed European ETPs (`ELONM` -> `ELONM.DE`) in the holding's native currency.
+- `POST /portfolio/api/alerts` & `GET /portfolio/api/alerts` / `GET /portfolio/api/notifications` / `GET /portfolio/api/trades` (Dec 9, 2026): Accept and scope by `portfolio_id` (defaulting to the user's primary portfolio when omitted) to isolate read-only broker portfolios from Live/Demo state.
+- `GET /portfolio/api/instrument` & `GET /portfolio/api/history` (Dec 9, 2026): Hydrate Trading 212 exchange venue metadata (`Borsa Italiana`, `Xetra`, `LSE`) and `t212_daily_ref` CET previous-close values for EUR-denominated leveraged ETPs.
+

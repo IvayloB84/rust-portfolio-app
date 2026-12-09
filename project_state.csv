@@ -58,3 +58,5 @@ RULE,Docs,Backstage & OpenAPI Sync,"docs/API_REFERENCE.md, docs/openapi.yaml, do
 2026-12-08_broker_sync_margin_and_hub_isolation,DONE,Read-Only Broker API Sync (Trading 212/Binance/IBKR Flex) in Account Settings -> Trading & Preferences; uniform 1:30 Forex & 1:20 Index leveraged margin valuation across Live & Demo; mobile comma->dot decimal normalization; session-deduplicated alert toasts; per-portfolio Hub & newest-first news sorting; universal Yahoo Finance instrument-name candlestick resolution
 
 2026-12-08_t212_instrument_modal,DONE,"Trading 212 instrument modal: BUY/SELL labels, read-only quote bar removal, ETP dividend/performance hiding, currency-aware EUR ETP resolution (ELONM.DE), deterministic ui_smoke PUT wait"
+2026-12-09_t212_venue_daily_ref_4dp_chart,DONE,"Per-portfolio alerts/history isolation; T212 metadata venue lookup (Borsa Italiana) & t212_daily_ref CET prev_close tracking; EU session hours (08:00-16:30 UTC); 4-decimal header/chart price formatting & separated Current/Buy lines"
+

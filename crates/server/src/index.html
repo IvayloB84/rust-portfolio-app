@@ -566,16 +566,23 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
   <div id="analytics-view" style="display:none;width:100%;margin:0.35rem 0 1.25rem">
   <div id="analytics-wrap">
     <div class="an-head">
-      <div style="display:flex;align-items:center;gap:0.45rem;min-width:0;flex-wrap:wrap">
-        <strong style="font-size:1.15rem;color:#f8fafc;white-space:nowrap">Portfolio Risk &amp; Performance Analytics</strong><span style="font-size:0.78rem;color:#94a3b8">Exposure, attribution, P&amp;L contribution, 30D correlation &amp; benchmark return</span>
-        
+      <div class="an-head-top">
+        <div class="an-title-grp">
+          <strong style="font-size:1.15rem;color:#f8fafc">Portfolio Risk &amp; Performance Analytics</strong>
+          <span style="font-size:0.78rem;color:#94a3b8">Exposure, attribution, P&amp;L contribution, 30D correlation &amp; benchmark return</span>
+        </div>
+        <button type="button" class="acct-btn-sec an-back-btn" onclick="closeCreatePortfolioPage()">← Back to Trade</button>
       </div>
-      <div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">
+      <div class="an-ctrl-wrap">
         <div class="an-scope-bar">
           <button type="button" class="pos-tab active" data-an-scope="mine" onclick="setAnalyticsScope('mine')" style="padding:0.28rem 0.65rem;font-size:0.78rem">My Analytics</button>
           <button type="button" class="pos-tab" data-an-scope="global" onclick="setAnalyticsScope('global')" style="padding:0.28rem 0.65rem;font-size:0.78rem">Global Market</button>
         </div>
-        <button type="button" class="acct-btn-sec" onclick="closeCreatePortfolioPage()" style="width:auto;padding:0.38rem 0.78rem;font-size:0.8rem">← Back to Trade</button>
+        <div id="t212-an-filter-bar" class="an-scope-bar an-t212-subbar" style="display:none">
+          <button type="button" class="pos-tab active" data-t212-an="all" onclick="setT212AnalyticsFilter('all')">All T212</button>
+          <button type="button" class="pos-tab" data-t212-an="pies" onclick="setT212AnalyticsFilter('pies')">Pies Only</button>
+          <button type="button" class="pos-tab" data-t212-an="direct" onclick="setT212AnalyticsFilter('direct')">Direct</button>
+        </div>
       </div>
     </div>
     <div id="an-body" class="an-grid">
@@ -589,7 +596,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
           </div>
         </div>
         <div class="an-donut-row">
-          <svg id="an-donut" width="180" height="180" viewBox="0 0 180 180" style="flex-shrink:0"></svg>
+          <svg id="an-donut" width="186" height="186" viewBox="0 0 184 184" style="flex-shrink:0"></svg>
           <div id="an-legend" class="an-leg"></div>
         </div>
       </div>

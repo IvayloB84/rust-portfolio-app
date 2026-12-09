@@ -82,16 +82,17 @@ def smoke_orders_and_drawer(page):
         const ribWrap = ["quantity", "avg_buy_price", "stop_loss", "take_profit"].filter(id => document.getElementById(id)?.parentElement?.classList.contains("step-wrap"));
         const drwMiss = ["edit-qty", "edit-px", "edit-sl", "edit-tp"].filter(id => !document.getElementById(id)?.parentElement?.classList.contains("step-wrap"));
         const sl = document.getElementById("edit-sl"), btn = document.getElementById("edit-save"), box = document.getElementById("edit-calc-box");
+        window.activePortfolioReadOnly = false; document.body.classList.remove("ro-portfolio"); const drw = document.getElementById("edit-drawer"); if (drw) drw.style.display = "block";
         activeHolding = { id: 999991, symbol: "AAPL", asset_type: "Stock", currency: "USD", side: "LONG", quantity: 10, avg_buy_price: 200.00, stop_loss: 190.00, take_profit: 230.00, status: "OPEN" };
         setEditFields(activeHolding);
-        const initDis = btn.disabled, longTxt = box?.innerText || "";
+        const initDis = btn.disabled, longTxt = box?.textContent || "";
         nudgeNumericField("edit-sl", -1);
         const dirtyEn = !btn.disabled;
         sl.value = "190.00"; sl.dispatchEvent(new Event("input"));
         const revDis = btn.disabled;
         activeHolding = { id: 999992, symbol: "EURUSD", asset_type: "Forex", currency: "USD", side: "SHORT", quantity: 1.0, avg_buy_price: 1.10000, stop_loss: 1.11000, take_profit: 1.07000, status: "OPEN" };
         setEditFields(activeHolding);
-        return { ribWrap, drwMiss, initDis, dirtyEn, revDis, longTxt, shortTxt: box?.innerText || "" };
+        return { ribWrap, drwMiss, initDis, dirtyEn, revDis, longTxt, shortTxt: box?.textContent || "" };
     }""")
     assert not chk["ribWrap"] and not chk["drwMiss"], f"Stepper mismatch: {chk}"
     assert chk["initDis"] and chk["dirtyEn"] and chk["revDis"], f"Save lock failed: {chk}"
