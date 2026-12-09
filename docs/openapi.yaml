@@ -151,8 +151,12 @@ paths:
           description: Position closed
   /portfolio/api/trades:
     get:
-      summary: List closed trades with native and converted realized P&L
+      summary: List closed trades with native and converted realized P&L scoped by portfolio_id
       parameters:
+        - in: query
+          name: portfolio_id
+          schema:
+            type: integer
         - in: query
           name: base
           schema:
@@ -249,7 +253,12 @@ paths:
           description: Ledger entry created
   /portfolio/api/alerts:
     get:
-      summary: List active custom price alerts
+      summary: List active custom price alerts scoped by portfolio_id
+      parameters:
+        - in: query
+          name: portfolio_id
+          schema:
+            type: integer
       responses:
         "200":
           description: Array of price alerts
