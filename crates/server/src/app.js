@@ -2141,7 +2141,16 @@ function renderPortfolioAnalytics(data) {
   const tContrib = document.getElementById('an-contrib-title'); if (tContrib) tContrib.textContent = isGlob ? '30D Global Market Return Contribution' : 'Unrealized P&L Contribution by Position';
   const sContrib = document.getElementById('an-contrib-sub'); if (sContrib) sContrib.textContent = isGlob ? '30-day performance across top global benchmarks' : 'Winners vs. detractors in active portfolio';
   const tCorr = document.getElementById('an-corr-title'); if (tCorr) tCorr.textContent = isGlob ? 'Cross-Asset Correlation Matrix (30D Returns)' : 'Position Correlation Matrix (30D Returns)';
-  if (!window._globalSentCache && typeof ensureGlobalAnalyticsData === 'function') ensureGlobalAnalyticsData();
+  if (!window._globalSentCache && !window._globalSentLoading) {
+    window._globalSentLoading = true;
+    fetch('/portfolio/api/sentiment').then(r => r.ok ? r.json() : null).then(sd => {
+      window._globalSentLoading = false;
+      if (sd) {
+        window._globalSentCache = { ts: Date.now(), data: sd };
+        if (window.lastPortfolioData) renderPortfolioAnalytics(window.lastPortfolioData);
+      }
+    }).catch(() => { window._globalSentLoading = false; });
+  }
   if (!window._globalSentCache) ensureGlobalAnalyticsData();
   if (!window._globalSentCache) ensureGlobalAnalyticsData();
   if (effScope === 'global' && !window._globalAnCache) ensureGlobalAnalyticsData();
@@ -2261,7 +2270,9 @@ function renderPortfolioAnalytics(data) {
         sentCard.id = 'an-global-sentiment';
         sentCard.className = 'an-box';
         sentCard.style.gridColumn = '1 / -1';
-        kpiCard.parentNode.insertBefore(sentCard, kpiCard.nextSibling);
+        const afterPro = document.getElementById('an-pro-div-card') || document.getElementById('an-pro-risk-card');
+        const refNode = (isProEnabled() && afterPro && afterPro.parentNode === kpiCard.parentNode) ? afterPro.nextSibling : kpiCard.nextSibling;
+        kpiCard.parentNode.insertBefore(sentCard, refNode);
       }
       sentCard.style.display = '';
       const pairRow = (b, bLbl, r, rLbl) => {
@@ -2283,8 +2294,8 @@ function renderPortfolioAnalytics(data) {
         { name: 'Gold (XAU)', bull: 72 }
       ];
       sentCard.innerHTML =
-        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.7rem"><div style="display:flex;align-items:center;flex-wrap:wrap;gap:0.5rem"><strong style="font-size:1rem">Global Market Sentiment &amp; Institutional Positioning</strong><span style="font-size:0.75rem;opacity:0.78">CNN Fear &amp; Greed · Crypto Mood · CFTC Futures Positioning</span></div></div>' +
-        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0.75rem">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.7rem"><div style="display:flex;align-items:center;flex-wrap:wrap;gap:0.5rem"><span style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Global Market Sentiment &amp; Institutional Positioning</span><span style="font-size:0.74rem!important;font-weight:400!important;color:#94a3b8!important">CNN Fear &amp; Greed · Crypto Mood · CFTC Futures Positioning</span></div></div>' +
+        '<div class="an-sent-grid" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0.75rem">' +
           '<div style="' + tileSt + '"><div style="font-size:0.78rem;font-weight:600;opacity:0.85;margin-bottom:0.35rem">CNN Equities Mood</div>' + (eqB != null ? pairRow(eqB, 'Bull', 100 - eqB, 'Bear') + splitBar(eqB) : '<div style="font-size:0.76rem;opacity:0.75">Syncing...</div>') + '</div>' +
           '<div style="' + tileSt + '"><div style="font-size:0.78rem;font-weight:600;opacity:0.85;margin-bottom:0.35rem">Crypto Fear &amp; Greed</div>' + (crB != null ? pairRow(crB, 'Greed', 100 - crB, 'Fear') + splitBar(crB) : '<div style="font-size:0.76rem;opacity:0.75">Syncing...</div>') + '</div>' +
           cotList.map(c => '<div style="' + tileSt + '"><div style="font-size:0.78rem;font-weight:600;opacity:0.85;margin-bottom:0.35rem">CFTC Institutional · ' + escH(c.name) + '</div>' + pairRow(c.bull, 'Bull', 100 - c.bull, 'Bear') + splitBar(c.bull) + '</div>').join('') +
@@ -2330,6 +2341,10 @@ function renderPortfolioAnalytics(data) {
       proDivCard.style.display = '';
       if (typeof renderProDivergenceCard === 'function') {
         renderProDivergenceCard(proDivCard);
+      }
+      const _sC = document.getElementById('an-global-sentiment');
+      if (_sC && proDivCard.parentNode === _sC.parentNode) {
+        proDivCard.parentNode.insertBefore(_sC, proDivCard.nextSibling);
       }
     }
   }
@@ -2629,7 +2644,7 @@ async function renderProPortfolioIntelCard(cardEl, anCode, force) {
   let d = window._proIntelCache[cKey]?.data;
   if (!d || force || (Date.now() - window._proIntelCache[cKey].ts) > 120000) {
     if (!d) {
-      cardEl.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;width:100%"><div style="display:flex;align-items:center;gap:0.5rem;flex:1 1 auto;min-width:0"><strong style="font-size:0.98rem">Portfolio-Wide Risk &amp; Forward Intelligence</strong><span class="pill cnt" style="margin:0;font-weight:800">PRO</span><span style="font-size:0.75rem;opacity:0.72">Loading...</span></div></div>';
+      cardEl.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;width:100%"><div style="display:flex;align-items:center;gap:0.5rem;flex:1 1 auto;min-width:0"><span style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Portfolio-Wide Risk &amp; Forward Intelligence</span><span class="pill cnt" style="margin:0;font-weight:800">PRO</span><span style="font-size:0.75rem;opacity:0.72">Loading...</span></div></div>';
       if (typeof applyAnalyticsFoldStates === 'function') applyAnalyticsFoldStates();
     }
     try {
@@ -2678,9 +2693,9 @@ async function renderProPortfolioIntelCard(cardEl, anCode, force) {
   cardEl.innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem">' +
       '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">' +
-        '<strong style="font-size:1rem">Portfolio-Wide Risk &amp; Forward Intelligence</strong>' +
+        '<span style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Portfolio-Wide Risk &amp; Forward Intelligence</span>' +
         '<span class="pill cnt" style="margin:0 0.35rem 0 0;font-weight:800">PRO</span>' +
-        '<span style="font-size:0.78rem;opacity:0.8">' + d.portfolio_count + ' portfolio(s) · ' + d.position_count + ' open positions · ' + fmtCcy(fmt(d.total_market_value), d.currency) + '</span>' +
+        '<span style="font-size:0.74rem!important;font-weight:400!important;color:#94a3b8!important">' + d.portfolio_count + ' portfolio(s) · ' + d.position_count + ' open positions · ' + fmtCcy(fmt(d.total_market_value), d.currency) + '</span>' +
       '</div>' +
       '<div class="pos-tabs" style="margin:0">' +
         '<button type="button" class="pos-tab ' + (sc === 'all' ? 'active' : '') + '" onclick="setProIntelScope(\'all\')">All Portfolios Combined</button>' +
@@ -2777,7 +2792,7 @@ async function renderProDivergenceCard(cardEl, force) {
     const st = document.createElement('style');
     st.id = 'an-div-style';
     st.textContent =
-      '#an-pro-risk-card,#an-pro-div-card{padding:1.15rem 1.35rem!important;overflow:visible!important}' +
+      '#an-pro-risk-card,#an-pro-div-card,#an-global-sentiment,#an-body > .an-box{padding:0.95rem 1.15rem!important;overflow:visible!important}' +
       '#an-pro-risk-card .an-kpis{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:0.85rem!important;margin-top:0.25rem!important}' +
       '#an-pro-risk-card .an-kpi{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;gap:0.35rem!important;padding:1rem 1.15rem!important;min-height:92px!important;border-radius:0.65rem!important}' +
       '#an-pro-risk-card .an-kpi small{font-size:0.75rem!important;opacity:0.82!important}' +
@@ -2809,7 +2824,7 @@ async function renderProDivergenceCard(cardEl, force) {
   let list = window._proDivCache?.data;
   if (!list || force || (Date.now() - window._proDivCache.ts) > 180000) {
     if (!list) {
-      cardEl.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;width:100%"><div style="display:flex;align-items:center;gap:0.5rem;flex:1 1 auto;min-width:0"><strong style="font-size:0.98rem">Smart-Money vs. Retail Divergence Alerts</strong><span class="pill cnt" style="margin:0;font-weight:800">PRO</span><span style="font-size:0.75rem;opacity:0.72">Loading...</span></div></div>';
+      cardEl.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;width:100%"><div style="display:flex;align-items:center;gap:0.5rem;flex:1 1 auto;min-width:0"><span style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Smart-Money vs. Retail Divergence Alerts</span><span class="pill cnt" style="margin:0;font-weight:800">PRO</span><span style="font-size:0.75rem;opacity:0.72">Loading...</span></div></div>';
       if (typeof applyAnalyticsFoldStates === 'function') applyAnalyticsFoldStates();
     }
     try {
@@ -2849,9 +2864,9 @@ async function renderProDivergenceCard(cardEl, force) {
   cardEl.innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.65rem">' +
       '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">' +
-        '<strong style="font-size:0.98rem">Smart-Money vs. Retail Divergence Alerts</strong>' +
-        '<span class="pill cnt" style="margin:0;font-weight:800">PRO</span>' +
-        '<span style="font-size:0.75rem;opacity:0.78">' + shown.length + ' active signal(s) · CFTC COT &amp; Wall St. vs. Retail Mood</span>' +
+        '<span style="font-size:var(--fs-base);font-weight:700;color:#cbd5e1">Smart-Money vs. Retail Divergence Alerts</span>' +
+        '<span class="pill cnt" style="margin:0 0.35rem 0 0;font-weight:800">PRO</span>' +
+        '<span style="font-size:0.74rem!important;font-weight:400!important;color:#94a3b8!important">' + shown.length + ' active signal(s) · CFTC COT &amp; Wall St. vs. Retail Mood</span>' +
       '</div>' +
       '<div class="pos-tabs" style="margin:0">' +
         '<button type="button" class="pos-tab ' + (filt === 'all' ? 'active' : '') + '" onclick="setProDivFilter(\'all\')">All Signals (' + list.length + ')</button>' +
@@ -2862,24 +2877,45 @@ async function renderProDivergenceCard(cardEl, force) {
   if (typeof applyAnalyticsFoldStates === 'function') applyAnalyticsFoldStates();
 }
 
+window._anSessionFold = window._anSessionFold || {};
 window.toggleAnalyticsCardFold = function(cardId, btn) {
   const card = document.getElementById(cardId);
   if (!card) return;
-  const folded = card.classList.toggle('an-card-folded');
+  const folded = !card.classList.contains('an-card-folded');
+  window._anSessionFold[cardId] = folded;
+  card.classList.toggle('an-card-folded', folded);
   if (btn) btn.textContent = folded ? '▸ Show' : '▾ Hide';
   const hdr = card.querySelector('.an-fold-hdr');
-  if (hdr) Array.from(hdr.children).forEach((ch, ci) => { if (ci > 0 && ch !== btn) ch.style.display = folded ? 'none' : ''; });
-  try {
-    const st = JSON.parse(localStorage.getItem('an_folded_cards') || '{}');
-    if (folded) st[cardId] = 1; else delete st[cardId];
-    localStorage.setItem('an_folded_cards', JSON.stringify(st));
-  } catch (_) {}
+
+  if (hdr) { hdr.style.marginBottom = folded ? '0' : '0.75rem'; Array.from(hdr.children).forEach((ch, ci) => {
+    if (ci === 0 || ch === btn) return;
+    if (folded) {
+      if (ch.style.display && ch.style.display !== 'none') ch.dataset.origDisp = ch.style.display;
+      ch.style.display = 'none';
+    } else {
+      ch.style.display = ch.dataset.origDisp || '';
+    }
+  }); }
 };
 window.applyAnalyticsFoldStates = function() {
-  let st = {};
-  try { st = JSON.parse(localStorage.getItem('an_folded_cards') || '{}'); } catch (_) {}
-  document.querySelectorAll('#analytics-view .an-box, #analytics-view .an-card, #analytics-view .card, #an-global-sentiment').forEach((c, idx) => {
-    if (!c.id) c.id = 'an-sec-card-' + idx;
+  if (!document.getElementById('an-fold-core-style')) {
+    const st = document.createElement('style');
+    st.id = 'an-fold-core-style';
+    st.textContent = '.an-card-folded > *:not(.an-fold-hdr){display:none!important}';
+    document.head.appendChild(st);
+  }
+  try { localStorage.removeItem('an_folded_cards'); } catch (_) {}
+  const staticIds = ['an-box-alloc', 'an-box-perf', 'an-box-contrib', 'an-box-corr', 'an-box-equity'];
+  let sIdx = 0;
+  document.querySelectorAll('#an-body > .an-box').forEach(box => {
+    if (!box.id && !box.classList.contains('pro-only')) {
+      box.id = staticIds[sIdx] || ('an-box-extra-' + sIdx);
+      sIdx += 1;
+    }
+  });
+  const cards = Array.from(document.querySelectorAll('#an-body > .an-box, #an-global-sentiment'));
+  cards.forEach((c, domIdx) => {
+    if (!c.id) c.id = 'an-sec-card-' + domIdx;
     c.style.overflow = 'visible';
     let firstEl = c.firstElementChild;
     if (firstEl && firstEl.tagName === 'SPAN') {
@@ -2890,9 +2926,13 @@ window.applyAnalyticsFoldStates = function() {
       firstEl = wrap;
     }
     const hdr = c.querySelector('.an-sent-hdr, .an-head') || firstEl;
+    const defaultFolded = domIdx >= 4;
+    const folded = Object.prototype.hasOwnProperty.call(window._anSessionFold, c.id)
+      ? Boolean(window._anSessionFold[c.id])
+      : defaultFolded;
     if (hdr) {
       hdr.classList.add('an-fold-hdr');
-      hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem 0.75rem;width:100%;min-height:36px';
+      hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem 0.75rem;width:100%;min-height:36px;margin-bottom:' + (folded ? '0' : '0.75rem');
       const titleEl = hdr.firstElementChild;
       if (titleEl) titleEl.style.cssText += ';flex:1 1 auto;min-width:0;white-space:normal;overflow:visible;text-overflow:clip';
       let b = hdr.querySelector('.an-fold-btn');
@@ -2903,12 +2943,20 @@ window.applyAnalyticsFoldStates = function() {
         b.onclick = e => { e.stopPropagation(); toggleAnalyticsCardFold(c.id, b); };
         hdr.appendChild(b);
       }
-      b.style.cssText = 'width:auto!important;background:rgba(148,163,184,0.16);border:1px solid rgba(148,163,184,0.48);color:inherit;border-radius:8px;padding:0.24rem 0.65rem;font-size:0.75rem;font-weight:700;cursor:pointer;white-space:nowrap;flex:0 0 auto;min-height:26px;margin-left:auto';
-      const folded = Boolean(st[c.id]);
+      b.style.cssText = 'width:auto!important;background:rgba(148,163,184,0.16);border:1px solid rgba(148,163,184,0.48);color:inherit;border-radius:8px;padding:0.42rem 0.95rem;font-size:0.84rem;font-weight:700;cursor:pointer;white-space:nowrap;flex:0 0 auto;min-height:34px;margin-left:auto';
       b.textContent = folded ? '▸ Show' : '▾ Hide';
-      Array.from(hdr.children).forEach((ch, ci) => { if (ci > 0 && ch !== b) ch.style.display = folded ? 'none' : ''; });
+      Array.from(hdr.children).forEach((ch, ci) => {
+        if (ci === 0 || ch === b) return;
+        if (folded) {
+          if (ch.style.display && ch.style.display !== 'none') ch.dataset.origDisp = ch.style.display;
+          ch.style.display = 'none';
+        } else {
+          ch.style.display = ch.dataset.origDisp || '';
+        }
+      });
     }
-    c.classList.toggle('an-card-folded', Boolean(st[c.id]));
+
+    c.classList.toggle('an-card-folded', folded);
   });
 };
 function renderPnlContribution(holdings) {
@@ -3352,7 +3400,7 @@ function isProEnabled() {
   const u = window.currentUserObj;
   if (!u || u.provider === 'demo') return false;
   if (String(u.plan_tier || '').toLowerCase() === 'pro') return true;
-  return isOwnerUser() && localStorage.getItem('owner_pro_preview') === '1';
+  return isOwnerUser() && localStorage.getItem('owner_pro_preview') !== '0';
 }
 function isHideDemoActive() {
   return false;
