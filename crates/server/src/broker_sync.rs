@@ -438,7 +438,16 @@ pub(crate) async fn fetch_broker_positions(
                 if raw_t.is_empty() || q == 0.0 || px <= 0.0 {
                     continue;
                 }
-                let sym = raw_t.split('_').next().unwrap_or(raw_t).to_uppercase();
+                let prefix = raw_t.split('_').next().unwrap_or(raw_t).to_uppercase();
+                let sym = if raw_t.contains("_US_") {
+                    inst_meta_pos
+                        .get(raw_t)
+                        .map(|(short, _, _, _)| short.clone())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(prefix)
+                } else {
+                    prefix
+                };
                 let ccy = inst_meta_pos
                     .get(raw_t)
                     .map(|(_, _, c, _)| c.clone())
@@ -760,9 +769,31 @@ async fn sync_t212_pies(
                     } else {
                         exp_share * 100.0
                     };
-                    let s_val = ins
-                        .get("result")
+                    let res_obj = ins.get("result");
+                    let s_val = res_obj
                         .and_then(|r| r.get("priceAvgValue"))
+                        .and_then(|x| x.as_f64())
+                        .unwrap_or(0.0);
+                    let s_inv = res_obj
+                        .and_then(|r| r.get("priceAvgInvestedValue"))
+                        .and_then(|x| x.as_f64())
+                        .unwrap_or(0.0);
+                    let s_pnl = res_obj
+                        .and_then(|r| r.get("priceAvgResult"))
+                        .and_then(|x| x.as_f64())
+                        .unwrap_or(s_val - s_inv);
+                    let s_coef = res_obj
+                        .and_then(|r| r.get("priceAvgResultCoef"))
+                        .and_then(|x| x.as_f64());
+                    let s_pnl_pct = s_coef.map(|c| c * 100.0).unwrap_or_else(|| {
+                        if s_inv > 0.0 {
+                            (s_pnl / s_inv) * 100.0
+                        } else {
+                            0.0
+                        }
+                    });
+                    let s_qty = res_obj
+                        .and_then(|r| r.get("quantity"))
                         .and_then(|x| x.as_f64())
                         .unwrap_or(0.0);
                     fresh_slices.push(serde_json::json!({
@@ -774,6 +805,10 @@ async fn sync_t212_pies(
                         "target_pct": (exp_share * 1000.0).round() / 10.0,
                         "actual_pct": (cur_share * 1000.0).round() / 10.0,
                         "value": (s_val * 100.0).round() / 100.0,
+                        "invested": (s_inv * 100.0).round() / 100.0,
+                        "quantity": s_qty,
+                        "pnl": (s_pnl * 100.0).round() / 100.0,
+                        "pnl_pct": (s_pnl_pct * 100.0).round() / 100.0,
                     }));
                 }
                 if !fresh_slices.is_empty() {
@@ -1363,6 +1398,13 @@ pub(crate) async fn run_broker_sync(
             let resp = reconcile_broker_positions(&state, user.id, pid, &broker, items).await;
             if broker == "trading212" {
                 sync_t212_free_cash(&state, user.id, pid, &ak, &asc).await;
+                let meta_snap = T212_META_CACHE
+                    .get_or_init(|| tokio::sync::RwLock::new((0, std::collections::HashMap::new())))
+                    .read()
+                    .await
+                    .1
+                    .clone();
+                persist_t212_symbol_names(&state.db, &meta_snap).await;
             }
             let _ = sqlx::query("UPDATE user_broker_connections SET last_synced_at = ?, last_status = ? WHERE id = ?")
                 .bind(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64)
@@ -1452,6 +1494,33 @@ async fn evaluate_broker_price_alerts(
                 format!("{} {} {} — {}", symbol, arrow, tgt.normalize(), note.trim())
             };
             crate::push_notif(db, uid, alert_pid, "ALERT", symbol, &t, &b).await;
+        }
+    }
+}
+
+pub(crate) async fn persist_t212_symbol_names(
+    db: &SqlitePool,
+    meta: &std::collections::HashMap<String, (String, String, String, String)>,
+) {
+    let _ = sqlx::query("CREATE TABLE IF NOT EXISTS broker_symbol_names (symbol TEXT PRIMARY KEY, full_name TEXT NOT NULL)").execute(db).await;
+    for (raw_t, (short, full_name, _, _)) in meta {
+        if full_name.trim().is_empty() {
+            continue;
+        }
+        let prefix = raw_t
+            .split('_')
+            .next()
+            .unwrap_or(raw_t)
+            .trim()
+            .to_uppercase();
+        let sym = if raw_t.contains("_US_") && !short.is_empty() {
+            short.clone()
+        } else {
+            prefix
+        };
+        if !sym.is_empty() && full_name.to_uppercase() != sym {
+            let _ = sqlx::query("INSERT INTO broker_symbol_names (symbol, full_name) VALUES (?, ?) ON CONFLICT(symbol) DO UPDATE SET full_name = excluded.full_name")
+                .bind(&sym).bind(full_name.trim()).execute(db).await;
         }
     }
 }

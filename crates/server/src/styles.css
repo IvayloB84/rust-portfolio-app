@@ -1331,3 +1331,8 @@ html.light-theme .an-corr-tbl th:first-child, html.light-theme .an-corr-tbl td:f
   .an-corr-tbl th:not(:first-child), .an-corr-tbl td:not(:first-child) { min-width: 62px !important; width: 62px !important; max-width: 62px !important; padding: 0.42rem 0.22rem !important; }
   .an-corr-tbl th:first-child, .an-corr-tbl td:first-child { position: sticky !important; left: 0 !important; z-index: 3 !important; min-width: 86px !important; width: 86px !important; max-width: 86px !important; padding: 0.42rem 0.32rem !important; }
 }
+
+
+.nd-act-btn, html.light-theme .nd-act-btn, .nd-act-btn.snd-on, .nd-act-btn.nd-primary, html.light-theme .nd-act-btn.snd-on, html.light-theme .nd-act-btn.nd-primary { background: #0284c7 !important; border-color: #0284c7 !important; color: #ffffff !important; transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease !important; }
+.nd-act-btn.snd-off { background: #334155 !important; border-color: #475569 !important; color: #cbd5e1 !important; transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease !important; }
+html.light-theme .nd-act-btn.snd-off { background: #cbd5e1 !important; border-color: #94a3b8 !important; color: #475569 !important; }

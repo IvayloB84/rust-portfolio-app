@@ -182,7 +182,23 @@ def run_suites():
             sd = json.loads(raw_s)
             assert isinstance(sd.get("history"), list), f"Expected history list on sentiment {sym}: {sd.keys()}"
 
-        print("ALL 11 E2E QA SUITES PASSED")
+        # Suite 12: Automated Dividend Auto-Credit & FX Fee Transparency
+        st_d1, raw_d1 = req("POST", "/portfolio/api/dividends/sync", {
+            "withholding_tax_pct": 15.0,
+            "fx_fee_pct": 0.15,
+            "manual_events": [{"symbol": "AAPL", "ex_date": "2026-12-10", "dividend_per_share": 0.25, "currency": "USD"}],
+        })
+        assert st_d1 == 200, f"Expected 200 on dividend sync, got {st_d1}: {raw_d1}"
+        d1 = json.loads(raw_d1)
+        assert d1.get("credited_count", 0) >= 1, f"Expected >=1 credited dividend: {d1}"
+        # Re-run with same event -> must be idempotent (credited_count == 0, skipped_count >= 1)
+        st_d2, raw_d2 = req("POST", "/portfolio/api/dividends/sync", {
+            "manual_events": [{"symbol": "AAPL", "ex_date": "2026-12-10", "dividend_per_share": 0.25, "currency": "USD"}],
+        })
+        d2 = json.loads(raw_d2)
+        assert st_d2 == 200 and d2.get("credited_count") == 0 and d2.get("skipped_count", 0) >= 1, f"Expected idempotent skip: {d2}"
+
+        print("ALL 12 E2E QA SUITES PASSED")
     finally:
         cleanup_qa_users([email, g_email] + demo_emails)
 

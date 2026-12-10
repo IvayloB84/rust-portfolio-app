@@ -130,6 +130,7 @@ struct PortfolioSummary {
     update_interval_secs: u64,
     #[serde(default)]
     broker_pies: Vec<serde_json::Value>,
+    instrument_names: std::collections::HashMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -721,6 +722,7 @@ async fn main() -> anyhow::Result<()> {
             });
         }
     }
+    tokio::spawn(daily_dividend_crawler_loop(state.clone()));
     tokio::spawn(run_price_poller(state.clone(), poll_interval_secs));
 
     let app = build_router(state, poll_interval_secs);
@@ -4332,8 +4334,36 @@ async fn get_portfolio(
     } else {
         Vec::new()
     };
+    let mut instrument_names = std::collections::HashMap::new();
+    let _ = sqlx::query("CREATE TABLE IF NOT EXISTS broker_symbol_names (symbol TEXT PRIMARY KEY, full_name TEXT NOT NULL)").execute(&state.db).await;
+    if let Ok(rows) =
+        sqlx::query_as::<_, (String, String)>("SELECT symbol, full_name FROM broker_symbol_names")
+            .fetch_all(&state.db)
+            .await
+    {
+        for (s, n) in rows {
+            instrument_names.insert(s, n);
+        }
+    }
+    for pie in &broker_pies {
+        if let Some(slices) = pie.get("slices").and_then(|s| s.as_array()) {
+            for sl in slices {
+                if let (Some(sym), Some(nm)) = (
+                    sl.get("symbol").and_then(|v| v.as_str()),
+                    sl.get("name").and_then(|v| v.as_str()),
+                ) {
+                    let su = sym.trim().to_uppercase();
+                    let nt = nm.trim();
+                    if !su.is_empty() && !nt.is_empty() && nt.to_uppercase() != su {
+                        instrument_names.insert(su, nt.to_string());
+                    }
+                }
+            }
+        }
+    }
     Json(PortfolioSummary {
         broker_pies,
+        instrument_names,
         base_currency: summary_ccy.to_string(),
         eur_usd_rate: eur_usd,
         holdings,
@@ -6155,6 +6185,7 @@ async fn get_admin_user_plans(
         return StatusCode::FORBIDDEN.into_response();
     }
     let _ = sqlx::query("CREATE TABLE IF NOT EXISTS user_pro_plans (user_id INTEGER PRIMARY KEY, plan_tier TEXT NOT NULL DEFAULT 'free', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").execute(&state.db).await;
+    let _ = sqlx::query("CREATE TABLE IF NOT EXISTS user_billing_events (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, event_type TEXT NOT NULL, plan_tier TEXT NOT NULL, amount_display TEXT NOT NULL DEFAULT '$0.00', status TEXT NOT NULL DEFAULT 'Active', note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)").execute(&state.db).await;
     let rows: Vec<(i64, String, String, String, String)> = sqlx::query_as(
         "SELECT u.id, u.email, COALESCE(u.name, ''), COALESCE(u.provider, 'local'), COALESCE(p.plan_tier, CASE WHEN u.id = 1 THEN 'pro' ELSE 'free' END) FROM users u LEFT JOIN user_pro_plans p ON p.user_id = u.id ORDER BY u.id ASC LIMIT 100"
     ).fetch_all(&state.db).await.unwrap_or_default();
@@ -8869,7 +8900,16 @@ async fn add_holding(
     let (live_px, live_vol, live_st) =
         match verify_asset_live(&symbol, &input.asset_type, input.avg_buy_price).await {
             Ok(v) => v,
-            Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
+            Err(msg) => {
+                if input.asset_type == AssetType::Forex
+                    && let Some(cached_tick) = state.prices.read().await.get(&symbol).cloned()
+                    && cached_tick.price > Decimal::ZERO
+                {
+                    (cached_tick.price, None, Some("LIVE".to_string()))
+                } else {
+                    return (StatusCode::BAD_REQUEST, msg).into_response();
+                }
+            }
         };
     let is_mkt_ord = input
         .order_type
@@ -10910,6 +10950,7 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         )
         .route("/api/account/password", post(change_account_password))
         .route("/api/account/sessions", delete(revoke_other_sessions))
+        .route("/api/account/billing", get(get_account_billing))
         .route(
             "/api/account/email/send-code",
             post(send_email_verification_code),
@@ -10945,6 +10986,7 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
             post(broker_sync::connect_broker_sync),
         )
         .route("/api/broker-sync/sync", post(broker_sync::run_broker_sync))
+        .route("/api/dividends/sync", post(sync_due_dividends))
         .route(
             "/api/broker-sync/connections/{id}",
             delete(broker_sync::delete_broker_connection),
@@ -11615,4 +11657,505 @@ async fn mark_notifications_read(
         .execute(&state.db)
         .await;
     StatusCode::NO_CONTENT
+}
+
+#[derive(serde::Deserialize, Default)]
+struct DividendSyncManualEvent {
+    symbol: String,
+    ex_date: String,
+    dividend_per_share: f64,
+    currency: Option<String>,
+}
+
+#[derive(serde::Deserialize, Default)]
+struct DividendSyncReq {
+    portfolio_id: Option<i64>,
+    withholding_tax_pct: Option<f64>,
+    fx_fee_pct: Option<f64>,
+    manual_events: Option<Vec<DividendSyncManualEvent>>,
+}
+
+async fn sync_due_dividends(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<DividendSyncReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+
+    let pid = resolve_portfolio_id(&state.db, user.id, req.portfolio_id).await;
+    let broker_opt: Option<String> = sqlx::query_scalar(
+        "SELECT COALESCE(broker, '') FROM portfolios WHERE id = ? AND user_id = ?",
+    )
+    .bind(pid)
+    .bind(user.id)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+    let Some(broker_val) = broker_opt else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !broker_val.trim().is_empty() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "Read-only broker-synced portfolios manage dividends automatically via broker sync" })),
+        )
+            .into_response();
+    }
+    let port_ccy: String = sqlx::query_scalar::<_, String>(
+        "SELECT currency FROM cash_ledger WHERE user_id = ? AND portfolio_id = ? ORDER BY id ASC LIMIT 1",
+    )
+    .bind(user.id)
+    .bind(pid)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None)
+    .filter(|c| !c.trim().is_empty())
+    .unwrap_or_else(|| "USD".to_string())
+    .trim()
+    .to_uppercase();
+    let tax_pct = req.withholding_tax_pct.unwrap_or(15.0).clamp(0.0, 50.0);
+    let fx_fee_pct = req.fx_fee_pct.unwrap_or(0.15).clamp(0.0, 5.0);
+
+    let held_rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT symbol, asset_type, CAST(quantity AS TEXT), COALESCE(currency, 'USD') FROM holdings WHERE user_id = ? AND portfolio_id = ? AND asset_type IN ('Stock', 'ETF')",
+    )
+    .bind(user.id)
+    .bind(pid)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut held_map: std::collections::HashMap<String, (f64, String)> =
+        std::collections::HashMap::new();
+    for (sym, _at, q_s, ccy) in held_rows {
+        let q = q_s.parse::<f64>().unwrap_or(0.0);
+        if q > 0.0 {
+            let su = sym.trim().to_uppercase();
+            let ent = held_map
+                .entry(su)
+                .or_insert((0.0, ccy.trim().to_uppercase()));
+            ent.0 += q;
+        }
+    }
+    if held_map.is_empty() {
+        return Json(serde_json::json!({ "credited_count": 0, "skipped_count": 0, "entries": [] }))
+            .into_response();
+    }
+
+    let now_s = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let from_d = chrono_ymd(now_s - 35 * 86400);
+    let to_d = chrono_ymd(now_s);
+    let mut events: Vec<(String, String, f64, String)> = Vec::new();
+
+    if let Some(manual) = req.manual_events {
+        for ev in manual {
+            let s = ev.symbol.trim().to_uppercase();
+            if held_map.contains_key(&s)
+                && ev.dividend_per_share > 0.0
+                && !ev.ex_date.trim().is_empty()
+            {
+                let c = ev
+                    .currency
+                    .unwrap_or_else(|| held_map[&s].1.clone())
+                    .trim()
+                    .to_uppercase();
+                events.push((s, ev.ex_date.trim().to_string(), ev.dividend_per_share, c));
+            }
+        }
+    } else {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(6))
+            .build()
+            .unwrap();
+        if let Some((fmp_key, _)) = resolve_api_key(&state.db, "FMP_API_KEY").await {
+            let url = format!(
+                concat!(
+                    "https://financialmodelingprep.com",
+                    "/api/v3/stock_dividend_calendar?from={}&to={}&apikey={}"
+                ),
+                from_d, to_d, fmp_key
+            );
+            if let Ok(resp) = client.get(&url).send().await
+                && let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await
+            {
+                for item in arr {
+                    let s = item["symbol"].as_str().unwrap_or("").trim().to_uppercase();
+                    let dt = item["paymentDate"]
+                        .as_str()
+                        .filter(|d| !d.is_empty())
+                        .or_else(|| item["date"].as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    let div = item["dividend"].as_f64().unwrap_or(0.0);
+                    let c = item["currency"]
+                        .as_str()
+                        .unwrap_or("USD")
+                        .trim()
+                        .to_uppercase();
+                    if held_map.contains_key(&s) && div > 0.0 && !dt.is_empty() {
+                        events.push((s, dt, div, c));
+                    }
+                }
+            }
+        }
+        if events.is_empty()
+            && let Some((eo_key, _)) = resolve_api_key(&state.db, "EODHD_API_KEY").await
+        {
+            for sym in held_map.keys().take(10) {
+                let eo_sym = if sym.contains('.') {
+                    sym.clone()
+                } else {
+                    format!("{}.US", sym)
+                };
+                let url = format!(
+                    concat!(
+                        "https://eodhd.com",
+                        "/api/div/{}?from={}&api_token={}&fmt=json"
+                    ),
+                    eo_sym, from_d, eo_key
+                );
+                if let Ok(resp) = client.get(&url).send().await
+                    && let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await
+                {
+                    for item in arr.into_iter().take(2) {
+                        let dt = item["paymentDate"]
+                            .as_str()
+                            .filter(|d| !d.is_empty())
+                            .or_else(|| item["date"].as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        let div = item["value"].as_f64().unwrap_or(0.0);
+                        let c = item["currency"]
+                            .as_str()
+                            .unwrap_or("USD")
+                            .trim()
+                            .to_uppercase();
+                        if div > 0.0 && !dt.is_empty() && dt <= to_d {
+                            events.push((sym.clone(), dt, div, c));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let eur_usd = state
+        .prices
+        .read()
+        .await
+        .get("EURUSD")
+        .and_then(|t| t.price.to_string().parse::<f64>().ok())
+        .filter(|&r| r > 0.2 && r < 5.0)
+        .unwrap_or(1.08);
+
+    let mut credited = Vec::new();
+    let mut skipped_count = 0usize;
+
+    for (sym, pay_dt, div_ps, div_ccy) in events {
+        let Some((qty, _)) = held_map.get(&sym) else {
+            continue;
+        };
+        let tag = format!("[DIV:{}:{}]", sym, pay_dt);
+        let exists: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM cash_ledger WHERE user_id = ? AND portfolio_id = ? AND entry_type = 'DIVIDEND' AND note LIKE ?",
+        )
+        .bind(user.id)
+        .bind(pid)
+        .bind(format!("%{}%", tag))
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+        if exists > 0 {
+            skipped_count += 1;
+            continue;
+        }
+        let gross_native = qty * div_ps;
+        let tax_native = gross_native * (tax_pct / 100.0);
+        let net_native = (gross_native - tax_native).max(0.0);
+
+        let (final_amt, fx_note) = if div_ccy == port_ccy {
+            (net_native, String::new())
+        } else {
+            let fx_rate = if div_ccy == "USD" && port_ccy == "EUR" {
+                1.0 / eur_usd
+            } else if div_ccy == "EUR" && port_ccy == "USD" {
+                eur_usd
+            } else {
+                1.0
+            };
+            let converted_gross = net_native * fx_rate;
+            let fx_fee_amt = converted_gross * (fx_fee_pct / 100.0);
+            let net_converted = (converted_gross - fx_fee_amt).max(0.0);
+            (
+                net_converted,
+                format!(
+                    " | FX {:.4} · {:.2}% FX fee (-{:.2} {})",
+                    fx_rate, fx_fee_pct, fx_fee_amt, port_ccy
+                ),
+            )
+        };
+
+        let amt_str = format!("{:.2}", final_amt);
+        let note = format!(
+            "Auto Dividend {} · {:.4} sh @ {:.4} {} | Tax -{:.0}% (-{:.2} {}){} {}",
+            sym, qty, div_ps, div_ccy, tax_pct, tax_native, div_ccy, fx_note, tag
+        );
+        let _ = sqlx::query(
+            "INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, 'DIVIDEND', ?, ?, ?, ?)",
+        )
+        .bind(user.id)
+        .bind(pid)
+        .bind(&amt_str)
+        .bind(&port_ccy)
+        .bind(&note)
+        .bind(now_s)
+        .execute(&state.db)
+        .await;
+
+        credited.push(serde_json::json!({
+            "symbol": sym,
+            "pay_date": pay_dt,
+            "net_amount": amt_str,
+            "currency": port_ccy,
+            "note": note,
+        }));
+    }
+
+    Json(serde_json::json!({
+        "credited_count": credited.len(),
+        "skipped_count": skipped_count,
+        "entries": credited,
+    }))
+    .into_response()
+}
+
+async fn daily_dividend_crawler_loop(state: AppState) {
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    loop {
+        let _ = run_daily_dividend_crawl(&state).await;
+        tokio::time::sleep(Duration::from_secs(86400)).await;
+    }
+}
+
+async fn run_daily_dividend_crawl(state: &AppState) -> usize {
+    let held_rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
+        "SELECT user_id, portfolio_id, symbol, CAST(quantity AS TEXT) FROM holdings WHERE asset_type IN ('Stock', 'ETF')",
+    ).fetch_all(&state.db).await.unwrap_or_default();
+    let mut syms = std::collections::HashSet::new();
+    let mut holds = Vec::new();
+    for (uid, pid, sym, q_s) in held_rows {
+        let q = q_s.parse::<f64>().unwrap_or(0.0);
+        let su = sym.trim().to_uppercase();
+        if q > 0.0 && !su.is_empty() {
+            syms.insert(su.clone());
+            holds.push((uid, pid, su, q));
+        }
+    }
+    if syms.is_empty() {
+        return 0;
+    }
+    let now_s = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let today_d = chrono_ymd(now_s);
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .unwrap();
+    let mut today_divs: std::collections::HashMap<String, (f64, String, &'static str)> =
+        std::collections::HashMap::new();
+    if let Some((fmp_key, _)) = resolve_api_key(&state.db, "FMP_API_KEY").await {
+        let url = format!(
+            concat!(
+                "https://financialmodelingprep.com",
+                "/api/v3/stock_dividend_calendar?from={}&to={}&apikey={}"
+            ),
+            today_d, today_d, fmp_key
+        );
+        if let Ok(resp) = client.get(&url).send().await
+            && let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await
+        {
+            for item in arr {
+                let s = item["symbol"].as_str().unwrap_or("").trim().to_uppercase();
+                if !syms.contains(&s) {
+                    continue;
+                }
+                let div = item["dividend"].as_f64().unwrap_or(0.0);
+                let c = item["currency"]
+                    .as_str()
+                    .unwrap_or("USD")
+                    .trim()
+                    .to_uppercase();
+                let pay_dt = item["paymentDate"].as_str().unwrap_or("").trim();
+                let ex_dt = item["date"].as_str().unwrap_or("").trim();
+                if div > 0.0 && (pay_dt == today_d || ex_dt == today_d) {
+                    today_divs.insert(
+                        s,
+                        (
+                            div,
+                            c,
+                            if pay_dt == today_d {
+                                "Pay Date"
+                            } else {
+                                "Ex-Dividend Date"
+                            },
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    if today_divs.is_empty()
+        && let Some((eo_key, _)) = resolve_api_key(&state.db, "EODHD_API_KEY").await
+    {
+        for sym in syms.iter().take(25) {
+            let eo_sym = if sym.contains('.') {
+                sym.clone()
+            } else {
+                format!("{}.US", sym)
+            };
+            let url = format!(
+                concat!(
+                    "https://eodhd.com",
+                    "/api/div/{}?from={}&api_token={}&fmt=json"
+                ),
+                eo_sym, today_d, eo_key
+            );
+            if let Ok(resp) = client.get(&url).send().await
+                && let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await
+            {
+                for item in arr {
+                    let div = item["value"].as_f64().unwrap_or(0.0);
+                    let c = item["currency"]
+                        .as_str()
+                        .unwrap_or("USD")
+                        .trim()
+                        .to_uppercase();
+                    let pay_dt = item["paymentDate"].as_str().unwrap_or("").trim();
+                    let ex_dt = item["date"].as_str().unwrap_or("").trim();
+                    if div > 0.0 && (pay_dt == today_d || ex_dt == today_d) {
+                        today_divs.insert(
+                            sym.clone(),
+                            (
+                                div,
+                                c,
+                                if pay_dt == today_d {
+                                    "Pay Date"
+                                } else {
+                                    "Ex-Dividend Date"
+                                },
+                            ),
+                        );
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let mut n = 0usize;
+    for (uid, pid, sym, qty) in holds {
+        let Some((div_ps, ccy, kind)) = today_divs.get(&sym) else {
+            continue;
+        };
+        let title = format!("Dividend Today · {} ({})", sym, kind);
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND title = ? AND created_at >= ?")
+            .bind(uid).bind(&title).bind(now_s - 86400).fetch_one(&state.db).await.unwrap_or(0);
+        if exists > 0 {
+            continue;
+        }
+        let qty_s = format!("{:.4}", qty)
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string();
+        let dps_s = format!("{:.4}", div_ps)
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string();
+        let body = format!(
+            "{} today ({}): {} {}/sh · ~{:.2} {} gross for {} sh.",
+            kind,
+            today_d,
+            dps_s,
+            ccy,
+            qty * div_ps,
+            ccy,
+            qty_s
+        );
+        let _ = sqlx::query("INSERT INTO notifications (user_id, portfolio_id, kind, symbol, title, body, is_read, created_at) VALUES (?, ?, 'DIVIDEND', ?, ?, ?, 0, ?)")
+            .bind(uid).bind(pid).bind(&sym).bind(&title).bind(&body).bind(now_s).execute(&state.db).await;
+        n += 1;
+    }
+    n
+}
+
+async fn get_account_billing(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let is_demo = user.email.ends_with("@demo.local");
+    let plan_row: Option<(String, String)> = sqlx::query_as(
+        "SELECT COALESCE(plan_tier, 'free'), COALESCE(updated_at, '') FROM user_pro_plans WHERE user_id = ?",
+    )
+    .bind(user.id)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+
+    let (raw_tier, updated_at) = if user.id == 1 {
+        (
+            "admin".to_string(),
+            plan_row.map(|r| r.1).unwrap_or_default(),
+        )
+    } else if is_demo {
+        ("demo".to_string(), String::new())
+    } else {
+        plan_row.unwrap_or_else(|| ("free".to_string(), String::new()))
+    };
+
+    let events: Vec<(i64, String, String, String, String, String, i64)> = sqlx::query_as(
+        "SELECT id, event_type, plan_tier, amount_display, status, note, created_at FROM user_billing_events WHERE user_id = ? ORDER BY id DESC LIMIT 25",
+    )
+    .bind(user.id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let history: Vec<serde_json::Value> = events
+        .into_iter()
+        .map(|(id, et, pt, amt, st, note, ts)| {
+            serde_json::json!({
+                "id": id,
+                "event_type": et,
+                "plan_tier": pt,
+                "amount": amt,
+                "status": st,
+                "note": note,
+                "created_at": ts,
+            })
+        })
+        .collect();
+
+    let stripe_ready = resolve_api_key(&state.db, "STRIPE_SECRET_KEY")
+        .await
+        .is_some();
+
+    Json(serde_json::json!({
+        "email": user.email,
+        "plan_tier": raw_tier,
+        "updated_at": updated_at,
+        "stripe_ready": stripe_ready,
+        "history": history,
+    }))
+    .into_response()
 }

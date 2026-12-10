@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261208x">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261210u">
 <style id="desktop-shell-css">
 .desk-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.25rem;align-items:start;width:100%;max-width:100%;box-sizing:border-box}
 .desk-main,.acct-shell,.acct-grid,.acct-card{min-width:0;max-width:100%;box-sizing:border-box}
@@ -269,6 +269,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
       <div class="desk-shell"><aside id="acct-subnav" class="desk-rail">
         <button type="button" class="desk-nav-item active" data-acct-tab="general" onclick="setAccountTab('general',this)">Account &amp; Security</button>
         <button type="button" class="desk-nav-item" data-acct-tab="trading" onclick="setAccountTab('trading',this)">Trading &amp; Preferences</button>
+        <button type="button" class="desk-nav-item" data-acct-tab="billing" onclick="setAccountTab('billing',this)">Billing &amp; Subscription</button>
         <button type="button" id="acct-tab-admin-btn" class="desk-nav-item" data-acct-tab="admin" onclick="setAccountTab('admin',this)" style="display:none">Admin &amp; Broker Swaps</button>
       </aside><div class="desk-main" style="display:flex;flex-direction:column;gap:1rem">
       <div class="acct-grid" id="acct-grid-top">
@@ -312,7 +313,21 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
             <div><span>Trades</span><strong id="acct-stat-trd">0</strong></div>
           </div>
         </div>
-        <div id="acct-pref-card" class="acct-card" style="display:none">
+        <div class="acct-card" id="acct-billing-card" style="display:none">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem;flex-wrap:wrap;margin-bottom:.85rem">
+    <div><div style="font-size:1rem;font-weight:800">Billing &amp; Subscription</div><div class="acct-sub" style="font-size:.8rem;margin-top:.15rem">Current account tier, billing profile &amp; subscription history</div></div>
+    <span id="bill-plan-pill" style="padding:.26rem .68rem;border-radius:999px;font-size:.74rem;font-weight:700;background:rgba(2,132,199,.14);color:#0284c7;border:1px solid rgba(2,132,199,.35)">Free Plan</span>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.65rem;margin-bottom:.9rem">
+    <div class="an-kpi" style="padding:.65rem .8rem;border-radius:.55rem;border:1px solid rgba(148,163,184,.22)"><div class="acct-sub" style="font-size:.72rem">Active Plan</div><div id="bill-plan-name" style="font-size:.94rem;font-weight:800;margin-top:.15rem">Standard (Free)</div></div>
+    <div class="an-kpi" style="padding:.65rem .8rem;border-radius:.55rem;border:1px solid rgba(148,163,184,.22)"><div class="acct-sub" style="font-size:.72rem">Billing Email</div><div id="bill-email" style="font-size:.86rem;font-weight:700;margin-top:.15rem;overflow:hidden;text-overflow:ellipsis">—</div></div>
+    <div class="an-kpi" style="padding:.65rem .8rem;border-radius:.55rem;border:1px solid rgba(148,163,184,.22)"><div class="acct-sub" style="font-size:.72rem">Payment Gateway</div><div id="bill-gw-status" style="font-size:.84rem;font-weight:700;margin-top:.15rem">Early Access · Managed</div></div>
+    <div class="an-kpi" style="padding:.65rem .8rem;border-radius:.55rem;border:1px solid rgba(148,163,184,.22)"><div class="acct-sub" style="font-size:.72rem">Last Plan Update</div><div id="bill-updated" style="font-size:.84rem;font-weight:700;margin-top:.15rem">—</div></div>
+  </div>
+  <div style="font-size:.82rem;font-weight:700;margin-bottom:.4rem">Plan &amp; Billing History</div>
+  <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.79rem"><thead><tr style="border-bottom:1px solid rgba(148,163,184,.22);text-align:left"><th style="padding:.42rem .5rem">Date</th><th style="padding:.42rem .5rem">Event</th><th style="padding:.42rem .5rem">Plan</th><th style="padding:.42rem .5rem">Amount</th><th style="padding:.42rem .5rem">Status</th></tr></thead><tbody id="bill-hist-body"><tr><td colspan="5" class="acct-sub" style="padding:.65rem .5rem">Loading billing history…</td></tr></tbody></table></div>
+</div>
+      <div id="acct-pref-card" class="acct-card" style="display:none">
           <div>
             <h3 style="margin-bottom:0.75rem">Trading Risk &amp; Preferences</h3>
             <label class="acct-lbl" for="acct-ccy-sel">Default Display Currency</label>
@@ -935,7 +950,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
     <div class="tbl-wrap"><table class="cash-tbl"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody id="cash-rows"></tbody></table></div>
   </div>
 </div>
-<script src="/portfolio/app.js?v=20261210h"></script>
+<script src="/portfolio/app.js?v=20261210z10"></script>
   <style>
     #div-modal-bg { display:none; position:fixed; inset:0; background:rgba(2,6,23,0.80); backdrop-filter:blur(4px); z-index:1060; align-items:center; justify-content:center; padding:0.65rem; }
     #div-modal-bg.open { display:flex; }
@@ -967,7 +982,10 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
           <div id="div-modal-title" style="font-size:1.05rem;font-weight:700;line-height:1.28">Dividend Analytics &amp; Peer Benchmark</div>
           <div id="div-modal-sub" class="div-sub-txt" style="margin-top:0.22rem">Income breakdown, historical payouts &amp; side-by-side comparison</div>
         </div>
-        <button type="button" class="del" style="background:#334155;color:#fff;width:auto;min-width:36px;height:36px;padding:0 0.75rem;font-size:0.95rem;flex-shrink:0" onclick="closeDividendModal()">✕</button>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:0.5rem;flex-shrink:0;margin-left:auto">
+          <button type="button" id="div-sync-btn" onclick="syncDueDividendsNow(this)" title="Auto-credit due dividends to Cash Ledger with withholding tax &amp; FX conversion fee transparency" style="height:36px;padding:0 0.85rem;border-radius:0.5rem;border:1px solid rgba(56,189,248,0.35);background:linear-gradient(135deg,#0284c7,#2563eb);color:#ffffff;font-size:0.78rem;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:0.35rem;box-shadow:0 2px 6px rgba(2,132,199,0.28)">⟳ Sync Due Dividends</button>
+          <button type="button" class="del" style="background:#334155;color:#fff;width:auto;min-width:36px;height:36px;padding:0 0.75rem;font-size:0.95rem;flex-shrink:0" onclick="closeDividendModal()">✕</button>
+        </div>
       </div>
       <div class="an-grid" style="margin-top:0">
         <div class="an-box">
