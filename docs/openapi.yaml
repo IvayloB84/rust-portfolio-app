@@ -344,3 +344,47 @@ paths:
           name: currency
           schema: { type: string }
           description: Optional holding currency code (e.g. EUR, GBP) to disambiguate multi-listed European ETPs
+
+  /portfolio/api/pro/portfolio-intel:
+    get:
+      summary: Pro multi-portfolio risk & forward intelligence (90D stress score, 1D/10D 95% VaR, beta, volatility, Wall St. 12M target upside & 90D earnings catalyst exposure)
+      tags: [ProIntelligence]
+      parameters:
+        - in: query
+          name: scope
+          schema: { type: string, enum: [all, single] }
+        - in: query
+          name: portfolio_id
+          schema: { type: integer }
+        - in: query
+          name: base
+          schema: { type: string, enum: [EUR, USD] }
+      responses:
+        "200":
+          description: Multi-portfolio risk, analyst targets & 90D earnings exposure
+        "403":
+          description: Pro plan required
+
+  /portfolio/api/pro/divergence-alerts:
+    get:
+      summary: Pro smart-money vs. retail divergence radar (CFTC COT & Wall St. targets vs. CNN/Crypto Fear & Greed & RSI-14)
+      tags: [ProIntelligence]
+      responses:
+        "200":
+          description: Ranked bullish/bearish smart-money vs. retail divergence signals
+        "403":
+          description: Pro plan required
+
+  /portfolio/api/admin/users/plans:
+    get:
+      summary: List registered users and Pro subscription tiers (Admin only)
+      tags: [Admin]
+      responses:
+        "200":
+          description: User list with plan_tier (free or pro)
+    put:
+      summary: Activate or revoke Pro subscription tier for a user (Admin only)
+      tags: [Admin]
+      responses:
+        "200":
+          description: Updated user plan_tier

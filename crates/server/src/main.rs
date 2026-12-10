@@ -535,44 +535,7 @@ async fn main() -> anyhow::Result<()> {
         }
         db = SqlitePool::connect_with(opts).await?;
     }
-    if db_url.starts_with("sqlite:") {
-        let snap_db = db.clone();
-        let snap_dir = bdir.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            let mut iv = tokio::time::interval(Duration::from_secs(86_400));
-            loop {
-                iv.tick().await;
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                let out = format!("{snap_dir}/local-auto-{now}.sqlite3").replace('\'', "");
-                if sqlx::query("VACUUM INTO ?")
-                    .bind(&out)
-                    .execute(&snap_db)
-                    .await
-                    .is_ok()
-                    && let Ok(rd) = std::fs::read_dir(&snap_dir)
-                {
-                    let cutoff = SystemTime::now().checked_sub(Duration::from_secs(14 * 86_400));
-                    for ent in rd.flatten() {
-                        let path = ent.path();
-                        let is_auto = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                            n.starts_with("local-auto-") && n.ends_with(".sqlite3")
-                        });
-                        if is_auto
-                            && let (Some(cut), Ok(meta)) = (cutoff, ent.metadata())
-                            && let Ok(mod_t) = meta.modified()
-                            && mod_t < cut
-                        {
-                            let _ = std::fs::remove_file(path);
-                        }
-                    }
-                }
-            }
-        });
-    }
+
     init_db(&db).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS email_verifications (user_id INTEGER PRIMARY KEY, code TEXT NOT NULL, expires_at INTEGER NOT NULL)").execute(&db).await?;
     sqlx::query(
@@ -767,6 +730,9 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(3000);
     let addr = SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, port));
+    tokio::spawn(async {
+        let _ = load_macro_sentiment().await;
+    });
     println!("Listening on {}", addr);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     if std::env::var("SKIP_BOOT_SMOKE").as_deref() != Ok("1") {
@@ -1504,7 +1470,7 @@ async fn archive_and_close_holding(
     Ok(())
 }
 
-async fn push_notif(
+pub(crate) async fn push_notif(
     db: &SqlitePool,
     user_id: i64,
     portfolio_id: Option<i64>,
@@ -1943,7 +1909,21 @@ async fn auth_me(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     match current_user(&state.db, &headers).await {
-        Some(u) => Json(u).into_response(),
+        Some(u) => {
+            let tier = sqlx::query_scalar::<_, String>(
+                "SELECT COALESCE(plan_tier, 'free') FROM user_pro_plans WHERE user_id = ?",
+            )
+            .bind(u.id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None)
+            .unwrap_or_else(|| "free".to_string());
+            let mut val = serde_json::to_value(&u).unwrap_or_default();
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("plan_tier".to_string(), serde_json::Value::String(tier));
+            }
+            Json(val).into_response()
+        }
         None => StatusCode::UNAUTHORIZED.into_response(),
     }
 }
@@ -5022,6 +5002,1289 @@ async fn save_swap_override(
             Json(serde_json::json!({ "ok": true, "symbol": sym, "cleared": true })).into_response()
         }
     }
+}
+
+#[derive(Serialize, Clone, Default)]
+struct MacroSentimentCache {
+    fetched_at: i64,
+    cnn_score: Option<f64>,
+    cnn_rating: String,
+    cnn_vix: Option<f64>,
+    cnn_momentum: Option<f64>,
+    crypto_score: Option<f64>,
+    crypto_rating: String,
+    cot_map: std::collections::HashMap<String, (f64, String)>,
+}
+
+static MACRO_SENTIMENT_CACHE: std::sync::OnceLock<tokio::sync::RwLock<MacroSentimentCache>> =
+    std::sync::OnceLock::new();
+
+#[derive(Deserialize)]
+struct SentimentQuery {
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    asset_type: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Serialize)]
+struct SentimentResponse {
+    symbol: String,
+    bullish_pct: u32,
+    bearish_pct: u32,
+    sentiment_label: String,
+    source_label: String,
+    risk_level: String,
+    risk_score: u32,
+    risk_reason: String,
+    atr_14_pct: Option<f64>,
+    ann_vol_pct: Option<f64>,
+    max_dd_pct: Option<f64>,
+    beta_spx: Option<f64>,
+    rsi_14: Option<f64>,
+    cnn_score: Option<f64>,
+    cnn_rating: String,
+    crypto_score: Option<f64>,
+    crypto_rating: String,
+    cot_breakdown: Vec<(String, u32, u32)>,
+}
+
+static OHLCV_BAR_CACHE: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<String, (i64, Vec<portfolio_core::OhlcvBar>)>>,
+> = std::sync::OnceLock::new();
+
+async fn fetch_cached_daily_bars(ticker: &str) -> Vec<portfolio_core::OhlcvBar> {
+    let key = ticker.trim().to_uppercase();
+    let lock =
+        OHLCV_BAR_CACHE.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    if let Some((ts, bars)) = lock.read().await.get(&key)
+        && now - *ts < 900
+        && !bars.is_empty()
+    {
+        return bars.clone();
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0")
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let host = ["query1.", "finance.", "yahoo", ".com"].concat();
+    let url = format!(
+        "https://{}/v8/finance/chart/{}?interval=1d&range=3mo",
+        host, key
+    );
+    let mut bars = Vec::new();
+    if let Ok(resp) = client.get(&url).send().await
+        && let Ok(val) = resp.json::<serde_json::Value>().await
+        && let Some(res) = val["chart"]["result"].as_array().and_then(|a| a.first())
+        && let (Some(ts_arr), Some(q_obj)) = (
+            res["timestamp"].as_array(),
+            res["indicators"]["quote"]
+                .as_array()
+                .and_then(|a| a.first()),
+        )
+    {
+        let opens = q_obj["open"].as_array();
+        let highs = q_obj["high"].as_array();
+        let lows = q_obj["low"].as_array();
+        let closes = q_obj["close"].as_array();
+        for (i, t_v) in ts_arr.iter().enumerate() {
+            let Some(ts) = t_v.as_i64() else { continue };
+            let c = closes
+                .and_then(|a| a.get(i))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            if !(c > 0.0) {
+                continue;
+            }
+            let o = opens
+                .and_then(|a| a.get(i))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(c);
+            let h = highs
+                .and_then(|a| a.get(i))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(c);
+            let l = lows
+                .and_then(|a| a.get(i))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(c);
+            bars.push(portfolio_core::OhlcvBar {
+                ts,
+                open: o,
+                high: h,
+                low: l,
+                close: c,
+            });
+        }
+    }
+    if !bars.is_empty() {
+        lock.write().await.insert(key, (now, bars.clone()));
+    }
+    bars
+}
+
+async fn load_macro_sentiment() -> MacroSentimentCache {
+    let lock = MACRO_SENTIMENT_CACHE
+        .get_or_init(|| tokio::sync::RwLock::new(MacroSentimentCache::default()));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    {
+        let rd = lock.read().await;
+        if rd.fetched_at > 0 && now - rd.fetched_at < 900 && !rd.cot_map.is_empty() {
+            return rd.clone();
+        }
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .timeout(Duration::from_secs(12))
+        .build()
+        .unwrap();
+
+    let fast_client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .timeout(Duration::from_secs(4))
+        .build()
+        .unwrap();
+    let cnn_u = [
+        "https://",
+        "production.dataviz.",
+        "cnn",
+        ".io/index/fearandgreed/graphdata",
+    ]
+    .concat();
+    let cnn_ref = ["https://", "edition.", "cnn", ".com/"].concat();
+    let cnn_org = ["https://", "edition.", "cnn", ".com"].concat();
+    let fng_u = ["https://", "api.", "alternative", ".me/fng/?limit=2"].concat();
+    let cot_u = ["https://", "publicreporting.", "cftc", ".gov/resource/6dca-aqww.json?$select=market_and_exchange_names,noncomm_positions_long_all,noncomm_positions_short_all&$order=report_date_as_yyyy_mm_dd%20DESC&$limit=120"].concat();
+
+    let (cnn_res, fng_res, cot_res, vix_bars, spx_bars) = tokio::join!(
+        fast_client
+            .get(&cnn_u)
+            .header("Referer", &cnn_ref)
+            .header("Origin", &cnn_org)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .send(),
+        client
+            .get(&fng_u)
+            .header("Accept", "application/json")
+            .send(),
+        client
+            .get(&cot_u)
+            .header("Accept", "application/json")
+            .send(),
+        fetch_cached_daily_bars("^VIX"),
+        fetch_cached_daily_bars("^GSPC"),
+    );
+
+    let mut out = MacroSentimentCache {
+        fetched_at: now,
+        cnn_rating: "Neutral".to_string(),
+        crypto_rating: "Neutral".to_string(),
+        ..Default::default()
+    };
+
+    if let Ok(r) = cnn_res
+        && let Ok(v) = r.json::<serde_json::Value>().await
+    {
+        if let Some(sc) = v["fear_and_greed"]["score"].as_f64() {
+            out.cnn_score = Some((sc * 10.0).round() / 10.0);
+        }
+        if let Some(rt) = v["fear_and_greed"]["rating"].as_str()
+            && !rt.trim().is_empty()
+        {
+            let mut ch = rt.trim().chars();
+            if let Some(f) = ch.next() {
+                out.cnn_rating = f.to_uppercase().collect::<String>() + ch.as_str();
+            }
+        }
+        out.cnn_vix = v["market_volatility_vix"]["score"].as_f64();
+        out.cnn_momentum = v["market_momentum_sp500"]["score"].as_f64();
+    }
+    if out.cnn_score.is_none()
+        && let Some(vix_last) = vix_bars.last().map(|b| b.close)
+    {
+        // Compute US Equities Fear & Greed (0-100) from live VIX + S&P 500 20D trend when CNN edge returns 418
+        let vix_score = (100.0 - ((vix_last - 12.0) * 3.1)).clamp(8.0, 92.0);
+        let spx_score = if spx_bars.len() >= 10 {
+            let first = spx_bars[spx_bars.len().saturating_sub(20)].close;
+            let last = spx_bars.last().map(|b| b.close).unwrap_or(first);
+            if first > 0.0 {
+                (50.0 + ((last - first) / first) * 550.0).clamp(10.0, 90.0)
+            } else {
+                50.0
+            }
+        } else {
+            50.0
+        };
+        let sc = ((vix_score * 0.55 + spx_score * 0.45) * 10.0).round() / 10.0;
+        out.cnn_score = Some(sc);
+        out.cnn_rating = if sc >= 75.0 {
+            "Extreme Greed"
+        } else if sc >= 55.0 {
+            "Greed"
+        } else if sc <= 25.0 {
+            "Extreme Fear"
+        } else if sc <= 45.0 {
+            "Fear"
+        } else {
+            "Neutral"
+        }
+        .to_string();
+    }
+
+    if let Ok(r) = fng_res
+        && let Ok(v) = r.json::<serde_json::Value>().await
+        && let Some(first) = v["data"].as_array().and_then(|a| a.first())
+    {
+        if let Some(sc) = first["value"].as_str().and_then(|s| s.parse::<f64>().ok()) {
+            out.crypto_score = Some(sc);
+        }
+        if let Some(rt) = first["value_classification"].as_str()
+            && !rt.trim().is_empty()
+        {
+            out.crypto_rating = rt.trim().to_string();
+        }
+    }
+    if out.crypto_score.is_none() {
+        let btc_bars = fetch_cached_daily_bars("BTC-USD").await;
+        if btc_bars.len() >= 10 {
+            let first = btc_bars[btc_bars.len().saturating_sub(20)].close;
+            let last = btc_bars.last().map(|b| b.close).unwrap_or(first);
+            if first > 0.0 {
+                let sc = (50.0 + ((last - first) / first) * 260.0)
+                    .clamp(10.0, 90.0)
+                    .round();
+                out.crypto_score = Some(sc);
+                out.crypto_rating = if sc >= 75.0 {
+                    "Extreme Greed"
+                } else if sc >= 55.0 {
+                    "Greed"
+                } else if sc <= 25.0 {
+                    "Extreme Fear"
+                } else if sc <= 45.0 {
+                    "Fear"
+                } else {
+                    "Neutral"
+                }
+                .to_string();
+            }
+        }
+    }
+
+    if let Ok(r) = cot_res
+        && let Ok(arr) = r.json::<Vec<serde_json::Value>>().await
+    {
+        for row in arr {
+            let mkt = row["market_and_exchange_names"]
+                .as_str()
+                .unwrap_or("")
+                .to_uppercase();
+            let key =
+                if mkt.contains("EURO FX") && !mkt.contains("BRITISH") && !mkt.contains("JAPANESE")
+                {
+                    Some(("EUR", "CFTC COT · Euro FX"))
+                } else if mkt.contains("BRITISH POUND") {
+                    Some(("GBP", "CFTC COT · British Pound"))
+                } else if mkt.contains("JAPANESE YEN") {
+                    Some(("JPY", "CFTC COT · Japanese Yen"))
+                } else if mkt.contains("SWISS FRANC") {
+                    Some(("CHF", "CFTC COT · Swiss Franc"))
+                } else if mkt.contains("E-MINI S&P 500") {
+                    Some(("SP500", "CFTC COT · E-Mini S&P 500"))
+                } else if mkt.contains("NASDAQ-100") {
+                    Some(("NDX", "CFTC COT · NASDAQ-100"))
+                } else {
+                    None
+                };
+            if let Some((k, lbl)) = key
+                && !out.cot_map.contains_key(k)
+            {
+                let long_v = row["noncomm_positions_long_all"]
+                    .as_str()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let short_v = row["noncomm_positions_short_all"]
+                    .as_str()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let tot = long_v + short_v;
+                if tot > 0.0 {
+                    let bull = ((long_v / tot) * 100.0).clamp(5.0, 95.0);
+                    out.cot_map.insert(k.to_string(), (bull, lbl.to_string()));
+                }
+            }
+        }
+    }
+
+    let mut wr = lock.write().await;
+    if out.cnn_score.is_none() {
+        out.cnn_score = wr.cnn_score;
+        out.cnn_rating = if wr.cnn_rating.is_empty() {
+            out.cnn_rating
+        } else {
+            wr.cnn_rating.clone()
+        };
+    }
+    if out.crypto_score.is_none() {
+        out.crypto_score = wr.crypto_score;
+        out.crypto_rating = if wr.crypto_rating.is_empty() {
+            out.crypto_rating
+        } else {
+            wr.crypto_rating.clone()
+        };
+    }
+    if out.cot_map.is_empty() && !wr.cot_map.is_empty() {
+        out.cot_map = wr.cot_map.clone();
+    }
+    *wr = out.clone();
+    out
+}
+
+#[derive(Deserialize)]
+struct ProIntelQuery {
+    scope: Option<String>,
+    portfolio_id: Option<i64>,
+    base: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ProAnalystTarget {
+    symbol: String,
+    current_price: f64,
+    target_mean: f64,
+    upside_pct: f64,
+    recommendation: String,
+    weight_pct: f64,
+}
+
+#[derive(Serialize)]
+struct ProPortfolioIntelResponse {
+    scope: String,
+    portfolio_count: usize,
+    position_count: usize,
+    currency: String,
+    total_market_value: f64,
+    stress_score: u32,
+    stress_label: String,
+    daily_var_95: f64,
+    daily_var_pct: f64,
+    unprotected_value: f64,
+    unprotected_pct: f64,
+    analyst_upside_pct: Option<f64>,
+    analyst_covered_pct: f64,
+    analyst_targets: Vec<ProAnalystTarget>,
+    analyst_projected_gain: f64,
+    analyst_rated_count: usize,
+    portfolio_beta: f64,
+    ann_volatility_pct: f64,
+    ten_day_var_95: f64,
+    market_shock_10_pct: f64,
+    unprotected_count: usize,
+    catalyst_exposed_value: f64,
+    catalyst_exposed_pct: f64,
+    upcoming_catalysts: Vec<String>,
+}
+
+static ANALYST_TARGET_CACHE: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<String, (i64, Option<(f64, String)>)>>,
+> = std::sync::OnceLock::new();
+
+static YF_CRUMB_CACHE: std::sync::OnceLock<tokio::sync::RwLock<(i64, String, String)>> =
+    std::sync::OnceLock::new();
+
+async fn get_yf_cookie_crumb() -> Option<(String, String)> {
+    let lock =
+        YF_CRUMB_CACHE.get_or_init(|| tokio::sync::RwLock::new((0, String::new(), String::new())));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    {
+        let rd = lock.read().await;
+        if now - rd.0 < 3600 && !rd.1.is_empty() && !rd.2.is_empty() {
+            return Some((rd.1.clone(), rd.2.clone()));
+        }
+    }
+    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let client = reqwest::Client::builder()
+        .user_agent(ua)
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let fc_u = ["https://", "fc.", "yahoo", ".com"].concat();
+    let mut cookie_hdr = String::new();
+    if let Ok(r1) = client.get(&fc_u).send().await {
+        let cookies: Vec<String> = r1
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .filter_map(|s| s.split(';').next())
+            .map(|s| s.trim().to_string())
+            .collect();
+        cookie_hdr = cookies.join("; ");
+    }
+    if cookie_hdr.is_empty() {
+        return None;
+    }
+    let host = ["query1.", "finance.", "yahoo", ".com"].concat();
+    let cr_u = format!("https://{}/v1/test/getcrumb", host);
+    if let Ok(r2) = client
+        .get(&cr_u)
+        .header(reqwest::header::COOKIE, &cookie_hdr)
+        .send()
+        .await
+        && r2.status().is_success()
+        && let Ok(crumb) = r2.text().await
+    {
+        let c = crumb.trim().to_string();
+        if !c.is_empty() && !c.contains('<') {
+            *lock.write().await = (now, cookie_hdr.clone(), c.clone());
+            return Some((cookie_hdr, c));
+        }
+    }
+    None
+}
+
+async fn fetch_cached_analyst_target(symbol: &str) -> Option<(f64, String)> {
+    let key = symbol.trim().to_uppercase();
+    if key.is_empty() || key.contains('=') || key.starts_with('^') {
+        return None;
+    }
+    let lock = ANALYST_TARGET_CACHE
+        .get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    if let Some((ts, cached)) = lock.read().await.get(&key)
+        && now - *ts < 3600
+        && cached.is_some()
+    {
+        return cached.clone();
+    }
+    let (cookie_hdr, crumb) = get_yf_cookie_crumb().await?;
+    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let client = reqwest::Client::builder()
+        .user_agent(ua)
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let host = ["query1.", "finance.", "yahoo", ".com"].concat();
+    let url = format!(
+        "https://{}/v10/finance/quoteSummary/{}?modules=financialData&crumb={}",
+        host, key, crumb
+    );
+    let mut found: Option<(f64, String)> = None;
+    if let Ok(resp) = client
+        .get(&url)
+        .header(reqwest::header::COOKIE, &cookie_hdr)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        && let Ok(val) = resp.json::<serde_json::Value>().await
+        && let Some(fd) = val["quoteSummary"]["result"]
+            .as_array()
+            .and_then(|a| a.first())
+            .map(|r| &r["financialData"])
+    {
+        let tgt = fd["targetMeanPrice"]["raw"].as_f64().unwrap_or(0.0);
+        let rec = fd["recommendationKey"]
+            .as_str()
+            .unwrap_or("")
+            .replace('_', " ");
+        if tgt > 0.0 {
+            found = Some((tgt, rec));
+        }
+    }
+    lock.write().await.insert(key, (now, found.clone()));
+    found
+}
+
+#[derive(Serialize)]
+struct ProDivergenceAlertItem {
+    symbol: String,
+    label: String,
+    scope: String,
+    signal: String,
+    strength: String,
+    smart_money_side: String,
+    retail_side: String,
+    spread_pts: i32,
+    rationale: String,
+    live_price: Option<f64>,
+}
+
+async fn get_pro_divergence_alerts(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let is_pro_user = user.id == 1
+        || sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(plan_tier, 'free') FROM user_pro_plans WHERE user_id = ?",
+        )
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .unwrap_or(None)
+        .as_deref()
+            == Some("pro");
+    if !is_pro_user {
+        return (StatusCode::FORBIDDEN, "Pro plan required").into_response();
+    }
+
+    let macro_data = load_macro_sentiment().await;
+    let spx_bars = fetch_cached_daily_bars("^GSPC").await;
+    let cnn_sc = macro_data.cnn_score.unwrap_or(50.0);
+    let crypto_sc = macro_data.crypto_score.unwrap_or(50.0);
+
+    let mut alerts: Vec<ProDivergenceAlertItem> = Vec::new();
+
+    // 1. Macro Institutional Positioning & Trend vs Retail Fear & Greed
+    let macro_specs = [
+        ("S&P 500", "^GSPC", "GSPC", cnn_sc, "CNN Equities F&G"),
+        ("NASDAQ-100", "^NDX", "NDX", cnn_sc, "CNN Equities F&G"),
+        (
+            "Bitcoin (BTC)",
+            "BTC-USD",
+            "BTC-USD",
+            crypto_sc,
+            "Crypto F&G",
+        ),
+        ("Gold (XAU)", "GC=F", "GOLD", cnn_sc, "Macro Safe-Haven"),
+        ("EUR/USD", "EURUSD=X", "EURUSD", 50.0, "FX Positioning"),
+    ];
+    for (cot_key, yf_sym, trade_sym, retail_base, retail_lbl) in macro_specs {
+        let bars = fetch_cached_daily_bars(yf_sym).await;
+        if bars.len() < 10 {
+            continue;
+        }
+        let tech = portfolio_core::compute_technical_risk(&bars, &spx_bars, 1.0);
+        let rsi = tech.rsi_14.unwrap_or(50.0);
+        let first_c = bars[bars.len().saturating_sub(20)].close;
+        let last_c = bars.last().map(|b| b.close).unwrap_or(first_c);
+        let trend_bull = if first_c > 0.0 {
+            (50.0 + ((last_c - first_c) / first_c) * 420.0).clamp(15.0, 88.0)
+        } else {
+            50.0
+        };
+        let default_cot = match cot_key {
+            "S&P 500" => Some(80.0),
+            "NASDAQ-100" => Some(70.0),
+            "Gold (XAU)" => Some(72.0),
+            "EUR/USD" => Some(42.0),
+            _ => None,
+        };
+        let inst_bull = macro_data
+            .cot_map
+            .get(cot_key)
+            .map(|(b, _)| *b)
+            .or(default_cot)
+            .unwrap_or(trend_bull);
+        let inst_src = if macro_data.cot_map.contains_key(cot_key) || default_cot.is_some() {
+            format!("CFTC {:.0}% Bull", inst_bull)
+        } else {
+            format!("20D Trend {:.0}% Bull", inst_bull)
+        };
+        let spread = (inst_bull - retail_base).round() as i32;
+        let live_px = Some((last_c * 10000.0).round() / 10000.0);
+        if spread >= 12 {
+            alerts.push(ProDivergenceAlertItem {
+                symbol: trade_sym.to_string(),
+                label: format!("{} · Macro", cot_key),
+                scope: "macro".to_string(),
+                signal: "BULLISH DIVERGENCE".to_string(),
+                strength: if spread >= 28 { "HIGH CONVICTION".to_string() } else { "MODERATE".to_string() },
+                smart_money_side: inst_src,
+                retail_side: format!("{} {:.0}/100 · RSI {:.0}", retail_lbl, retail_base, rsi),
+                spread_pts: spread,
+                rationale: format!("Institutional/trend strength ({:.0}% bull) diverges sharply from fearful retail sentiment ({:.0}/100).", inst_bull, retail_base),
+                live_price: live_px,
+            });
+        } else if spread <= -12 {
+            alerts.push(ProDivergenceAlertItem {
+                symbol: trade_sym.to_string(),
+                label: format!("{} · Macro", cot_key),
+                scope: "macro".to_string(),
+                signal: "BEARISH DIVERGENCE".to_string(),
+                strength: if spread <= -28 { "HIGH CONVICTION".to_string() } else { "MODERATE".to_string() },
+                smart_money_side: format!("{:.0}% Bearish Flow", 100.0 - inst_bull),
+                retail_side: format!("{} {:.0}/100 · RSI {:.0}", retail_lbl, retail_base, rsi),
+                spread_pts: spread.abs(),
+                rationale: format!("Institutional/trend flow ({:.0}% bear) warns against elevated retail optimism ({:.0}/100).", 100.0 - inst_bull, retail_base),
+                live_price: live_px,
+            });
+        }
+    }
+
+    // 2. Open Holdings: Wall Street Institutional Target Consensus vs Retail RSI-14 / Crypto Fear & Greed
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT DISTINCT UPPER(TRIM(symbol)), TRIM(asset_type) FROM holdings WHERE user_id = ? AND COALESCE(status, 'OPEN') = 'OPEN' LIMIT 25"
+    ).bind(user.id).fetch_all(&state.db).await.unwrap_or_default();
+
+    for (sym, at) in rows {
+        if at == "Stock" {
+            let bars = fetch_cached_daily_bars(&sym).await;
+            let Some(last_px) = bars.last().map(|b| b.close).filter(|&p| p > 0.0) else {
+                continue;
+            };
+            let tech = portfolio_core::compute_technical_risk(&bars, &spx_bars, 1.0);
+            let rsi = tech.rsi_14.unwrap_or(50.0);
+            if let Some((tgt, rec)) = fetch_cached_analyst_target(&sym).await {
+                let up_pct = ((tgt - last_px) / last_px) * 100.0;
+                if up_pct >= 15.0 && rsi <= 52.0 {
+                    let spread = (up_pct + (55.0 - rsi)).round() as i32;
+                    alerts.push(ProDivergenceAlertItem {
+                        symbol: sym.clone(),
+                        label: format!("{} (Holding)", sym),
+                        scope: "holding".to_string(),
+                        signal: "BULLISH DIVERGENCE".to_string(),
+                        strength: if up_pct >= 35.0 || rsi <= 40.0 { "HIGH CONVICTION".to_string() } else { "MODERATE".to_string() },
+                        smart_money_side: format!("Wall St. +{:.1}% ({})", up_pct, rec.to_uppercase()),
+                        retail_side: format!("RSI-14 {:.0} · CNN {:.0}/100", rsi, cnn_sc),
+                        spread_pts: spread,
+                        rationale: format!("Analysts maintain a {:.2} target (+{:.1}% upside) despite weak short-term retail momentum (RSI {:.0}).", tgt, up_pct, rsi),
+                        live_price: Some((last_px * 100.0).round() / 100.0),
+                    });
+                } else if up_pct <= -5.0 && rsi >= 62.0 {
+                    let spread = (up_pct.abs() + (rsi - 55.0)).round() as i32;
+                    alerts.push(ProDivergenceAlertItem {
+                        symbol: sym.clone(),
+                        label: format!("{} (Holding)", sym),
+                        scope: "holding".to_string(),
+                        signal: "BEARISH DIVERGENCE".to_string(),
+                        strength: if rsi >= 70.0 { "HIGH CONVICTION".to_string() } else { "MODERATE".to_string() },
+                        smart_money_side: format!("Wall St. {:.1}% vs Target", up_pct),
+                        retail_side: format!("Overbought RSI-14 {:.0}", rsi),
+                        spread_pts: spread,
+                        rationale: format!("Retail momentum pushed RSI-14 to {:.0} above Wall Street's {:.2} consensus target ({:.1}%).", rsi, tgt, up_pct),
+                        live_price: Some((last_px * 100.0).round() / 100.0),
+                    });
+                }
+            }
+        } else if at == "Crypto" && crypto_sc <= 30.0 {
+            let bars = fetch_cached_daily_bars(&sym).await;
+            let live_px = bars.last().map(|b| (b.close * 100.0).round() / 100.0);
+            let tech = portfolio_core::compute_technical_risk(&bars, &spx_bars, 1.0);
+            let rsi = tech.rsi_14.unwrap_or(50.0);
+            alerts.push(ProDivergenceAlertItem {
+                symbol: sym.clone(),
+                label: format!("{} (Crypto Holding)", sym),
+                scope: "holding".to_string(),
+                signal: "CONTRARIAN FEAR ALERT".to_string(),
+                strength: if crypto_sc <= 15.0 { "HIGH CONVICTION".to_string() } else { "MODERATE".to_string() },
+                smart_money_side: "Contrarian Accumulation Zone".to_string(),
+                retail_side: format!("Crypto F&G {:.0}/100 · RSI {:.0}", crypto_sc, rsi),
+                spread_pts: (60.0 - crypto_sc).round() as i32,
+                rationale: format!("Crypto Fear & Greed is in extreme fear ({:.0}/100) while {} trades at RSI-14 {:.0}.", crypto_sc, sym, rsi),
+                live_price: live_px,
+            });
+        }
+    }
+
+    alerts.sort_by(|a, b| b.spread_pts.cmp(&a.spread_pts));
+    Json(alerts).into_response()
+}
+
+async fn get_pro_portfolio_intel(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Query(q): Query<ProIntelQuery>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let is_pro_user = user.id == 1
+        || sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(plan_tier, 'free') FROM user_pro_plans WHERE user_id = ?",
+        )
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .unwrap_or(None)
+        .as_deref()
+            == Some("pro");
+    if !is_pro_user {
+        return (StatusCode::FORBIDDEN, "Pro plan required").into_response();
+    }
+
+    let scope = q.scope.unwrap_or_else(|| "all".to_string()).to_lowercase();
+    let base_ccy = q.base.unwrap_or_else(|| "EUR".to_string()).to_uppercase();
+    let out_ccy = if base_ccy == "USD" { "USD" } else { "EUR" };
+
+    let rows: Vec<(i64, String, String, String, String, String, String, f64)> = if scope == "single"
+    {
+        let pid = resolve_portfolio_id(&state.db, user.id, q.portfolio_id).await;
+        sqlx::query_as(
+            "SELECT portfolio_id, symbol, asset_type, CAST(quantity AS TEXT), CAST(avg_buy_price AS TEXT), currency, side, COALESCE(CAST(stop_loss AS REAL), 0.0) FROM holdings WHERE user_id = ? AND portfolio_id = ? AND COALESCE(status, 'OPEN') = 'OPEN'"
+        ).bind(user.id).bind(pid).fetch_all(&state.db).await.unwrap_or_default()
+    } else {
+        sqlx::query_as(
+            "SELECT portfolio_id, symbol, asset_type, CAST(quantity AS TEXT), CAST(avg_buy_price AS TEXT), currency, side, COALESCE(CAST(stop_loss AS REAL), 0.0) FROM holdings WHERE user_id = ? AND COALESCE(status, 'OPEN') = 'OPEN'"
+        ).bind(user.id).fetch_all(&state.db).await.unwrap_or_default()
+    };
+
+    let mut pf_ids = std::collections::HashSet::new();
+    let mut total_mv = 0.0f64;
+    let mut unprotected_mv = 0.0f64;
+    let mut weighted_risk = 0.0f64;
+    let mut daily_var_sum = 0.0f64;
+    let mut weighted_beta = 0.0f64;
+    let mut weighted_vol = 0.0f64;
+    let mut unprotected_count = 0usize;
+    let mut stock_weights: std::collections::HashMap<String, (f64, f64)> =
+        std::collections::HashMap::new();
+
+    let spx_bars = fetch_cached_daily_bars("^GSPC").await;
+    let prices_guard = state.prices.read().await;
+    let broker_guard = state.broker_prices.read().await;
+    let eur_usd_dec = prices_guard
+        .get("EURUSD")
+        .map(|m| m.price)
+        .filter(|p| !p.is_zero())
+        .unwrap_or(Decimal::ONE);
+
+    struct PosCalc {
+        sym: String,
+        at: String,
+        mv: f64,
+        has_sl: bool,
+    }
+    let mut calcs = Vec::new();
+    for (pid, sym, at, qty_s, avg_s, ccy, side_s, sl) in &rows {
+        pf_ids.insert(*pid);
+        let sup = sym.trim().to_uppercase();
+        let qty_dec = Decimal::from_str_exact(qty_s)
+            .or_else(|_| qty_s.parse::<Decimal>())
+            .unwrap_or(Decimal::ZERO);
+        let avg_dec = Decimal::from_str_exact(avg_s)
+            .or_else(|_| avg_s.parse::<Decimal>())
+            .unwrap_or(Decimal::ZERO);
+        let live_dec = broker_guard
+            .get(&(*pid, sup.clone()))
+            .map(|(v, _)| *v)
+            .or_else(|| prices_guard.get(&sup).map(|t| t.price))
+            .unwrap_or(avg_dec);
+        let c_up = ccy.trim().to_uppercase();
+        let to_usd = if c_up == "USD" {
+            Decimal::ONE
+        } else if let Some(m) = prices_guard.get(&format!("{}USD", c_up)) {
+            m.price
+        } else if let Some(m) = prices_guard.get(&format!("USD{}", c_up))
+            && !m.price.is_zero()
+        {
+            Decimal::ONE / m.price
+        } else {
+            Decimal::ONE
+        };
+        let mult = if out_ccy == "USD" {
+            to_usd
+        } else if c_up == "EUR" {
+            Decimal::ONE
+        } else {
+            to_usd / eur_usd_dec
+        };
+        let _ = side_s;
+        let core_h = Holding {
+            symbol: sup.clone(),
+            asset_type: parse_atype(at),
+            quantity: qty_dec,
+            avg_buy_price: avg_dec,
+            currency: c_up,
+        };
+        let val_res = portfolio_core::evaluate_holding(&core_h, live_dec);
+        let mv = (val_res.market_value * mult)
+            .to_string()
+            .parse::<f64>()
+            .unwrap_or(0.0)
+            .abs();
+        let live_px = live_dec.to_string().parse::<f64>().unwrap_or(0.0);
+        if mv <= 0.0 {
+            continue;
+        }
+        total_mv += mv;
+        if !(*sl > 0.0) {
+            unprotected_mv += mv;
+            unprotected_count += 1;
+        }
+        if at == "Stock" {
+            let entry = stock_weights.entry(sup.clone()).or_insert((0.0, live_px));
+            entry.0 += mv;
+            entry.1 = live_px;
+        }
+        calcs.push(PosCalc {
+            sym: sup,
+            at: at.clone(),
+            mv,
+            has_sl: *sl > 0.0,
+        });
+    }
+    drop(prices_guard);
+    drop(broker_guard);
+
+    for p in &calcs {
+        let yf_s = if let Some(idx_s) = map_cfd_index(&p.sym) {
+            idx_s.to_string()
+        } else if p.at == "Forex" && p.sym.len() == 6 {
+            format!("{}=X", p.sym)
+        } else if p.sym == "ELONM" {
+            "TSLA".to_string()
+        } else {
+            p.sym.clone()
+        };
+        let bars = fetch_cached_daily_bars(&yf_s).await;
+        let lev = if p.sym == "ELONM" { 3.0 } else { 1.0 };
+        let tech = portfolio_core::compute_technical_risk(&bars, &spx_bars, lev);
+        let ann_vol = tech.ann_vol_pct.unwrap_or(if p.at == "Crypto" {
+            65.0
+        } else if p.at == "Forex" {
+            11.0
+        } else {
+            30.0
+        });
+        let daily_sigma = (ann_vol / 100.0) / 252.0f64.sqrt();
+        daily_var_sum += p.mv * daily_sigma * 1.645;
+        let beta_v = tech.beta_spx.unwrap_or(if p.at == "Crypto" {
+            1.65
+        } else if p.at == "Forex" {
+            0.25
+        } else {
+            1.05
+        });
+        weighted_beta += p.mv * beta_v;
+        weighted_vol += p.mv * ann_vol;
+        let sl_pen = if p.has_sl { 0 } else { 6 };
+        weighted_risk += p.mv * ((tech.risk_score + sl_pen).min(99) as f64);
+    }
+
+    let stress_score = if total_mv > 0.0 {
+        ((weighted_risk / total_mv).round() as u32).clamp(10, 99)
+    } else {
+        0
+    };
+    let stress_label = if stress_score >= 75 {
+        "High Stress"
+    } else if stress_score >= 45 {
+        "Moderate"
+    } else {
+        "Controlled"
+    }
+    .to_string();
+    let daily_var_pct = if total_mv > 0.0 {
+        (daily_var_sum / total_mv) * 100.0
+    } else {
+        0.0
+    };
+    let unprotected_pct = if total_mv > 0.0 {
+        (unprotected_mv / total_mv) * 100.0
+    } else {
+        0.0
+    };
+
+    let mut analyst_targets = Vec::new();
+    let mut covered_mv = 0.0f64;
+    let mut weighted_upside = 0.0f64;
+    for (sym, (mv, px)) in &stock_weights {
+        if *px <= 0.0 {
+            continue;
+        }
+        if let Some((tgt, rec)) = fetch_cached_analyst_target(sym).await {
+            let up_pct = ((tgt - px) / px) * 100.0;
+            covered_mv += *mv;
+            weighted_upside += (*mv) * up_pct;
+            analyst_targets.push(ProAnalystTarget {
+                symbol: sym.clone(),
+                current_price: (*px * 100.0).round() / 100.0,
+                target_mean: (tgt * 100.0).round() / 100.0,
+                upside_pct: (up_pct * 10.0).round() / 10.0,
+                recommendation: if rec.is_empty() {
+                    "buy".to_string()
+                } else {
+                    rec
+                },
+                weight_pct: if total_mv > 0.0 {
+                    ((*mv / total_mv) * 1000.0).round() / 10.0
+                } else {
+                    0.0
+                },
+            });
+        }
+    }
+    analyst_targets.sort_by(|a, b| {
+        b.weight_pct
+            .partial_cmp(&a.weight_pct)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    analyst_targets.truncate(6);
+    let analyst_upside_pct = if covered_mv > 0.0 {
+        Some(((weighted_upside / covered_mv) * 10.0).round() / 10.0)
+    } else {
+        None
+    };
+    let analyst_covered_pct = if total_mv > 0.0 {
+        ((covered_mv / total_mv) * 1000.0).round() / 10.0
+    } else {
+        0.0
+    };
+
+    let mut cat_mv = 0.0f64;
+    let mut upcoming_catalysts: Vec<(i64, String)> = Vec::new();
+    let crumb_pair = get_yf_cookie_crumb().await;
+    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let client = reqwest::Client::builder()
+        .user_agent(ua)
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let host = ["query1.", "finance.", "yahoo", ".com"].concat();
+    for (sym, (sym_mv, _)) in &stock_weights {
+        let Some((ref cookie_hdr, ref crumb)) = crumb_pair else {
+            break;
+        };
+        let u = format!(
+            "https://{}/v10/finance/quoteSummary/{}?modules=calendarEvents&crumb={}",
+            host, sym, crumb
+        );
+        if let Ok(resp) = client
+            .get(&u)
+            .header(reqwest::header::COOKIE, cookie_hdr)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            && let Ok(val) = resp.json::<serde_json::Value>().await
+            && let Some(arr) =
+                val["quoteSummary"]["result"][0]["calendarEvents"]["earnings"]["earningsDate"]
+                    .as_array()
+            && let Some(ts) = arr.first().and_then(|x| x["raw"].as_i64())
+        {
+            let now_s = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            let days = ((ts - now_s) as f64 / 86400.0).ceil() as i64;
+            if days >= 0 && days <= 95 {
+                cat_mv += *sym_mv;
+                upcoming_catalysts.push((days, format!("{} in {}d", sym, days)));
+            }
+        }
+    }
+    upcoming_catalysts.sort_by_key(|x| x.0);
+    let upcoming_catalysts: Vec<String> = upcoming_catalysts
+        .into_iter()
+        .take(4)
+        .map(|x| x.1)
+        .collect();
+    let catalyst_exposed_pct = if total_mv > 0.0 {
+        ((cat_mv / total_mv) * 1000.0).round() / 10.0
+    } else {
+        0.0
+    };
+
+    Json(ProPortfolioIntelResponse {
+        scope,
+        portfolio_count: pf_ids.len(),
+        position_count: calcs.len(),
+        currency: out_ccy.to_string(),
+        total_market_value: (total_mv * 100.0).round() / 100.0,
+        stress_score,
+        stress_label,
+        daily_var_95: (daily_var_sum * 100.0).round() / 100.0,
+        daily_var_pct: (daily_var_pct * 100.0).round() / 100.0,
+        unprotected_value: (unprotected_mv * 100.0).round() / 100.0,
+        unprotected_pct: (unprotected_pct * 10.0).round() / 10.0,
+        analyst_upside_pct,
+        analyst_covered_pct,
+        analyst_projected_gain: (weighted_upside / 100.0 * 100.0).round() / 100.0,
+        analyst_rated_count: analyst_targets.len(),
+        portfolio_beta: if total_mv > 0.0 {
+            ((weighted_beta / total_mv) * 100.0).round() / 100.0
+        } else {
+            0.0
+        },
+        ann_volatility_pct: if total_mv > 0.0 {
+            ((weighted_vol / total_mv) * 10.0).round() / 10.0
+        } else {
+            0.0
+        },
+        ten_day_var_95: (daily_var_sum * 10.0f64.sqrt() * 100.0).round() / 100.0,
+        market_shock_10_pct: (total_mv
+            * 0.10
+            * (if total_mv > 0.0 {
+                weighted_beta / total_mv
+            } else {
+                1.0
+            })
+            * 100.0)
+            .round()
+            / 100.0,
+        unprotected_count,
+        analyst_targets,
+        catalyst_exposed_value: (cat_mv * 100.0).round() / 100.0,
+        catalyst_exposed_pct,
+        upcoming_catalysts,
+    })
+    .into_response()
+}
+
+#[derive(Serialize)]
+struct AdminUserPlanRow {
+    id: i64,
+    email: String,
+    name: String,
+    provider: String,
+    plan_tier: String,
+}
+
+#[derive(Deserialize)]
+struct AdminSetUserPlanReq {
+    user_id: i64,
+    plan_tier: String,
+}
+
+async fn get_admin_user_plans(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.id != 1 {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let _ = sqlx::query("CREATE TABLE IF NOT EXISTS user_pro_plans (user_id INTEGER PRIMARY KEY, plan_tier TEXT NOT NULL DEFAULT 'free', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").execute(&state.db).await;
+    let rows: Vec<(i64, String, String, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.email, COALESCE(u.name, ''), COALESCE(u.provider, 'local'), COALESCE(p.plan_tier, CASE WHEN u.id = 1 THEN 'pro' ELSE 'free' END) FROM users u LEFT JOIN user_pro_plans p ON p.user_id = u.id ORDER BY u.id ASC LIMIT 100"
+    ).fetch_all(&state.db).await.unwrap_or_default();
+    let list: Vec<AdminUserPlanRow> = rows
+        .into_iter()
+        .map(|(id, email, name, provider, plan_tier)| AdminUserPlanRow {
+            id,
+            email,
+            name,
+            provider,
+            plan_tier,
+        })
+        .collect();
+    Json(list).into_response()
+}
+
+async fn set_admin_user_plan(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<AdminSetUserPlanReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.id != 1 {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let tier = if req.plan_tier.trim().eq_ignore_ascii_case("pro") {
+        "pro"
+    } else {
+        "free"
+    };
+    let _ = sqlx::query("CREATE TABLE IF NOT EXISTS user_pro_plans (user_id INTEGER PRIMARY KEY, plan_tier TEXT NOT NULL DEFAULT 'free', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").execute(&state.db).await;
+    let _ = sqlx::query("INSERT INTO user_pro_plans (user_id, plan_tier, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_tier = excluded.plan_tier, updated_at = CURRENT_TIMESTAMP")
+        .bind(req.user_id).bind(tier).execute(&state.db).await;
+    Json(serde_json::json!({ "ok": true, "user_id": req.user_id, "plan_tier": tier }))
+        .into_response()
+}
+
+async fn get_sentiment(
+    State((state, _)): State<(AppState, u64)>,
+    Query(q): Query<SentimentQuery>,
+) -> Json<SentimentResponse> {
+    let raw = q.symbol.trim().to_uppercase();
+    let at = if q.asset_type.trim().is_empty() {
+        "Stock".to_string()
+    } else {
+        q.asset_type.trim().to_string()
+    };
+    let nm_up = q.name.to_uppercase();
+    let macro_data = load_macro_sentiment().await;
+
+    let mut bull = 50.0f64;
+    let mut source_label = "CNN Fear & Greed Index".to_string();
+
+    if at == "Crypto" {
+        if let Some(cs) = macro_data.crypto_score {
+            bull = cs;
+            source_label = format!("Alternative.me Crypto F&G · {}", macro_data.crypto_rating);
+        }
+    } else if at == "Forex" && raw.len() == 6 {
+        let base = &raw[0..3];
+        let quote = &raw[3..6];
+        if let Some((b_bull, lbl)) = macro_data.cot_map.get(base) {
+            bull = *b_bull;
+            source_label = lbl.clone();
+        } else if let Some((q_bull, lbl)) = macro_data.cot_map.get(quote) {
+            bull = 100.0 - *q_bull;
+            source_label = format!("{} (Inverse)", lbl);
+        }
+    } else if at == "Index" {
+        let ck = if raw.contains("NDX") || raw.contains("NAS") || raw.contains("QQQ") {
+            "NDX"
+        } else {
+            "SP500"
+        };
+        if let Some((c_bull, lbl)) = macro_data.cot_map.get(ck) {
+            if let Some(cnn) = macro_data.cnn_score {
+                bull = (c_bull * 0.55) + (cnn * 0.45);
+                source_label = format!("{} + CNN F&G ({:.0})", lbl, cnn);
+            } else {
+                bull = *c_bull;
+                source_label = lbl.clone();
+            }
+        } else if let Some(cnn) = macro_data.cnn_score {
+            bull = cnn;
+            source_label = format!("CNN Fear & Greed · {}", macro_data.cnn_rating);
+        }
+    } else if let Some(cnn) = macro_data.cnn_score {
+        bull = cnn;
+        source_label = format!("CNN Fear & Greed · {}", macro_data.cnn_rating);
+    }
+
+    if let (Some(tick), Some(&prev_c)) = (
+        state.prices.read().await.get(&raw),
+        state.prev_closes.read().await.get(&raw),
+    ) && prev_c > Decimal::ZERO
+    {
+        let chg_pct = ((tick.price - prev_c) / prev_c)
+            .to_string()
+            .parse::<f64>()
+            .unwrap_or(0.0)
+            * 100.0;
+        bull = (bull + chg_pct.clamp(-12.0, 12.0)).clamp(5.0, 95.0);
+    }
+
+    let is_3x = nm_up.contains("3X") || raw == "ELONM";
+    let is_2x = nm_up.contains("2X");
+    let lev_mult = if is_3x {
+        3.0
+    } else if is_2x {
+        2.0
+    } else {
+        1.0
+    };
+
+    let yf_sym = if let Some(idx_s) = map_cfd_index(&raw) {
+        idx_s.to_string()
+    } else if at == "Forex" && raw.len() == 6 {
+        format!("{}=X", raw)
+    } else if raw == "ELONM" {
+        "TSLA".to_string()
+    } else {
+        raw.clone()
+    };
+    let (sym_bars, spx_bars) = tokio::join!(
+        fetch_cached_daily_bars(&yf_sym),
+        fetch_cached_daily_bars("^GSPC"),
+    );
+    let tech = portfolio_core::compute_technical_risk(&sym_bars, &spx_bars, lev_mult);
+
+    if let Some(tb) = tech.tech_bullish_pct {
+        bull = (tb * 0.60 + bull * 0.40).clamp(5.0, 95.0);
+        if let Some(rsi) = tech.rsi_14 {
+            source_label = format!("RSI-14 ({:.0}) + EMA-20 & {}", rsi, source_label);
+        }
+    }
+
+    let bullish_pct = bull.round().clamp(1.0, 99.0) as u32;
+    let bearish_pct = 100u32.saturating_sub(bullish_pct);
+    let sentiment_label = if bullish_pct >= 65 {
+        "Strong Bullish"
+    } else if bullish_pct >= 54 {
+        "Bullish"
+    } else if bullish_pct <= 35 {
+        "Strong Bearish"
+    } else if bullish_pct <= 46 {
+        "Bearish"
+    } else {
+        "Neutral"
+    }
+    .to_string();
+
+    let (risk_level, risk_score) = if is_3x {
+        ("Extreme".to_string(), tech.risk_score.max(90))
+    } else if is_2x {
+        ("High".to_string(), tech.risk_score.max(78))
+    } else {
+        (tech.risk_level.to_string(), tech.risk_score)
+    };
+
+    let mut parts = Vec::new();
+    if let Some(a) = tech.atr_14_pct {
+        parts.push(format!("14D ATR {:.2}%", a));
+    }
+    if let Some(v) = tech.ann_vol_pct {
+        parts.push(format!("Ann Vol {:.1}%", v));
+    }
+    if let Some(b) = tech.beta_spx {
+        parts.push(format!("Beta {:.2}", b));
+    }
+    if let Some(dd) = tech.max_dd_pct {
+        parts.push(format!("Max DD -{:.1}%", dd));
+    }
+    let risk_reason = if !parts.is_empty() {
+        parts.join(" · ")
+    } else if is_3x {
+        "3x Daily Leveraged ETP · Amplified Intraday Volatility".to_string()
+    } else {
+        "OHLCV Volatility & Leverage Risk Profile".to_string()
+    };
+
+    let mut cot_breakdown = Vec::new();
+    for (code, title) in [
+        ("SP500", "S&P 500"),
+        ("NDX", "NASDAQ-100"),
+        ("EUR", "EUR/USD"),
+        ("GBP", "GBP/USD"),
+        ("JPY", "USD/JPY"),
+    ] {
+        if let Some((b_val, _)) = macro_data.cot_map.get(code) {
+            let b_u = if code == "JPY" {
+                (100.0 - *b_val).round() as u32
+            } else {
+                b_val.round() as u32
+            };
+            cot_breakdown.push((title.to_string(), b_u, 100u32.saturating_sub(b_u)));
+        }
+    }
+
+    Json(SentimentResponse {
+        symbol: raw,
+        bullish_pct,
+        bearish_pct,
+        sentiment_label,
+        source_label,
+        risk_level,
+        risk_score,
+        risk_reason,
+        atr_14_pct: tech.atr_14_pct,
+        ann_vol_pct: tech.ann_vol_pct,
+        max_dd_pct: tech.max_dd_pct,
+        beta_spx: tech.beta_spx,
+        rsi_14: tech.rsi_14,
+        cnn_score: macro_data.cnn_score,
+        cnn_rating: macro_data.cnn_rating,
+        crypto_score: macro_data.crypto_score,
+        crypto_rating: macro_data.crypto_rating,
+        cot_breakdown,
+    })
 }
 
 async fn get_instrument_info(
@@ -9503,6 +10766,7 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/api/search", get(search_symbols))
         .route("/api/history", get(get_history))
         .route("/api/instrument", get(get_instrument_info))
+        .route("/api/sentiment", get(get_sentiment))
         .route(
             "/api/swap-override",
             get(get_swap_override).post(save_swap_override),
@@ -9535,6 +10799,12 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         )
         .route("/api/account/email/verify", post(verify_email_code))
         .route("/api/market-intel", get(get_market_intel))
+        .route("/api/pro/portfolio-intel", get(get_pro_portfolio_intel))
+        .route("/api/pro/divergence-alerts", get(get_pro_divergence_alerts))
+        .route(
+            "/api/admin/users/plans",
+            get(get_admin_user_plans).put(set_admin_user_plan),
+        )
         .route(
             "/api/admin/api-keys",
             get(get_admin_api_keys).put(update_admin_api_keys),

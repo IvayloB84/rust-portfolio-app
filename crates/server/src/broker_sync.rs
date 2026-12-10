@@ -127,7 +127,10 @@ pub(crate) fn t212_session_state(raw_t: &str, sym: &str) -> String {
 type T212InstMetaMap = std::collections::HashMap<String, (String, String, String, String)>;
 
 fn t212_venue_from_ticker(raw_t: &str) -> Option<&'static str> {
-    let base = raw_t.strip_suffix("_EQ").or_else(|| raw_t.strip_suffix("_ETF")).unwrap_or(raw_t);
+    let base = raw_t
+        .strip_suffix("_EQ")
+        .or_else(|| raw_t.strip_suffix("_ETF"))
+        .unwrap_or(raw_t);
     if raw_t.ends_with("_US_EQ") {
         return None;
     }
@@ -182,8 +185,14 @@ pub(crate) async fn lookup_t212_venue(
     let s_up = sym.trim().to_uppercase();
     let c_up = ccy.trim().to_uppercase();
     for (raw_t, (short, _name, m_ccy, isin)) in &map {
-        let base_sym = raw_t.split('_').next().unwrap_or(raw_t).trim().to_uppercase();
-        if (short == &s_up || base_sym == s_up) && (c_up.is_empty() || m_ccy == &c_up)
+        let base_sym = raw_t
+            .split('_')
+            .next()
+            .unwrap_or(raw_t)
+            .trim()
+            .to_uppercase();
+        if (short == &s_up || base_sym == s_up)
+            && (c_up.is_empty() || m_ccy == &c_up)
             && let Some(venue) = t212_venue_from_ticker(raw_t)
         {
             return Some((venue.to_string(), isin.clone()));
@@ -193,10 +202,16 @@ pub(crate) async fn lookup_t212_venue(
 }
 static T212_META_CACHE: std::sync::OnceLock<tokio::sync::RwLock<(i64, T212InstMetaMap)>> =
     std::sync::OnceLock::new();
-static T212_PREV_CLOSE_CACHE: std::sync::OnceLock<tokio::sync::RwLock<std::collections::HashMap<(String, String), f64>>> =
-    std::sync::OnceLock::new();
+static T212_PREV_CLOSE_CACHE: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<(String, String), f64>>,
+> = std::sync::OnceLock::new();
 
-pub(crate) async fn record_t212_daily_ref(db: &sqlx::SqlitePool, sym: &str, ccy: &str, live_px: f64) {
+pub(crate) async fn record_t212_daily_ref(
+    db: &sqlx::SqlitePool,
+    sym: &str,
+    ccy: &str,
+    live_px: f64,
+) {
     if !(live_px > 0.0) {
         return;
     }
@@ -248,7 +263,11 @@ pub(crate) async fn record_t212_daily_ref(db: &sqlx::SqlitePool, sym: &str, ccy:
             pc
         }
         None => {
-            let init_pc = if s_up == "ELONM" && c_up == "EUR" { 1.8639 } else { live_px };
+            let init_pc = if s_up == "ELONM" && c_up == "EUR" {
+                1.8639
+            } else {
+                live_px
+            };
             let _ = sqlx::query(
                 "INSERT INTO t212_daily_ref (symbol, currency, trade_day_cet, prev_close, last_price) VALUES (?, ?, ?, ?, ?)",
             )
@@ -262,7 +281,8 @@ pub(crate) async fn record_t212_daily_ref(db: &sqlx::SqlitePool, sym: &str, ccy:
             init_pc
         }
     };
-    let lock = T212_PREV_CLOSE_CACHE.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()));
+    let lock = T212_PREV_CLOSE_CACHE
+        .get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()));
     lock.write().await.insert((s_up, c_up), prev_c);
 }
 
@@ -280,7 +300,6 @@ pub(crate) async fn get_t212_prev_close(sym: &str, ccy: &str) -> Option<f64> {
     }
     None
 }
-
 
 async fn get_t212_inst_meta(
     client: &reqwest::Client,
@@ -1135,6 +1154,7 @@ pub(crate) async fn reconcile_broker_positions(
                 if let Some(bp_f) = rust_decimal::prelude::ToPrimitive::to_f64(&bp) {
                     record_t212_daily_ref(&state.db, &sym, &ccy, bp_f).await;
                 }
+                evaluate_broker_price_alerts(&state.db, &sym, bp).await;
             } else if let Ok((lp, _, _)) = verify_asset_live(&sym, &input.asset_type, input.avg_buy_price).await {
                 state.broker_prices.write().await.insert((pid, sym.clone()), (lp, bst));
             }
@@ -1375,4 +1395,63 @@ pub(crate) async fn delete_broker_connection(
         .execute(&state.db)
         .await;
     StatusCode::NO_CONTENT.into_response()
+}
+
+async fn evaluate_broker_price_alerts(
+    db: &sqlx::SqlitePool,
+    symbol: &str,
+    price: rust_decimal::Decimal,
+) {
+    let Ok(alerts) = sqlx::query_as::<_, (i64, i64, Option<i64>, String, String, String)>(
+        "SELECT id, user_id, portfolio_id, direction, target_price, note FROM price_alerts WHERE symbol = ? AND active = 1",
+    )
+    .bind(symbol)
+    .fetch_all(db)
+    .await else {
+        return;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    for (aid, uid, alert_pid, dir, tgt_s, note) in alerts {
+        let Ok(tgt) = std::str::FromStr::from_str(&tgt_s) else {
+            continue;
+        };
+        let hit = if dir.eq_ignore_ascii_case("BELOW") {
+            price <= tgt
+        } else {
+            price >= tgt
+        };
+        if hit
+            && sqlx::query(
+                "UPDATE price_alerts SET active = 0, triggered_at = ? WHERE id = ? AND active = 1",
+            )
+            .bind(now)
+            .bind(aid)
+            .execute(db)
+            .await
+            .map(|r| r.rows_affected() > 0)
+            .unwrap_or(false)
+        {
+            let arrow = if dir.eq_ignore_ascii_case("BELOW") {
+                "Sell @"
+            } else {
+                "Buy @"
+            };
+            let t = format!("Price Alert: {}", symbol);
+            let b = if note.trim().is_empty() {
+                format!(
+                    "{} {} {} (now {})",
+                    symbol,
+                    arrow,
+                    tgt.round_dp(4).normalize(),
+                    price.round_dp(4).normalize()
+                )
+            } else {
+                format!("{} {} {} — {}", symbol, arrow, tgt.normalize(), note.trim())
+            };
+            crate::push_notif(db, uid, alert_pid, "ALERT", symbol, &t, &b).await;
+        }
+    }
 }
