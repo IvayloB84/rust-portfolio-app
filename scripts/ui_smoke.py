@@ -9,11 +9,9 @@ def cleanup_user(email):
         return
     con = sqlite3.connect("local.sqlite3")
     cur = con.cursor()
-    cur.execute("SELECT id FROM users WHERE email = ?", (email,))
-    row = cur.fetchone()
-    if row:
-        uid = row[0]
-        for tbl in ("holdings", "closed_trades", "cash_ledger", "notifications", "price_alerts", "user_favorites", "portfolios", "sessions"):
+    uids = [r[0] for r in cur.execute("SELECT id FROM users WHERE email = ? OR email LIKE 'ui_smoke_%@test.local'", (email,))]
+    for uid in uids:
+        for tbl in ("holdings", "closed_trades", "cash_ledger", "notifications", "price_alerts", "user_favorites", "portfolios", "sessions", "user_pro_plans", "user_billing_events", "user_broker_connections"):
             try:
                 cur.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (uid,))
             except Exception:

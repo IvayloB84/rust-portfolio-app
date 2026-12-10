@@ -4201,8 +4201,8 @@ async fn get_portfolio(
             total_realized_pnl += rp * m;
         }
     }
-    let ledger_rows: Vec<(String, String, String, i64)> = sqlx::query_as(
-        "SELECT entry_type, amount, currency, occurred_at FROM cash_ledger WHERE user_id = ? AND portfolio_id = ? ORDER BY occurred_at ASC, id ASC",
+    let ledger_rows: Vec<(String, String, String, String, i64)> = sqlx::query_as(
+        "SELECT entry_type, amount, currency, COALESCE(note, ''), occurred_at FROM cash_ledger WHERE user_id = ? AND portfolio_id = ? ORDER BY occurred_at ASC, id ASC",
     )
     .bind(user.id)
     .bind(pid)
@@ -4210,23 +4210,44 @@ async fn get_portfolio(
     .await
     .unwrap_or_default();
 
+    let bgn_per_eur = Decimal::from_str("1.95583").unwrap_or(Decimal::ONE);
     let mut cash_usd = Decimal::ZERO;
     let mut net_dep_usd = Decimal::ZERO;
     let mut flows_usd: Vec<(i64, Decimal)> = Vec::new();
-    for (et, amt_s, ccy, ts) in &ledger_rows {
+    for (et, amt_s, ccy, note, ts) in &ledger_rows {
         let amt = Decimal::from_str(amt_s).unwrap_or(Decimal::ZERO).abs();
-        let to_u = if ccy == "EUR" { eur_usd } else { Decimal::ONE };
+        let cu = ccy.trim().to_uppercase();
+        let to_u = if cu == "USD" {
+            Decimal::ONE
+        } else if cu == "EUR" {
+            eur_usd
+        } else if cu == "BGN" {
+            eur_usd / bgn_per_eur
+        } else if let Some(x) = prices.get(&format!("{}USD", cu)) {
+            x.price
+        } else if let Some(x) = prices.get(&format!("USD{}", cu))
+            && !x.price.is_zero()
+        {
+            Decimal::ONE / x.price
+        } else {
+            Decimal::ONE
+        };
         let val_u = amt * to_u;
+        let is_free_cash_snap = note == "Trading 212 Free Cash";
         match et.as_str() {
             "DEPOSIT" => {
                 cash_usd += val_u;
-                net_dep_usd += val_u;
-                flows_usd.push((*ts, val_u));
+                if !is_free_cash_snap {
+                    net_dep_usd += val_u;
+                    flows_usd.push((*ts, val_u));
+                }
             }
-            "WITHDRAWAL" => {
+            "WITHDRAW" | "WITHDRAWAL" => {
                 cash_usd -= val_u;
-                net_dep_usd -= val_u;
-                flows_usd.push((*ts, -val_u));
+                if !is_free_cash_snap {
+                    net_dep_usd -= val_u;
+                    flows_usd.push((*ts, -val_u));
+                }
             }
             "DIVIDEND" => {
                 cash_usd += val_u;
@@ -4244,6 +4265,30 @@ async fn get_portfolio(
             }
             _ => {}
         }
+    }
+    if let Ok(Some((af_s, ac_s))) = sqlx::query_as::<_, (String, String)>(
+        "SELECT COALESCE(acct_free, ''), COALESCE(acct_ccy, 'EUR') FROM user_broker_connections WHERE user_id = ? AND portfolio_id = ? LIMIT 1",
+    )
+    .bind(user.id)
+    .bind(pid)
+    .fetch_optional(&state.db)
+    .await
+        && let Ok(af) = Decimal::from_str(af_s.trim())
+        && !af_s.trim().is_empty()
+    {
+        let acu = ac_s.trim().to_uppercase();
+        let ac_to_u = if acu == "USD" {
+            Decimal::ONE
+        } else if acu == "EUR" {
+            eur_usd
+        } else if acu == "BGN" {
+            eur_usd / bgn_per_eur
+        } else if let Some(x) = prices.get(&format!("{}USD", acu)) {
+            x.price
+        } else {
+            eur_usd
+        };
+        cash_usd = af * ac_to_u;
     }
 
     if user.provider == "demo" {

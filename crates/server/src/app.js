@@ -2923,14 +2923,31 @@ window.renderAdminUserPlansFiltered = function() {
     const isPro = u.plan_tier === 'pro';
     return '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;padding:0.48rem 0.65rem;border-radius:7px;border:1px solid rgba(148,163,184,0.22);margin-bottom:0.4rem">' +
       '<div style="min-width:0"><strong style="font-size:0.84rem;display:block;overflow:hidden;text-overflow:ellipsis">' + escH(u.email) + '</strong><span style="font-size:0.72rem;opacity:0.75">ID #' + u.id + (u.name ? ' · ' + escH(u.name) : '') + ' · ' + escH(u.provider) + '</span></div>' +
-      '<button type="button" class="acct-btn-sec" onclick="toggleUserProPlan(' + u.id + ', \'' + (isPro ? 'free' : 'pro') + '\')" style="width:auto;padding:0.32rem 0.72rem;font-size:0.76rem;font-weight:700">' + (isPro ? 'PRO Active (Revoke)' : 'Activate PRO') + '</button>' +
+      (Number(u.id) === 1 ? '<span style="padding:0.28rem 0.65rem;border-radius:999px;font-size:0.74rem;font-weight:700;background:rgba(16,185,129,0.14);color:#10b981;border:1px solid rgba(16,185,129,0.35);white-space:nowrap">Root Owner · PRO</span>' : '<button type="button" class="acct-btn-sec" onclick="toggleUserProPlan(' + u.id + ', \'' + (isPro ? 'free' : 'pro') + '\')" style="width:auto;padding:0.32rem 0.72rem;font-size:0.76rem;font-weight:700">' + (isPro ? 'PRO Active (Revoke)' : 'Activate PRO') + '</button>') +
     '</div>';
   }).join('');
 };
+function ensureAdminProUsersCard() {
+  const view = document.getElementById('account-settings-view');
+  if (!view || !isOwnerUser()) return null;
+  let card = document.getElementById('admin-pro-users-card');
+  if (!card) {
+    card = document.createElement('div');
+    card.id = 'admin-pro-users-card';
+    card.className = 'acct-card';
+    card.style.marginTop = '1rem';
+    card.innerHTML = '<h3 style="margin:0 0 0.35rem;font-size:0.98rem">Admin · Pro Subscription Activation</h3><p style="font-size:0.78rem;opacity:0.78;margin:0 0 0.55rem">Activate or revoke Pro Portfolio Intelligence access for registered users.</p><input type="search" id="admin-pro-user-search" placeholder="Search users by email, name, or ID..." oninput="renderAdminUserPlansFiltered()" style="margin-bottom:0.6rem;padding:0.45rem 0.65rem;font-size:0.82rem"><div id="admin-pro-users-list" style="font-size:0.8rem;opacity:0.75;max-height:280px;overflow-y:auto">Loading users...</div>';
+    const grid = view.querySelector('.desk-main') || view.querySelector('.acct-grid') || view;
+    grid.appendChild(card);
+  }
+  card.dataset.allowed = '1';
+  return card;
+}
 async function loadAdminUserPlans() {
   if (!isOwnerUser()) return;
-  const host = document.getElementById('admin-pro-users-card');
+  const host = ensureAdminProUsersCard() || document.getElementById('admin-pro-users-card');
   if (!host) return;
+  host.dataset.allowed = '1';
   host.style.display = 'block';
   try {
     const r = await fetch('/portfolio/api/admin/users/plans');
@@ -3260,7 +3277,7 @@ async function loadAccountBilling() {
 function setAccountTab(tab, btn) {
   try { sessionStorage.setItem('acct_tab', tab || 'general'); } catch (_) {}
   trackPageView('Settings · ' + (tab || 'general'));
-  if (tab === 'admin') { loadAdminTelemetry(); if (isOwnerUser() && typeof loadAdminUserPlans === 'function') loadAdminUserPlans(); }
+  if (tab === 'admin') { loadAdminTelemetry(); if (isOwnerUser()) { ensureAdminProUsersCard(); if (typeof loadAdminUserPlans === 'function') loadAdminUserPlans(); } }
   document.querySelectorAll('#acct-subnav .desk-nav-item').forEach(b => b.classList.toggle('active', b === btn || b.getAttribute('data-acct-tab') === tab));
   const prof = document.getElementById('acct-grid-top')?.children[0];
   const pref = document.getElementById('acct-pref-card');
@@ -3281,21 +3298,6 @@ function setAccountTab(tab, btn) {
   });
 }
 async function openAccountSettingsPage() {
-  setTimeout(() => {
-    const view = document.getElementById('account-settings-view');
-    if (view && isOwnerUser() && !document.getElementById('admin-pro-users-card')) {
-      const card = document.createElement('div');
-      card.id = 'admin-pro-users-card';
-      card.dataset.allowed = '1';
-      card.style.display = (sessionStorage.getItem('acct_tab') === 'admin') ? '' : 'none';
-      card.className = 'acct-card';
-      card.style.marginTop = '1rem';
-      card.innerHTML = '<h3 style="margin:0 0 0.35rem;font-size:0.98rem">Admin · Pro Subscription Activation</h3><p style="font-size:0.78rem;opacity:0.78;margin:0 0 0.55rem">Activate or revoke Pro Portfolio Intelligence access for registered users.</p><input type="search" id="admin-pro-user-search" placeholder="Search users by email, name, or ID..." oninput="renderAdminUserPlansFiltered()" style="margin-bottom:0.6rem;padding:0.45rem 0.65rem;font-size:0.82rem"><div id="admin-pro-users-list" style="font-size:0.8rem;opacity:0.75;max-height:280px;overflow-y:auto">Loading users...</div>';
-      const grid = view.querySelector('.acct-grid') || view;
-      grid.appendChild(card);
-    }
-    if (isOwnerUser() && (sessionStorage.getItem('acct_tab') || 'general') === 'admin') loadAdminUserPlans();
-  }, 80);
   resetAllTopViews();
   if (typeof updatePsToggleBtn === 'function') updatePsToggleBtn('none');
   const dd = document.getElementById('user-dd'); if (dd) dd.style.display = 'none';
@@ -3380,9 +3382,32 @@ async function loadAccountSummary() {
   const dc = document.getElementById('acct-danger-card'); if (dc) { dc.style.display = 'flex'; dc.style.opacity = isDemo ? '0.55' : '1'; dc.style.maxWidth = 'none'; }
   const db = document.getElementById('acct-del-open-btn'); if (db) db.disabled = isDemo;
   const ci = document.getElementById('acct-csv-imp-btn'); if (ci) ci.disabled = isDemo;
+  window.currentUserObj = Object.assign(window.currentUserObj || {}, a);
   const oc = document.getElementById('acct-owner-card'); if (oc) { oc.style.display = a.is_root_owner ? 'flex' : 'none'; if (a.is_root_owner) await loadDelegatedAdmins(); }
-  if (a.is_admin && !document.getElementById('acct-admin-card')) { window.location.reload(); return; }
-  const ac = document.getElementById('acct-admin-card'); if (ac) { if (a.is_admin) { await loadAdminApiKeys(); } else { ac.style.display = 'none'; } }
+  if (a.is_root_owner || isOwnerUser()) {
+    const admBtn = document.getElementById('acct-tab-admin-btn'); if (admBtn) admBtn.style.display = '';
+    const card = typeof ensureAdminProUsersCard === 'function' ? ensureAdminProUsersCard() : null;
+    if (card) card.style.display = ((sessionStorage.getItem('acct_tab') || 'general') === 'admin') ? 'block' : 'none';
+    if (typeof loadAdminUserPlans === 'function') loadAdminUserPlans();
+  }
+  if (a.is_admin) {
+    const admBtn = document.getElementById('acct-tab-admin-btn'); if (admBtn) admBtn.style.display = '';
+    if (!document.getElementById('acct-admin-card') && !sessionStorage.getItem('admin_html_synced')) {
+      sessionStorage.setItem('admin_html_synced', '1');
+      sessionStorage.setItem('ui_view', 'account');
+      sessionStorage.setItem('acct_tab', 'admin');
+      window.location.replace(window.location.pathname + '?v=' + Date.now());
+      return;
+    }
+    sessionStorage.removeItem('admin_html_synced');
+  }
+  const ac = document.getElementById('acct-admin-card'); if (ac) { if (a.is_admin) { ac.dataset.allowed = '1'; await loadAdminApiKeys(); } else { ac.style.display = 'none'; } }
+  const tc = document.getElementById('acct-telemetry-card'); if (tc && a.is_admin) tc.dataset.allowed = '1';
+  const sc2 = document.getElementById('acct-swap-card'); if (sc2 && a.is_admin) sc2.dataset.allowed = '1';
+  const oc2 = document.getElementById('acct-owner-card'); if (oc2 && a.is_root_owner) oc2.dataset.allowed = '1';
+  if (document.getElementById('account-settings-view')?.style.display !== 'none') {
+    setAccountTab(sessionStorage.getItem('acct_tab') || 'general');
+  }
 }
 async function saveAccountProfile() {
   const msg = document.getElementById('acct-profile-msg'), name = document.getElementById('acct-name-inp').value.trim(), stopout_strategy = (document.getElementById('acct-stopout-sel') || {}).value || 'LARGEST_LOSS';
