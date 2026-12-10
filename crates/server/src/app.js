@@ -344,6 +344,133 @@ symIn.onblur = () => setTimeout(async () => {
 }, 200);
 document.addEventListener('click', e => { if (!e.target.closest('.sym-wrap')) acList.style.display = 'none'; });
 let chartMode = localStorage.getItem('chartMode') || 'candles';
+
+let sentimentOverlayOn = localStorage.getItem('sentimentOverlayOn') === '1';
+window.sentimentHistCache = window.sentimentHistCache || {};
+function syncSentimentOverlayBtn() {
+  const btn = document.getElementById('sent-ov-btn'), bdg = document.getElementById('sent-ov-badge');
+  if (!btn) return;
+  const pro = typeof isProEnabled === 'function' && isProEnabled();
+  if (!pro && sentimentOverlayOn) { sentimentOverlayOn = false; localStorage.setItem('sentimentOverlayOn', '0'); }
+  const active = Boolean(pro && sentimentOverlayOn);
+  btn.classList.toggle('is-active', active);
+  if (bdg) bdg.textContent = active ? 'ON' : 'PRO';
+}
+(function initSentimentOverlayBtn() {
+  const btn = document.getElementById('sent-ov-btn');
+  if (!btn) return;
+  syncSentimentOverlayBtn();
+  btn.onclick = () => {
+    const pro = typeof isProEnabled === 'function' && isProEnabled();
+    if (!pro) {
+      if (typeof openProUpgradeModal === 'function') openProUpgradeModal('Historical Sentiment Chart Overlay');
+      else alert('Historical Sentiment Chart Overlay is a PRO feature. Upgrade to PRO in Settings to unlock.');
+      return;
+    }
+    sentimentOverlayOn = !sentimentOverlayOn;
+    localStorage.setItem('sentimentOverlayOn', sentimentOverlayOn ? '1' : '0');
+    syncSentimentOverlayBtn();
+    if (typeof loadHistory === 'function') loadHistory();
+  };
+})();
+function buildSentimentOverlaySvg(h, viewPts, plotL, plotR, plotT, plotB, candleW) {
+  const legEl = document.getElementById('d-sent-ov-legend');
+  const pro = typeof isProEnabled === 'function' && isProEnabled();
+  syncSentimentOverlayBtn();
+  if (!pro || !sentimentOverlayOn || !viewPts || viewPts.length < 2) { if (legEl) legEl.style.display = 'none'; return ''; }
+  const cacheKey = (h.symbol || '') + '|' + (h.asset_type || '');
+  const entry = window.sentimentHistCache[cacheKey];
+  if (!entry && !window._sentOvFetching) {
+    window._sentOvFetching = cacheKey;
+    fetch('/portfolio/api/sentiment?symbol=' + encodeURIComponent(h.symbol || '') + '&asset_type=' + encodeURIComponent(h.asset_type || '') + '&name=' + encodeURIComponent(h.name || ''))
+      .then(r => r.ok ? r.json() : null)
+      .then(sd => { window._sentOvFetching = null; if (sd) { window.sentimentHistCache[cacheKey] = sd; if (sentimentOverlayOn && activeHolding && activeHolding.symbol === h.symbol) loadHistory(); } })
+      .catch(() => { window._sentOvFetching = null; });
+    if (legEl) { legEl.style.display = 'flex'; legEl.innerHTML = '<span>Loading historical Fear &amp; Greed + COT regime overlay…</span>'; }
+    return '';
+  }
+  const hist = (entry && Array.isArray(entry.history)) ? entry.history : [];
+  const step = candleW / viewPts.length;
+  const findMacroSent = ts => {
+    let best = null, bd = Infinity;
+    for (let k = 0; k < hist.length; k++) {
+      const df = Math.abs(hist[k].ts - ts);
+      if (df < bd) { bd = df; best = hist[k]; }
+    }
+    return (best && bd <= 5 * 86400) ? best : null;
+  };
+  const barTechScore = idx => {
+    const win = Math.min(14, idx);
+    if (win < 3) return null;
+    let gains = 0, losses = 0;
+    for (let j = idx - win + 1; j <= idx; j++) {
+      const diff = viewPts[j].close - viewPts[j - 1].close;
+      if (diff >= 0) gains += diff; else losses -= diff;
+    }
+    const rs = losses === 0 ? 100 : (100 - (100 / (1 + gains / losses)));
+    const baseIdx = Math.max(0, idx - 15);
+    const basePx = viewPts[baseIdx].close || viewPts[idx].close;
+    const momPct = basePx > 0 ? ((viewPts[idx].close - basePx) / basePx) * 100 : 0;
+    const momSc = Math.max(5, Math.min(95, 50 + momPct * 4.2));
+    return Math.round((rs * 0.6 + momSc * 0.4) * 10) / 10;
+  };
+  let bands = '', markers = '', fearCnt = 0, greedCnt = 0, lastZone = '';
+  const sparkPts = [];
+  for (let i = 0; i < viewPts.length; i++) {
+    const p = viewPts[i];
+    const mSent = findMacroSent(p.ts);
+    const tSc = barTechScore(i);
+    let score = null, srcTxt = '', lblTxt = '';
+    if (h.asset_type === 'Crypto' && mSent) {
+      score = tSc != null ? Math.round((mSent.score * 0.65 + tSc * 0.35) * 10) / 10 : mSent.score;
+      srcTxt = mSent.source + (tSc != null ? ' + RSI-14' : '');
+    } else if (mSent && tSc != null) {
+      score = Math.round((tSc * 0.58 + mSent.score * 0.42) * 10) / 10;
+      srcTxt = (h.symbol || 'Ticker') + ' RSI/Mom + ' + mSent.source;
+    } else if (mSent) {
+      score = mSent.score;
+      srcTxt = mSent.source;
+    } else if (tSc != null) {
+      score = tSc;
+      srcTxt = (h.symbol || 'Ticker') + ' RSI-14 + Momentum';
+    }
+    if (score == null) continue;
+    lblTxt = score <= 25 ? 'Extreme Fear' : (score <= 34 ? 'Fear' : (score < 66 ? 'Neutral' : (score < 76 ? 'Greed' : 'Extreme Greed')));
+    const x = plotL + i * step + step / 2;
+    const sy = plotB - ((Math.max(0, Math.min(100, score)) / 100) * (plotB - plotT));
+    sparkPts.push(x.toFixed(1) + ',' + sy.toFixed(1));
+    const zone = score <= 32 ? 'FEAR' : (score >= 68 ? 'GREED' : 'NEUT');
+    if (zone === 'FEAR') { fearCnt++; bands += '<rect x="' + (x - step / 2).toFixed(1) + '" y="' + plotT + '" width="' + (step + 0.5).toFixed(1) + '" height="' + (plotB - plotT) + '" fill="#22c55e" fill-opacity="0.10"/>'; }
+    else if (zone === 'GREED') { greedCnt++; bands += '<rect x="' + (x - step / 2).toFixed(1) + '" y="' + plotT + '" width="' + (step + 0.5).toFixed(1) + '" height="' + (plotB - plotT) + '" fill="#ef4444" fill-opacity="0.10"/>'; }
+    if (zone !== 'NEUT' && zone !== lastZone) {
+      const dtStr = new Date(p.ts * 1000).toLocaleDateString([], { day: '2-digit', month: 'short', year: '2-digit' });
+      const isL = document.documentElement.classList.contains('light-theme'), isF = zone === 'FEAR';
+      const mCol = isF ? (isL ? '#16a34a' : '#22c55e') : (isL ? '#dc2626' : '#ef4444');
+      const pBg = isL ? (isF ? '#dcfce7' : '#fee2e2') : '#0f172a', pTx = isL ? (isF ? '#14532d' : '#7f1d1d') : mCol;
+      const my = isF ? (plotB - 12) : (plotT + 14), tag = 'F&G ' + Math.round(score);
+      const bx = Math.max(plotL + 28, Math.min(plotR - 30, x));
+      markers += '<g style="cursor:help"><title>' + dtStr + ' · ' + srcTxt + ': ' + Math.round(score) + ' (' + lblTxt + ')</title>'
+        + '<circle cx="' + x.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="3.8" fill="' + mCol + '" stroke="' + (isL ? '#ffffff' : '#0f172a') + '" stroke-width="1.3"/>'
+        + '<rect x="' + (bx - 25).toFixed(1) + '" y="' + (my - 9).toFixed(1) + '" width="50" height="16" rx="4" fill="' + pBg + '" fill-opacity="0.96" stroke="' + mCol + '" stroke-width="1.1"/>'
+        + '<text x="' + bx.toFixed(1) + '" y="' + (my + 2).toFixed(1) + '" text-anchor="middle" fill="' + pTx + '" font-size="9.5" font-weight="700">' + tag + '</text></g>';
+    }
+    lastZone = zone;
+  }
+  const sparkCol = document.documentElement.classList.contains('light-theme') ? '#0284c7' : '#38bdf8';
+  const spark = sparkPts.length > 1 ? '<polyline fill="none" stroke="' + sparkCol + '" stroke-width="2" stroke-opacity="0.85" stroke-dasharray="4,2" points="' + sparkPts.join(' ') + '"/>' : '';
+  if (legEl) {
+    const cotNote = (entry && entry.cot_breakdown && entry.cot_breakdown.length) ? (' · COT: ' + entry.cot_breakdown.slice(0, 2).map(c => c[0].replace('CFTC COT · ', '') + ' ' + c[1] + '% Bull').join(' | ')) : '';
+    legEl.style.display = 'flex';
+    legEl.innerHTML = '<div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap">'
+      + '<span class="sov-curve">● Sentiment Curve (0–100)</span>'
+      + '<span class="sov-fear">▮ Fear (≤32 · ' + fearCnt + ' bars)</span>'
+      + '<span class="sov-greed">▮ Greed (≥68 · ' + greedCnt + ' bars)</span>'
+      + '<span class="sov-src">' + ((entry && entry.source_label) || 'RSI-14 + Macro F&G') + cotNote + '</span></div>'
+      + '<span class="sov-hint">Hover regime tags for details</span>';
+  }
+  return bands + spark + markers;
+}
+
 const sheetBg = document.getElementById('sheet-bg'), sheetBox = document.getElementById('sheet-box');
 const closeSheet = () => sheetBg.classList.remove('open');
 document.getElementById('tf-btn').onclick = () => {
@@ -1027,7 +1154,7 @@ async function openDetail(id) {
   try { sessionStorage.setItem('ui_detail', JSON.stringify({ id: h.id, symbol: h.symbol, name: h.name || '', asset_type: h.asset_type || 'Stock', currency: h.currency || 'USD', current_price: h.current_price ?? null })); } catch (_) {}
   setEditFields(h); toggleEditDrawer(false);
   document.getElementById('detail-bg').classList.add('open'); document.documentElement.style.overflow = 'hidden'; document.body.style.overflow = 'hidden';
-  document.getElementById('d-sym').textContent = fmtInstrumentLabel(h.symbol, h.name); syncDetailFavBtn(); if (typeof syncFavoritesFromServer === 'function') syncFavoritesFromServer().then(syncDetailFavBtn); const cpBtn = document.getElementById('close-pos-btn'); if (cpBtn) { const norm = String(h.symbol || '').trim().replace(/^[^A-Za-z0-9]+/, '').toUpperCase(); const symLot = hasRealInstrumentPosition(h) ? ((!String(h.id || '').startsWith('__') && Number(h.quantity || 0) > 0) ? h : Object.values(holdingsMap || {}).find(x => x && !String(x.id || '').startsWith('__') && Number(x.quantity || 0) > 0 && String(x.symbol || '').trim().replace(/^[^A-Za-z0-9]+/, '').toUpperCase() === norm)) : null; cpBtn.style.display = symLot ? '' : 'none'; if (symLot) cpBtn.textContent = symLot.status === 'PENDING' ? 'Cancel Order' : 'Close Position'; }
+  document.getElementById('d-sym').textContent = fmtInstrumentLabel(h.symbol, h.name); if (typeof syncSentimentOverlayBtn === 'function') syncSentimentOverlayBtn(); syncDetailFavBtn(); if (typeof syncFavoritesFromServer === 'function') syncFavoritesFromServer().then(syncDetailFavBtn); const cpBtn = document.getElementById('close-pos-btn'); if (cpBtn) { const norm = String(h.symbol || '').trim().replace(/^[^A-Za-z0-9]+/, '').toUpperCase(); const symLot = hasRealInstrumentPosition(h) ? ((!String(h.id || '').startsWith('__') && Number(h.quantity || 0) > 0) ? h : Object.values(holdingsMap || {}).find(x => x && !String(x.id || '').startsWith('__') && Number(x.quantity || 0) > 0 && String(x.symbol || '').trim().replace(/^[^A-Za-z0-9]+/, '').toUpperCase() === norm)) : null; cpBtn.style.display = symLot ? '' : 'none'; if (symLot) cpBtn.textContent = symLot.status === 'PENDING' ? 'Cancel Order' : 'Close Position'; }
   const cs = ccySym(h.asset_type === 'Forex' && h.symbol.length === 6 ? h.symbol.slice(3) : h.currency);
   const dpH = h.asset_type === 'Forex' ? 3 : 2;
   document.getElementById('d-px').innerHTML = h.current_price != null ? fmtCcy(fmtExactPx(h.current_price, dpH), hCcy(h)) : 'N/A';
@@ -1662,7 +1789,7 @@ async function loadHistory() {
     const tpCashLbl = tpVal > 0 ? 'TP +' + fmtFlagCash(toAcct2(Math.abs(tpVal - epNum2) * units2)) + ' ' + flagCode : '';
     const slLine = slVal > 0 ? drawTagLine(slVal, '#EF243C', '4,3', slCashLbl, 1) : '';
     const tpLine = tpVal > 0 ? drawTagLine(tpVal, '#22C55E', '4,3', tpCashLbl, 1) : '';
-    const clipDef = '<defs><clipPath id="pclip"><rect x="6" y="' + (plotT - 2) + '" width="' + (plotR - 6) + '" height="' + (plotB - plotT + 4) + '"/></clipPath></defs>'; svg.innerHTML = clipDef + grid + xAxis + '<g clip-path="url(#pclip)">' + body + '</g>' + chartLinesLayer + chartBadgesLayer + '<g id="d-xhair" visibility="hidden"><line id="d-xv" x1="0" y1="16" x2="0" y2="' + (plotB + 6) + '" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2"/><line id="d-yh" x1="6" y1="0" x2="' + plotR + '" y2="0" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2"/><circle id="d-xdot" cx="0" cy="0" r="3.5" fill="#f59e0b" stroke="#0f172a" stroke-width="1.2"/><rect id="d-ytag" x="' + (plotR + 3) + '" y="0" width="70" height="18" rx="3" fill="#0284c7"/><text id="d-ytxt" x="' + (W - 6) + '" y="0" fill="#ffffff" style="fill:#ffffff!important" font-size="11" font-weight="bold" text-anchor="end"></text><rect id="d-xtag" x="0" y="' + (plotB + 4) + '" width="76" height="18" rx="3" fill="#0284c7"/><text id="d-xtxt" x="0" y="' + (plotB + 16) + '" fill="#ffffff" style="fill:#ffffff!important" font-size="10.5" font-weight="bold" text-anchor="middle"></text></g>';
+    const clipDef = '<defs><clipPath id="pclip"><rect x="6" y="' + (plotT - 2) + '" width="' + (plotR - 6) + '" height="' + (plotB - plotT + 4) + '"/></clipPath></defs>'; const sentOvLayer = buildSentimentOverlaySvg(h, viewPts, plotL, plotR, plotT, plotB, candleW); svg.innerHTML = clipDef + grid + xAxis + '<g clip-path="url(#pclip)">' + sentOvLayer + body + '</g>' + chartLinesLayer + chartBadgesLayer + '<g id="d-xhair" visibility="hidden"><line id="d-xv" x1="0" y1="16" x2="0" y2="' + (plotB + 6) + '" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2"/><line id="d-yh" x1="6" y1="0" x2="' + plotR + '" y2="0" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2"/><circle id="d-xdot" cx="0" cy="0" r="3.5" fill="#f59e0b" stroke="#0f172a" stroke-width="1.2"/><rect id="d-ytag" x="' + (plotR + 3) + '" y="0" width="70" height="18" rx="3" fill="#0284c7"/><text id="d-ytxt" x="' + (W - 6) + '" y="0" fill="#ffffff" style="fill:#ffffff!important" font-size="11" font-weight="bold" text-anchor="end"></text><rect id="d-xtag" x="0" y="' + (plotB + 4) + '" width="76" height="18" rx="3" fill="#0284c7"/><text id="d-xtxt" x="0" y="' + (plotB + 16) + '" fill="#ffffff" style="fill:#ffffff!important" font-size="10.5" font-weight="bold" text-anchor="middle"></text></g>';
     svg.onpointerleave = () => { const xh = document.getElementById('d-xhair'); if (xh) xh.setAttribute('visibility', 'hidden'); };
     svg.onpointermove = e => {
       const ptObj = svg.createSVGPoint(); ptObj.x = e.clientX; ptObj.y = e.clientY;

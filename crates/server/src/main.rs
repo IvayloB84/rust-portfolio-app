@@ -5004,6 +5004,14 @@ async fn save_swap_override(
     }
 }
 
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+struct SentimentHistPoint {
+    ts: i64,
+    score: f64,
+    label: String,
+    source: String,
+}
+
 #[derive(Serialize, Clone, Default)]
 struct MacroSentimentCache {
     fetched_at: i64,
@@ -5014,6 +5022,8 @@ struct MacroSentimentCache {
     crypto_score: Option<f64>,
     crypto_rating: String,
     cot_map: std::collections::HashMap<String, (f64, String)>,
+    cnn_history: Vec<SentimentHistPoint>,
+    crypto_history: Vec<SentimentHistPoint>,
 }
 
 static MACRO_SENTIMENT_CACHE: std::sync::OnceLock<tokio::sync::RwLock<MacroSentimentCache>> =
@@ -5049,6 +5059,7 @@ struct SentimentResponse {
     crypto_score: Option<f64>,
     crypto_rating: String,
     cot_breakdown: Vec<(String, u32, u32)>,
+    history: Vec<SentimentHistPoint>,
 }
 
 static OHLCV_BAR_CACHE: std::sync::OnceLock<
@@ -5163,7 +5174,7 @@ async fn load_macro_sentiment() -> MacroSentimentCache {
     .concat();
     let cnn_ref = ["https://", "edition.", "cnn", ".com/"].concat();
     let cnn_org = ["https://", "edition.", "cnn", ".com"].concat();
-    let fng_u = ["https://", "api.", "alternative", ".me/fng/?limit=2"].concat();
+    let fng_u = ["https://", "api.", "alternative", ".me/fng/?limit=180"].concat();
     let cot_u = ["https://", "publicreporting.", "cftc", ".gov/resource/6dca-aqww.json?$select=market_and_exchange_names,noncomm_positions_long_all,noncomm_positions_short_all&$order=report_date_as_yyyy_mm_dd%20DESC&$limit=120"].concat();
 
     let (cnn_res, fng_res, cot_res, vix_bars, spx_bars) = tokio::join!(
@@ -5209,6 +5220,64 @@ async fn load_macro_sentiment() -> MacroSentimentCache {
         }
         out.cnn_vix = v["market_volatility_vix"]["score"].as_f64();
         out.cnn_momentum = v["market_momentum_sp500"]["score"].as_f64();
+        if let Some(arr) = v["fear_and_greed_historical"]["data"].as_array() {
+            for item in arr.iter().rev().take(220).rev() {
+                if let (Some(x_ms), Some(y_sc)) = (item["x"].as_f64(), item["y"].as_f64()) {
+                    let sc = (y_sc * 10.0).round() / 10.0;
+                    let lbl = if sc <= 25.0 {
+                        "Extreme Fear"
+                    } else if sc <= 44.0 {
+                        "Fear"
+                    } else if sc < 56.0 {
+                        "Neutral"
+                    } else if sc < 75.0 {
+                        "Greed"
+                    } else {
+                        "Extreme Greed"
+                    };
+                    out.cnn_history.push(SentimentHistPoint {
+                        ts: (x_ms / 1000.0) as i64,
+                        score: sc,
+                        label: lbl.to_string(),
+                        source: "CNN Fear & Greed".to_string(),
+                    });
+                }
+            }
+        }
+    }
+    if out.cnn_history.is_empty() && !vix_bars.is_empty() {
+        for (idx, vb) in vix_bars.iter().enumerate() {
+            let vix_sc = (100.0 - ((vb.close - 12.0) * 3.1)).clamp(8.0, 92.0);
+            let spx_sc = if spx_bars.len() > idx && idx >= 10 {
+                let first = spx_bars[idx.saturating_sub(20)].close;
+                let last = spx_bars[idx].close;
+                if first > 0.0 {
+                    (50.0 + ((last - first) / first) * 320.0).clamp(10.0, 90.0)
+                } else {
+                    50.0
+                }
+            } else {
+                50.0
+            };
+            let sc = ((vix_sc * 0.6 + spx_sc * 0.4) * 10.0).round() / 10.0;
+            let lbl = if sc <= 25.0 {
+                "Extreme Fear"
+            } else if sc <= 44.0 {
+                "Fear"
+            } else if sc < 56.0 {
+                "Neutral"
+            } else if sc < 75.0 {
+                "Greed"
+            } else {
+                "Extreme Greed"
+            };
+            out.cnn_history.push(SentimentHistPoint {
+                ts: vb.ts,
+                score: sc,
+                label: lbl.to_string(),
+                source: "VIX + S&P 500 Composite F&G".to_string(),
+            });
+        }
     }
     if out.cnn_score.is_none()
         && let Some(vix_last) = vix_bars.last().map(|b| b.close)
@@ -5244,15 +5313,36 @@ async fn load_macro_sentiment() -> MacroSentimentCache {
 
     if let Ok(r) = fng_res
         && let Ok(v) = r.json::<serde_json::Value>().await
-        && let Some(first) = v["data"].as_array().and_then(|a| a.first())
+        && let Some(arr) = v["data"].as_array()
     {
-        if let Some(sc) = first["value"].as_str().and_then(|s| s.parse::<f64>().ok()) {
-            out.crypto_score = Some(sc);
+        if let Some(first) = arr.first() {
+            if let Some(sc) = first["value"].as_str().and_then(|s| s.parse::<f64>().ok()) {
+                out.crypto_score = Some(sc);
+            }
+            if let Some(rt) = first["value_classification"].as_str()
+                && !rt.trim().is_empty()
+            {
+                out.crypto_rating = rt.trim().to_string();
+            }
         }
-        if let Some(rt) = first["value_classification"].as_str()
-            && !rt.trim().is_empty()
-        {
-            out.crypto_rating = rt.trim().to_string();
+        for item in arr.iter().rev() {
+            if let (Some(sc), Some(ts_v)) = (
+                item["value"].as_str().and_then(|s| s.parse::<f64>().ok()),
+                item["timestamp"]
+                    .as_str()
+                    .and_then(|s| s.parse::<i64>().ok()),
+            ) {
+                let lbl = item["value_classification"]
+                    .as_str()
+                    .unwrap_or("Neutral")
+                    .to_string();
+                out.crypto_history.push(SentimentHistPoint {
+                    ts: ts_v,
+                    score: sc,
+                    label: lbl,
+                    source: "Alternative.me Crypto F&G".to_string(),
+                });
+            }
         }
     }
     if out.crypto_score.is_none() {
@@ -6266,7 +6356,7 @@ async fn get_sentiment(
     }
 
     Json(SentimentResponse {
-        symbol: raw,
+        symbol: raw.clone(),
         bullish_pct,
         bearish_pct,
         sentiment_label,
@@ -6284,6 +6374,33 @@ async fn get_sentiment(
         crypto_score: macro_data.crypto_score,
         crypto_rating: macro_data.crypto_rating,
         cot_breakdown,
+        history: {
+            let mut h_vec = if at == "Crypto" && !macro_data.crypto_history.is_empty() {
+                macro_data.crypto_history.clone()
+            } else {
+                macro_data.cnn_history.clone()
+            };
+            if at == "Forex" && raw.len() == 6 {
+                let (base, quote) = (&raw[0..3], &raw[3..6]);
+                let cb_opt = macro_data
+                    .cot_map
+                    .get(base)
+                    .map(|(b, l)| (*b, l.clone()))
+                    .or_else(|| {
+                        macro_data
+                            .cot_map
+                            .get(quote)
+                            .map(|(b, l)| (100.0 - *b, format!("{} (Inverse)", l)))
+                    });
+                if let Some((cb, clbl)) = cb_opt {
+                    for pt in &mut h_vec {
+                        pt.score = ((pt.score * 0.35 + cb * 0.65) * 10.0).round() / 10.0;
+                        pt.source = format!("{} + {}", clbl, pt.source);
+                    }
+                }
+            }
+            h_vec
+        },
     })
 }
 
