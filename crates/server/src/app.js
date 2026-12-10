@@ -351,8 +351,13 @@ function syncSentimentOverlayBtn() {
   const btn = document.getElementById('sent-ov-btn'), bdg = document.getElementById('sent-ov-badge');
   if (!btn) return;
   const pro = typeof isProEnabled === 'function' && isProEnabled();
-  if (!pro && sentimentOverlayOn) { sentimentOverlayOn = false; localStorage.setItem('sentimentOverlayOn', '0'); }
-  const active = Boolean(pro && sentimentOverlayOn);
+  if (!pro) {
+    btn.style.display = 'none';
+    if (sentimentOverlayOn) { sentimentOverlayOn = false; localStorage.setItem('sentimentOverlayOn', '0'); }
+    return;
+  }
+  btn.style.display = 'inline-flex';
+  const active = Boolean(sentimentOverlayOn);
   btn.classList.toggle('is-active', active);
   if (bdg) bdg.textContent = active ? 'ON' : 'PRO';
 }
@@ -440,19 +445,21 @@ function buildSentimentOverlaySvg(h, viewPts, plotL, plotR, plotT, plotB, candle
     const sy = plotB - ((Math.max(0, Math.min(100, score)) / 100) * (plotB - plotT));
     sparkPts.push(x.toFixed(1) + ',' + sy.toFixed(1));
     const zone = score <= 32 ? 'FEAR' : (score >= 68 ? 'GREED' : 'NEUT');
-    if (zone === 'FEAR') { fearCnt++; bands += '<rect x="' + (x - step / 2).toFixed(1) + '" y="' + plotT + '" width="' + (step + 0.5).toFixed(1) + '" height="' + (plotB - plotT) + '" fill="#22c55e" fill-opacity="0.10"/>'; }
-    else if (zone === 'GREED') { greedCnt++; bands += '<rect x="' + (x - step / 2).toFixed(1) + '" y="' + plotT + '" width="' + (step + 0.5).toFixed(1) + '" height="' + (plotB - plotT) + '" fill="#ef4444" fill-opacity="0.10"/>'; }
+    const isL = document.documentElement.classList.contains('light-theme');
+    if (zone === 'FEAR') { fearCnt++; bands += '<rect x="' + (x - step / 2).toFixed(1) + '" y="' + plotT + '" width="' + (step + 0.5).toFixed(1) + '" height="' + (plotB - plotT) + '" fill="#22c55e" fill-opacity="' + (isL ? '0.10' : '0.14') + '"/>'; }
+    else if (zone === 'GREED') { greedCnt++; bands += '<rect x="' + (x - step / 2).toFixed(1) + '" y="' + plotT + '" width="' + (step + 0.5).toFixed(1) + '" height="' + (plotB - plotT) + '" fill="#ef4444" fill-opacity="' + (isL ? '0.10' : '0.14') + '"/>'; }
     if (zone !== 'NEUT' && zone !== lastZone) {
       const dtStr = new Date(p.ts * 1000).toLocaleDateString([], { day: '2-digit', month: 'short', year: '2-digit' });
-      const isL = document.documentElement.classList.contains('light-theme'), isF = zone === 'FEAR';
-      const mCol = isF ? (isL ? '#16a34a' : '#22c55e') : (isL ? '#dc2626' : '#ef4444');
-      const pBg = isL ? (isF ? '#dcfce7' : '#fee2e2') : '#0f172a', pTx = isL ? (isF ? '#14532d' : '#7f1d1d') : mCol;
+      const isF = zone === 'FEAR';
+      const mCol = isF ? '#16a34a' : '#dc2626';
+      const pBg = isF ? '#dcfce7' : '#fee2e2';
+      const pTx = isF ? '#14532d' : '#7f1d1d';
       const my = isF ? (plotB - 12) : (plotT + 14), tag = 'F&G ' + Math.round(score);
       const bx = Math.max(plotL + 28, Math.min(plotR - 30, x));
       markers += '<g style="cursor:help"><title>' + dtStr + ' · ' + srcTxt + ': ' + Math.round(score) + ' (' + lblTxt + ')</title>'
-        + '<circle cx="' + x.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="3.8" fill="' + mCol + '" stroke="' + (isL ? '#ffffff' : '#0f172a') + '" stroke-width="1.3"/>'
-        + '<rect x="' + (bx - 25).toFixed(1) + '" y="' + (my - 9).toFixed(1) + '" width="50" height="16" rx="4" fill="' + pBg + '" fill-opacity="0.96" stroke="' + mCol + '" stroke-width="1.1"/>'
-        + '<text x="' + bx.toFixed(1) + '" y="' + (my + 2).toFixed(1) + '" text-anchor="middle" fill="' + pTx + '" font-size="9.5" font-weight="700">' + tag + '</text></g>';
+        + '<circle cx="' + x.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="3.8" fill="' + (isF ? '#22c55e' : '#ef4444') + '" stroke="' + (isL ? '#ffffff' : '#0f172a') + '" stroke-width="1.3"/>'
+        + '<rect x="' + (bx - 25).toFixed(1) + '" y="' + (my - 9).toFixed(1) + '" width="50" height="16" rx="4" fill="' + pBg + '" fill-opacity="1" stroke="' + mCol + '" stroke-width="1.15"/>'
+        + '<text x="' + bx.toFixed(1) + '" y="' + (my + 2).toFixed(1) + '" text-anchor="middle" fill="' + pTx + '" style="fill:' + pTx + '!important" font-size="9.5" font-weight="700">' + tag + '</text></g>';
     }
     lastZone = zone;
   }

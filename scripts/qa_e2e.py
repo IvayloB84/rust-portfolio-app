@@ -175,7 +175,14 @@ def run_suites():
         st, _ = req("DELETE", f"/portfolio/api/broker-sync/connections/{conns[0]['id']}")
         assert st in (200, 204), f"Expected 204 deleting broker conn, got {st}"
 
-        print("ALL 10 E2E QA SUITES PASSED")
+        # Suite 11: Historical Sentiment Overlay API
+        for sym, atype in (("AAPL", "Stock"), ("BTC-USD", "Crypto")):
+            st_s, raw_s = req("GET", f"/portfolio/api/sentiment?symbol={sym}&asset_type={atype}")
+            assert st_s == 200, f"Expected 200 on sentiment {sym}, got {st_s}"
+            sd = json.loads(raw_s)
+            assert isinstance(sd.get("history"), list), f"Expected history list on sentiment {sym}: {sd.keys()}"
+
+        print("ALL 11 E2E QA SUITES PASSED")
     finally:
         cleanup_qa_users([email, g_email] + demo_emails)
 

@@ -208,6 +208,8 @@ def run_smoke():
             page.locator("#auth-screen").wait_for(state="hidden", timeout=5000)
             page.wait_for_timeout(300)
             total = smoke_auth_views(page) + smoke_responsive_analytics(page) + smoke_orders_and_drawer(page) + smoke_modals(page) + smoke_hub_and_persistence(page) + smoke_demo_stopout(browser)
+            assert not page.locator("#sent-ov-btn").is_visible(), "#sent-ov-btn must stay hidden for non-PRO users"
+            total += 1
             browser.close()
         assert not errors and not server_5xx, f"Errors: {errors} | 5xx: {server_5xx}"
         print(f"ALL {total} GLOBAL UI SMOKE CHECKS PASSED")

@@ -23,7 +23,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
 #udd-track{width:400%!important}#udd-track .udd-pane{width:25%!important;flex:0 0 25%!important}
 </style>
 <style id="sent-ov-theme-css">
-  #sent-ov-btn{flex-shrink:0;display:inline-flex;align-items:center;gap:.34rem;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-size:.74rem;font-weight:600;padding:.26rem .6rem;border-radius:999px;cursor:pointer;transition:all .15s ease}
+  #sent-ov-btn{flex-shrink:0;display:none;align-items:center;gap:.34rem;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-size:.74rem;font-weight:600;padding:.26rem .6rem;border-radius:999px;cursor:pointer;transition:all .15s ease}
   #sent-ov-btn:hover{border-color:#38bdf8}
   #sent-ov-btn .sent-ov-bdg{font-size:.62rem;font-weight:700;padding:1px 5px;border-radius:4px;background:rgba(56,189,248,.18);color:#38bdf8;letter-spacing:.03em}
   #sent-ov-btn.is-active{border-color:#0284c7;background:rgba(14,116,144,.34);color:#f0f9ff}
@@ -45,6 +45,11 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
   html.light-theme #d-sent-ov-legend .sov-greed{color:#b91c1c}
   html.light-theme #d-sent-ov-legend .sov-src{color:#475569}
   html.light-theme #d-sent-ov-legend .sov-hint{color:#64748b}
+  @media (max-width: 680px) {
+    #d-tv-intel .tv-card-hdr { flex-wrap: wrap !important; align-items: flex-start !important; gap: 0.42rem !important; }
+    #d-tv-intel .tv-card-hdr > div:first-child { flex: 1 1 100%; min-width: 0; }
+    #d-tv-intel .tv-red-pill, #d-tv-intel .tv-green-pill, #d-tv-intel .tv-amber-pill { white-space: nowrap !important; font-size: 0.72rem !important; padding: 0.24rem 0.58rem !important; border-radius: 999px !important; line-height: 1.25 !important; align-self: flex-start; }
+  }
 </style>
 </head>
 <body>
@@ -930,7 +935,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
     <div class="tbl-wrap"><table class="cash-tbl"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody id="cash-rows"></tbody></table></div>
   </div>
 </div>
-<script src="/portfolio/app.js?v=20261210d"></script>
+<script src="/portfolio/app.js?v=20261210h"></script>
   <style>
     #div-modal-bg { display:none; position:fixed; inset:0; background:rgba(2,6,23,0.80); backdrop-filter:blur(4px); z-index:1060; align-items:center; justify-content:center; padding:0.65rem; }
     #div-modal-bg.open { display:flex; }
