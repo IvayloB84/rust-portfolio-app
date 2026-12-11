@@ -388,3 +388,42 @@ paths:
       responses:
         "200":
           description: Updated user plan_tier
+
+  /portfolio/api/notes:
+    get:
+      summary: List Trading Journal notes & tier limits (5 notes Free/Demo, unlimited PRO, 5,000 lines/note)
+      tags: [Journal]
+      responses:
+        "200":
+          description: User notes and quota metadata
+    post:
+      summary: Create a Trading Journal note
+      tags: [Journal]
+      responses:
+        "201":
+          description: Created note
+        "403":
+          description: Free/Demo 5-note limit reached
+  /portfolio/api/notes/{id}:
+    put:
+      summary: Update/save a Trading Journal note
+      tags: [Journal]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Updated note
+    delete:
+      summary: Delete a Trading Journal note
+      tags: [Journal]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Deleted note

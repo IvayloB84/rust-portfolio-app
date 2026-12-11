@@ -549,10 +549,14 @@ async fn main() -> anyhow::Result<()> {
     )
     .execute(&db)
     .await;
-    let _ =
-        sqlx::query("ALTER TABLE users ADD COLUMN display_currency TEXT NOT NULL DEFAULT 'NATIVE'")
-            .execute(&db)
-            .await;
+    for col_sql in [
+        "ALTER TABLE users ADD COLUMN display_currency TEXT NOT NULL DEFAULT 'NATIVE'",
+        "ALTER TABLE users ADD COLUMN margin_type TEXT NOT NULL DEFAULT 'CROSS'",
+        "ALTER TABLE users ADD COLUMN dividend_rule TEXT NOT NULL DEFAULT 'AUTO_CASH'",
+        "ALTER TABLE users ADD COLUMN fx_fee_bps INTEGER NOT NULL DEFAULT 15",
+    ] {
+        let _ = sqlx::query(col_sql).execute(&db).await;
+    }
     let _ = sqlx::query("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
         .execute(&db)
         .await;
@@ -769,6 +773,20 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn init_db(db: &SqlitePool) -> anyhow::Result<()> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS user_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            title TEXT NOT NULL DEFAULT 'Untitled Note',
+            content_html TEXT NOT NULL DEFAULT '',
+            content_text TEXT NOT NULL DEFAULT '',
+            tags TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        )",
+    )
+    .execute(db)
+    .await?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS symbol_swap_overrides (
             user_id INTEGER NOT NULL,
@@ -1623,6 +1641,15 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
         .ok()
         .flatten()
         .unwrap_or_else(|| "LARGEST_LOSS".to_string());
+        let margin_type: String = sqlx::query_scalar(
+            "SELECT COALESCE(NULLIF(margin_type,''), 'CROSS') FROM users WHERE id = ?",
+        )
+        .bind(uid)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "CROSS".to_string());
         for pid in pids {
             let l_rows: Vec<(String, String)> = sqlx::query_as("SELECT entry_type, CAST(amount AS TEXT) FROM cash_ledger WHERE user_id = ? AND portfolio_id = ?").bind(uid).bind(pid).fetch_all(db).await.unwrap_or_default();
             if l_rows.is_empty() {
@@ -1689,6 +1716,43 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
                     ));
                 }
                 if used_m <= Decimal::ZERO {
+                    break;
+                }
+                if margin_type == "ISOLATED" {
+                    if let Some((vhid, vsym, vat, vside, vq, vep, vpx, vpnl)) = cands
+                        .iter()
+                        .find(|(_, sym_i, at_i, _, q_i, ep_i, _, pnl_i)| {
+                            let u_i = if at_i == "Forex" {
+                                *q_i * Decimal::from(100_000)
+                            } else {
+                                *q_i
+                            };
+                            let n_i = if at_i == "Forex" && sym_i.starts_with("USD") {
+                                u_i
+                            } else {
+                                u_i * *ep_i
+                            };
+                            let m_i = match at_i.as_str() {
+                                "Forex" => n_i / Decimal::from(30),
+                                "Index" => n_i / Decimal::from(20),
+                                _ => n_i,
+                            };
+                            m_i > Decimal::ZERO && (m_i + *pnl_i) <= (m_i * Decimal::new(50, 2))
+                        })
+                        .cloned()
+                    {
+                        let _ =
+                            sqlx::query("DELETE FROM holdings WHERE id = ? AND status = 'OPEN'")
+                                .bind(vhid)
+                                .execute(db)
+                                .await;
+                        let ts = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs() as i64;
+                        let _ = sqlx::query("INSERT INTO closed_trades (user_id, portfolio_id, symbol, asset_type, side, quantity, entry_price, exit_price, realized_pnl, currency, close_reason, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', 'ISOLATED_STOP_OUT', ?)").bind(uid).bind(pid).bind(&vsym).bind(&vat).bind(&vside).bind(vq.to_string()).bind(vep.to_string()).bind(vpx.to_string()).bind(format!("{:.2}", vpnl)).bind(ts).execute(db).await;
+                        continue;
+                    }
                     break;
                 }
                 let eq = (if cb > cash_usd {
@@ -2319,12 +2383,18 @@ struct AccountSummary {
     email_verified: bool,
     stopout_strategy: String,
     display_currency: String,
+    margin_type: String,
+    dividend_rule: String,
+    fx_fee_bps: i64,
 }
 #[derive(Deserialize)]
 struct UpdateProfileInput {
     name: String,
     stopout_strategy: Option<String>,
     display_currency: Option<String>,
+    margin_type: Option<String>,
+    dividend_rule: Option<String>,
+    fx_fee_bps: Option<i64>,
 }
 #[derive(Deserialize)]
 struct ChangePasswordInput {
@@ -3141,6 +3211,33 @@ async fn get_account(
         .ok()
         .flatten()
         .unwrap_or_else(|| "NATIVE".to_string()),
+        margin_type: sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(NULLIF(margin_type,''), 'CROSS') FROM users WHERE id = ?",
+        )
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "CROSS".to_string()),
+        dividend_rule: sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(NULLIF(dividend_rule,''), 'AUTO_CASH') FROM users WHERE id = ?",
+        )
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "AUTO_CASH".to_string()),
+        fx_fee_bps: sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(fx_fee_bps, 15) FROM users WHERE id = ?",
+        )
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(15),
     })
     .into_response()
 }
@@ -3200,6 +3297,38 @@ async fn update_account_profile(
     if !strat.is_empty() {
         let _ = sqlx::query("UPDATE users SET stopout_strategy = ? WHERE id = ?")
             .bind(strat)
+            .bind(user.id)
+            .execute(&state.db)
+            .await;
+    }
+    if let Some(mt) = input.margin_type {
+        let v = if mt.trim().eq_ignore_ascii_case("CASH") {
+            "CASH"
+        } else {
+            "CROSS"
+        };
+        let _ = sqlx::query("UPDATE users SET margin_type = ? WHERE id = ?")
+            .bind(v)
+            .bind(user.id)
+            .execute(&state.db)
+            .await;
+    }
+    if let Some(dr) = input.dividend_rule {
+        let v = if dr.trim().eq_ignore_ascii_case("MANUAL") {
+            "MANUAL"
+        } else {
+            "AUTO_CASH"
+        };
+        let _ = sqlx::query("UPDATE users SET dividend_rule = ? WHERE id = ?")
+            .bind(v)
+            .bind(user.id)
+            .execute(&state.db)
+            .await;
+    }
+    if let Some(bps) = input.fx_fee_bps {
+        let clamped = bps.clamp(0, 200);
+        let _ = sqlx::query("UPDATE users SET fx_fee_bps = ? WHERE id = ?")
+            .bind(clamped)
             .bind(user.id)
             .execute(&state.db)
             .await;
@@ -5137,9 +5266,9 @@ struct SentimentResponse {
     history: Vec<SentimentHistPoint>,
 }
 
-static OHLCV_BAR_CACHE: std::sync::OnceLock<
-    tokio::sync::RwLock<std::collections::HashMap<String, (i64, Vec<portfolio_core::OhlcvBar>)>>,
-> = std::sync::OnceLock::new();
+type OhlcvCacheMap = std::collections::HashMap<String, (i64, Vec<portfolio_core::OhlcvBar>)>;
+static OHLCV_BAR_CACHE: std::sync::OnceLock<tokio::sync::RwLock<OhlcvCacheMap>> =
+    std::sync::OnceLock::new();
 
 async fn fetch_cached_daily_bars(ticker: &str) -> Vec<portfolio_core::OhlcvBar> {
     let key = ticker.trim().to_uppercase();
@@ -5186,7 +5315,7 @@ async fn fetch_cached_daily_bars(ticker: &str) -> Vec<portfolio_core::OhlcvBar> 
                 .and_then(|a| a.get(i))
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.0);
-            if !(c > 0.0) {
+            if c <= 0.0 {
                 continue;
             }
             let o = opens
@@ -5560,9 +5689,9 @@ struct ProPortfolioIntelResponse {
     upcoming_catalysts: Vec<String>,
 }
 
-static ANALYST_TARGET_CACHE: std::sync::OnceLock<
-    tokio::sync::RwLock<std::collections::HashMap<String, (i64, Option<(f64, String)>)>>,
-> = std::sync::OnceLock::new();
+type AnalystTargetCacheMap = std::collections::HashMap<String, (i64, Option<(f64, String)>)>;
+static ANALYST_TARGET_CACHE: std::sync::OnceLock<tokio::sync::RwLock<AnalystTargetCacheMap>> =
+    std::sync::OnceLock::new();
 
 static YF_CRUMB_CACHE: std::sync::OnceLock<tokio::sync::RwLock<(i64, String, String)>> =
     std::sync::OnceLock::new();
@@ -5860,7 +5989,7 @@ async fn get_pro_divergence_alerts(
         }
     }
 
-    alerts.sort_by(|a, b| b.spread_pts.cmp(&a.spread_pts));
+    alerts.sort_by_key(|a| std::cmp::Reverse(a.spread_pts));
     Json(alerts).into_response()
 }
 
@@ -5890,8 +6019,8 @@ async fn get_pro_portfolio_intel(
     let base_ccy = q.base.unwrap_or_else(|| "EUR".to_string()).to_uppercase();
     let out_ccy = if base_ccy == "USD" { "USD" } else { "EUR" };
 
-    let rows: Vec<(i64, String, String, String, String, String, String, f64)> = if scope == "single"
-    {
+    type DivAlertRow = (i64, String, String, String, String, String, String, f64);
+    let rows: Vec<DivAlertRow> = if scope == "single" {
         let pid = resolve_portfolio_id(&state.db, user.id, q.portfolio_id).await;
         sqlx::query_as(
             "SELECT portfolio_id, symbol, asset_type, CAST(quantity AS TEXT), CAST(avg_buy_price AS TEXT), currency, side, COALESCE(CAST(stop_loss AS REAL), 0.0) FROM holdings WHERE user_id = ? AND portfolio_id = ? AND COALESCE(status, 'OPEN') = 'OPEN'"
@@ -5981,7 +6110,7 @@ async fn get_pro_portfolio_intel(
             continue;
         }
         total_mv += mv;
-        if !(*sl > 0.0) {
+        if *sl <= 0.0 {
             unprotected_mv += mv;
             unprotected_count += 1;
         }
@@ -6140,7 +6269,7 @@ async fn get_pro_portfolio_intel(
                 .unwrap_or_default()
                 .as_secs() as i64;
             let days = ((ts - now_s) as f64 / 86400.0).ceil() as i64;
-            if days >= 0 && days <= 95 {
+            if (0..=95).contains(&days) {
                 cat_mv += *sym_mv;
                 upcoming_catalysts.push((days, format!("{} in {}d", sym, days)));
             }
@@ -10844,24 +10973,87 @@ async fn create_cash_entry(
         } else {
             format!("From {} — {}", src_nm, note)
         };
+        let dst_ccy: String = sqlx::query_scalar(
+            "SELECT currency FROM cash_ledger WHERE user_id = ? AND portfolio_id = ? AND currency != '' ORDER BY id DESC LIMIT 1",
+        )
+        .bind(user.id)
+        .bind(dst_id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| ccy.to_string());
         let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, 'TRANSFER_OUT', ?, ?, ?, ?)").bind(user.id).bind(pid).bind(amt.round_dp(2).to_string()).bind(ccy).bind(&out_note).bind(ts).execute(&state.db).await;
         let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, 'TRANSFER_IN', ?, ?, ?, ?)").bind(user.id).bind(dst_id).bind(amt.round_dp(2).to_string()).bind(ccy).bind(&in_note).bind(ts).execute(&state.db).await;
+        let fx_bps: i64 =
+            sqlx::query_scalar("SELECT COALESCE(fx_fee_bps, 15) FROM users WHERE id = ?")
+                .bind(user.id)
+                .fetch_optional(&state.db)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(15);
+        if !ccy.eq_ignore_ascii_case(&dst_ccy) && fx_bps > 0 {
+            let src_ccy = ccy;
+            let fx_fee = (amt * Decimal::from(fx_bps) / Decimal::from(10_000)).round_dp(2);
+            if fx_fee > Decimal::ZERO {
+                let fee_note = format!(
+                    "FX Conversion Spread ({} bps: {} -> {})",
+                    fx_bps, src_ccy, dst_ccy
+                );
+                let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, 'FEE', ?, ?, ?, ?)").bind(user.id).bind(pid).bind(format!("{:.2}", fx_fee)).bind(ccy).bind(fee_note).bind(ts).execute(&state.db).await;
+            }
+        }
         let _ = sqlx::query("INSERT INTO notifications (user_id, portfolio_id, kind, symbol, title, body, is_read, created_at) VALUES (?, ?, 'TRANSFER', 'CASH', ?, ?, 0, ?)").bind(user.id).bind(pid).bind(format!("Transfer Sent: {} {}", amt.normalize(), ccy)).bind(&out_note).bind(ts).execute(&state.db).await;
         let _ = sqlx::query("INSERT INTO notifications (user_id, portfolio_id, kind, symbol, title, body, is_read, created_at) VALUES (?, ?, 'TRANSFER', 'CASH', ?, ?, 0, ?)").bind(user.id).bind(dst_id).bind(format!("Transfer Received: {} {}", amt.normalize(), ccy)).bind(&in_note).bind(ts).execute(&state.db).await;
         return StatusCode::CREATED.into_response();
     }
-    let _ = sqlx::query(
-        "INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(user.id)
-    .bind(pid)
-    .bind(et)
-    .bind(amt.round_dp(2).to_string())
-    .bind(ccy)
-    .bind(note)
-    .bind(ts)
-    .execute(&state.db)
-    .await;
+    let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(user.id).bind(pid).bind(&et).bind(amt.round_dp(2).to_string()).bind(ccy).bind(&note).bind(ts).execute(&state.db).await;
+    if et == "DIVIDEND"
+        && sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(NULLIF(dividend_rule,''), 'AUTO_CASH') FROM users WHERE id = ?",
+        )
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+            == "DRIP"
+    {
+        let open_h: Vec<(i64, String, String, String)> = sqlx::query_as("SELECT id, symbol, CAST(quantity AS TEXT), CAST(avg_buy_price AS TEXT) FROM holdings WHERE user_id = ? AND portfolio_id = ? AND status = 'OPEN' ORDER BY id ASC").bind(user.id).bind(pid).fetch_all(&state.db).await.unwrap_or_default();
+        if let Some((hid, sym, q_s, ep_s)) = open_h
+            .iter()
+            .find(|(_, s, _, _)| note.to_uppercase().contains(&s.to_uppercase()))
+            .or_else(|| open_h.first())
+        {
+            let px = state
+                .prices
+                .read()
+                .await
+                .get(sym)
+                .map(|p| p.price)
+                .filter(|p| !p.is_zero())
+                .or_else(|| Decimal::from_str(ep_s).ok().filter(|p| !p.is_zero()))
+                .unwrap_or(Decimal::ZERO);
+            let old_q = Decimal::from_str(q_s).unwrap_or(Decimal::ZERO);
+            if px > Decimal::ZERO && old_q > Decimal::ZERO {
+                let add_q = (amt / px).round_dp(6);
+                let _ = sqlx::query("UPDATE holdings SET quantity = ? WHERE id = ?")
+                    .bind((old_q + add_q).to_string())
+                    .bind(hid)
+                    .execute(&state.db)
+                    .await;
+                let drip_note = format!(
+                    "DRIP Reinvestment: +{} {} @ {}",
+                    add_q.normalize(),
+                    sym,
+                    px.round_dp(2)
+                );
+                let _ = sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (?, ?, 'WITHDRAWAL', ?, ?, ?, ?)").bind(user.id).bind(pid).bind(amt.round_dp(2).to_string()).bind(ccy).bind(drip_note).bind(ts).execute(&state.db).await;
+            }
+        }
+    }
     StatusCode::CREATED.into_response()
 }
 
@@ -10949,6 +11141,224 @@ async fn reverse_cash_entry(
     StatusCode::CREATED.into_response()
 }
 
+#[derive(Deserialize)]
+struct NoteUpsertReq {
+    title: Option<String>,
+    content_html: Option<String>,
+    content_text: Option<String>,
+    tags: Option<String>,
+}
+
+async fn is_user_pro(db: &SqlitePool, uid: i64) -> bool {
+    if uid == 1 {
+        return true;
+    }
+    sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE(plan_tier, 'free') FROM user_pro_plans WHERE user_id = ?",
+    )
+    .bind(uid)
+    .fetch_optional(db)
+    .await
+    .unwrap_or(None)
+    .as_deref()
+        == Some("pro")
+}
+
+async fn list_user_notes(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let pro = is_user_pro(&state.db, user.id).await;
+    let rows: Vec<(i64, String, String, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT id, title, content_html, content_text, tags, updated_at, created_at FROM user_notes WHERE user_id = ? ORDER BY updated_at DESC, id DESC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    let notes: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(
+            |(id, title, content_html, content_text, tags, updated_at, created_at)| {
+                serde_json::json!({
+                    "id": id, "title": title, "content_html": content_html,
+                    "content_text": content_text, "tags": tags,
+                    "updated_at": updated_at, "created_at": created_at
+                })
+            },
+        )
+        .collect();
+    Json(serde_json::json!({
+        "notes": notes,
+        "is_pro": pro,
+        "max_notes": if pro { serde_json::Value::Null } else { serde_json::json!(5) },
+        "max_lines": 5000
+    }))
+    .into_response()
+}
+
+async fn create_user_note(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<NoteUpsertReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let pro = is_user_pro(&state.db, user.id).await;
+    if !pro {
+        let cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_notes WHERE user_id = ?")
+            .bind(user.id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(0);
+        if cnt >= 5 {
+            return (StatusCode::FORBIDDEN, "Free & Demo accounts allow up to 5 notebooks. Upgrade to PRO for unlimited notebooks.").into_response();
+        }
+    }
+    let text = req.content_text.unwrap_or_default();
+    if text.lines().count() > 5000 {
+        return (StatusCode::BAD_REQUEST, "Note exceeds 5,000 lines limit").into_response();
+    }
+    let title = req
+        .title
+        .unwrap_or_else(|| "Untitled Note".into())
+        .trim()
+        .chars()
+        .take(120)
+        .collect::<String>();
+    let title = if title.is_empty() {
+        "Untitled Note".to_string()
+    } else {
+        title
+    };
+    let html = req.content_html.unwrap_or_default();
+    let tags = req
+        .tags
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(240)
+        .collect::<String>();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let res = sqlx::query("INSERT INTO user_notes (user_id, title, content_html, content_text, tags, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(user.id).bind(&title).bind(&html).bind(&text).bind(&tags).bind(now).bind(now)
+        .execute(&state.db).await;
+    match res {
+        Ok(r) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({
+                "id": r.last_insert_rowid(), "title": title, "content_html": html,
+                "content_text": text, "tags": tags, "updated_at": now, "created_at": now
+            })),
+        )
+            .into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+async fn update_user_note(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    Json(req): Json<NoteUpsertReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let text = req.content_text.unwrap_or_default();
+    if text.lines().count() > 5000 {
+        return (StatusCode::BAD_REQUEST, "Note exceeds 5,000 lines limit").into_response();
+    }
+    let title = req
+        .title
+        .unwrap_or_else(|| "Untitled Note".into())
+        .trim()
+        .chars()
+        .take(120)
+        .collect::<String>();
+    let title = if title.is_empty() {
+        "Untitled Note".to_string()
+    } else {
+        title
+    };
+    let html = req.content_html.unwrap_or_default();
+    let tags = req
+        .tags
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(240)
+        .collect::<String>();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let aff = sqlx::query("UPDATE user_notes SET title = ?, content_html = ?, content_text = ?, tags = ?, updated_at = ? WHERE id = ? AND user_id = ?")
+        .bind(&title).bind(&html).bind(&text).bind(&tags).bind(now).bind(id).bind(user.id)
+        .execute(&state.db).await.map(|r| r.rows_affected()).unwrap_or(0);
+    if aff == 0 {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    Json(serde_json::json!({
+        "id": id, "title": title, "content_html": html, "content_text": text, "tags": tags, "updated_at": now
+    })).into_response()
+}
+
+async fn delete_user_note(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let _ = sqlx::query("DELETE FROM user_notes WHERE id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user.id)
+        .execute(&state.db)
+        .await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+struct MigrateNotesReq {
+    from_user_id: i64,
+}
+
+async fn migrate_demo_notes(
+    State((state, _)): State<(AppState, u64)>,
+    headers: HeaderMap,
+    Json(req): Json<MigrateNotesReq>,
+) -> impl IntoResponse {
+    let Some(user) = current_user(&state.db, &headers).await else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if user.provider == "demo" || req.from_user_id <= 0 || req.from_user_id == user.id {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    let is_demo_src: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ? AND provider = 'demo'")
+            .bind(req.from_user_id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(0);
+    if is_demo_src > 0 {
+        let _ = sqlx::query("UPDATE user_notes SET user_id = ? WHERE user_id = ?")
+            .bind(user.id)
+            .bind(req.from_user_id)
+            .execute(&state.db)
+            .await;
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 fn build_router(state: AppState, interval_secs: u64) -> Router {
     let portfolio_routes = Router::new()
         .route("/", get(index))
@@ -10960,6 +11370,12 @@ fn build_router(state: AppState, interval_secs: u64) -> Router {
         .route("/api/admin/admins", get(list_delegated_admins))
         .route("/api/admin/admins/{id}", delete(revoke_delegated_admin))
         .route("/api/portfolio", get(get_portfolio))
+        .route("/api/notes", get(list_user_notes).post(create_user_note))
+        .route("/api/notes/migrate-demo", post(migrate_demo_notes))
+        .route(
+            "/api/notes/{id}",
+            axum::routing::put(update_user_note).delete(delete_user_note),
+        )
         .route(
             "/api/portfolios",
             get(list_portfolios).post(create_portfolio),
@@ -11299,6 +11715,157 @@ mod ledger_qa_tests {
     use axum::http::header::COOKIE;
     use sqlx::sqlite::SqlitePoolOptions;
 
+    #[tokio::test]
+    async fn ledger_qa_margin_drip_and_fx_spread_integration() {
+        let (state, cookie) = setup_test_state().await;
+        let mut h = HeaderMap::new();
+        h.insert(COOKIE, cookie.parse().unwrap());
+
+        sqlx::query("UPDATE users SET margin_type = 'ISOLATED', dividend_rule = 'DRIP', fx_fee_bps = 15 WHERE id = 10")
+            .execute(&state.db).await.unwrap();
+        sqlx::query("INSERT INTO cash_ledger (user_id, portfolio_id, entry_type, amount, currency, note, occurred_at) VALUES (10, 21, 'DEPOSIT', '500.00', 'EUR', 'Euro Desk Seed', 1700000000)")
+            .execute(&state.db)
+            .await
+            .unwrap();
+
+        let dep = create_cash_entry(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(CashCreateReq {
+                portfolio_id: Some(20),
+                target_portfolio_id: None,
+                entry_type: "DEPOSIT".into(),
+                amount: "10000".into(),
+                currency: Some("USD".into()),
+                note: None,
+                occurred_at: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(dep.status(), StatusCode::CREATED);
+
+        let tr = create_cash_entry(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(CashCreateReq {
+                portfolio_id: Some(20),
+                target_portfolio_id: Some(21),
+                entry_type: "TRANSFER".into(),
+                amount: "2000".into(),
+                currency: Some("USD".into()),
+                note: None,
+                occurred_at: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(tr.status(), StatusCode::CREATED);
+
+        let fee_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cash_ledger WHERE user_id = 10 AND entry_type = 'FEE' AND amount = '3.00'")
+            .fetch_one(&state.db).await.unwrap();
+        assert_eq!(fee_cnt, 1, "Expected 15 bps FX spread fee of 3.00");
+
+        sqlx::query("INSERT INTO holdings (user_id, portfolio_id, symbol, asset_type, side, quantity, avg_buy_price, currency, status) VALUES (10, 20, 'AAPL', 'Stock', 'LONG', '10', '200', 'USD', 'OPEN')")
+            .execute(&state.db).await.unwrap();
+
+        let div = create_cash_entry(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(CashCreateReq {
+                portfolio_id: Some(20),
+                target_portfolio_id: None,
+                entry_type: "DIVIDEND".into(),
+                amount: "100".into(),
+                currency: Some("USD".into()),
+                note: Some("AAPL Dividend".into()),
+                occurred_at: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(div.status(), StatusCode::CREATED);
+
+        let qty: String = sqlx::query_scalar(
+            "SELECT CAST(quantity AS TEXT) FROM holdings WHERE user_id = 10 AND symbol = 'AAPL'",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(qty, "10.50", "Expected DRIP to add 0.5 shares");
+    }
+
+    #[tokio::test]
+    async fn trader_notebook_quota_autosave_and_line_limit_qa() {
+        let (state, cookie) = setup_test_state().await;
+        sqlx::query("CREATE TABLE IF NOT EXISTS user_pro_plans (user_id INTEGER PRIMARY KEY, plan_tier TEXT NOT NULL DEFAULT 'free', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+            .execute(&state.db).await.unwrap();
+        let mut h = HeaderMap::new();
+        h.insert(COOKIE, cookie.parse().unwrap());
+
+        for i in 1..=5 {
+            let r = create_user_note(
+                State((state.clone(), 0)),
+                h.clone(),
+                Json(NoteUpsertReq {
+                    title: Some(format!("Note {}", i)),
+                    content_html: Some("<p>Thesis</p>".into()),
+                    content_text: Some("Thesis".into()),
+                    tags: Some("$AAPL".into()),
+                }),
+            )
+            .await
+            .into_response();
+            assert_eq!(r.status(), StatusCode::CREATED);
+        }
+        let r6_free = create_user_note(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(NoteUpsertReq {
+                title: Some("Note 6".into()),
+                content_html: None,
+                content_text: None,
+                tags: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(r6_free.status(), StatusCode::FORBIDDEN);
+
+        sqlx::query("INSERT INTO user_pro_plans (user_id, plan_tier) VALUES (10, 'pro')")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let r6_pro = create_user_note(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(NoteUpsertReq {
+                title: Some("Note 6 PRO".into()),
+                content_html: None,
+                content_text: None,
+                tags: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(r6_pro.status(), StatusCode::CREATED);
+
+        let too_long = "line\n".repeat(5005);
+        let r_lim = create_user_note(
+            State((state.clone(), 0)),
+            h.clone(),
+            Json(NoteUpsertReq {
+                title: Some("Huge".into()),
+                content_html: None,
+                content_text: Some(too_long),
+                tags: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(r_lim.status(), StatusCode::BAD_REQUEST);
+    }
+
     async fn setup_test_state() -> (AppState, String) {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -11307,6 +11874,23 @@ mod ledger_qa_tests {
             .unwrap();
         init_db(&pool).await.unwrap();
         sqlx::query("CREATE TABLE IF NOT EXISTS cash_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, portfolio_id INTEGER NOT NULL, entry_type TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', note TEXT NOT NULL DEFAULT '', occurred_at INTEGER NOT NULL)").execute(&pool).await.unwrap();
+        let _ =
+            sqlx::query("ALTER TABLE users ADD COLUMN margin_type TEXT NOT NULL DEFAULT 'CROSS'")
+                .execute(&pool)
+                .await;
+        let _ = sqlx::query(
+            "ALTER TABLE users ADD COLUMN dividend_rule TEXT NOT NULL DEFAULT 'AUTO_CASH'",
+        )
+        .execute(&pool)
+        .await;
+        let _ = sqlx::query("ALTER TABLE users ADD COLUMN fx_fee_bps INTEGER NOT NULL DEFAULT 15")
+            .execute(&pool)
+            .await;
+        let _ = sqlx::query(
+            "ALTER TABLE portfolios ADD COLUMN base_currency TEXT NOT NULL DEFAULT 'USD'",
+        )
+        .execute(&pool)
+        .await;
         let state = AppState {
             db: pool,
             prices: Arc::new(RwLock::new(HashMap::new())),

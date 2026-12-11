@@ -212,7 +212,7 @@ pub(crate) async fn record_t212_daily_ref(
     ccy: &str,
     live_px: f64,
 ) {
-    if !(live_px > 0.0) {
+    if live_px <= 0.0 {
         return;
     }
     let s_up = sym.trim().to_uppercase();

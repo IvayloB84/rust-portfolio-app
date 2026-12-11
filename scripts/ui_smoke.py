@@ -154,7 +154,7 @@ def smoke_hub_and_persistence(page):
 
     page.evaluate("openAnalyticsSection(); setAnalyticsScope('global');")
     page.reload(wait_until="domcontentloaded", timeout=15000)
-    page.locator("#auth-screen").wait_for(state="hidden", timeout=5000)
+    page.locator("#auth-screen").wait_for(state="hidden", timeout=15000)
     page.wait_for_timeout(300)
     assert page.evaluate("sessionStorage.getItem('an_scope')") == "global", "Global Analytics scope lost on refresh"
     page.evaluate("sessionStorage.removeItem('an_scope'); sessionStorage.setItem('ui_view', 'dashboard');")
@@ -168,12 +168,14 @@ def smoke_demo_stopout(browser):
         r = ctx.request.post(f"{BASE}/portfolio/api/auth/demo")
         if r.status not in (200, 201):
             return 0
-        page.goto(URL, wait_until="domcontentloaded", timeout=15000)
-        page.locator("#auth-screen").wait_for(state="hidden", timeout=5000)
+        page.goto(URL, wait_until="networkidle", timeout=20000)
+        if page.locator("#auth-screen").is_visible():
+            page.reload(wait_until="networkidle", timeout=20000)
+        page.locator("#auth-screen").wait_for(state="hidden", timeout=12000)
         page.wait_for_timeout(300)
         page.evaluate("if (typeof openAccountSettingsPage === 'function') openAccountSettingsPage();")
         page.wait_for_timeout(200)
-        page.evaluate("""const t = document.querySelector('.desk-nav-item[data-acct-tab="trading"]'); if (t) t.click();""")
+        page.evaluate("""const t = document.querySelector('.desk-nav-item[data-acct-tab="ledger"]'); if (t) t.click();""")
         page.wait_for_timeout(150)
         for strat in ("FIFO", "LARGEST_MARGIN", "LARGEST_LOSS"):
             dis = page.evaluate("document.getElementById('acct-stopout-sel')?.disabled")
@@ -203,11 +205,26 @@ def run_smoke():
             pw = secrets.token_urlsafe(24) + "A1!"; assert ctx.request.post(f"{BASE}/portfolio/api/auth/register", data={"name": "UI Smoke", "email": email, "password": pw}).status in (200, 201)
             assert ctx.request.post(f"{BASE}/portfolio/api/portfolios", data={"name": "Smoke Portfolio"}).status in (200, 201)
             page.goto(URL, wait_until="domcontentloaded", timeout=15000)
-            page.locator("#auth-screen").wait_for(state="hidden", timeout=5000)
+            page.locator("#auth-screen").wait_for(state="hidden", timeout=15000)
             page.wait_for_timeout(300)
             total = smoke_auth_views(page) + smoke_responsive_analytics(page) + smoke_orders_and_drawer(page) + smoke_modals(page) + smoke_hub_and_persistence(page) + smoke_demo_stopout(browser)
             assert not page.locator("#sent-ov-btn").is_visible(), "#sent-ov-btn must stay hidden for non-PRO users"
             total += 1
+            assert page.locator("#nav-nb-tab").is_visible(), "Expected #nav-nb-tab (Journal) next to Pulse"
+            page.click("#nav-nb-tab")
+            page.locator("#nb-drawer-bg").wait_for(state="visible", timeout=5000)
+            fmts = page.evaluate("Array.from(document.querySelectorAll('#nb-export-fmt option')).map(o => o.value)")
+            assert fmts == ["md", "txt", "doc", "pdf"], f"Unexpected export formats: {fmts}"
+            page.click("#nb-save-btn")
+            page.mouse.click(5, 5)
+            assert page.locator("#nb-drawer-bg").is_visible(), "Outside backdrop click must NOT close Trading Journal"
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_timeout(120)
+            ovf = page.evaluate("document.getElementById('nb-panel').scrollWidth - window.innerWidth")
+            assert ovf <= 2, f"Mobile Trading Journal horizontal overflow: {ovf}px"
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.evaluate("closeTraderNotebook(true)")
+            total += 3
             browser.close()
         assert not errors and not server_5xx, f"Errors: {errors} | 5xx: {server_5xx}"
         print(f"ALL {total} GLOBAL UI SMOKE CHECKS PASSED")

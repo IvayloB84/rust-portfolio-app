@@ -99,9 +99,16 @@ def run_suites():
         ]
         for sym, atype, qty, ccy in assets_cfg:
             q_sym = urllib.parse.quote("^" + sym if atype == "Index" and not sym.startswith("^") else sym)
-            st_h, raw_h = req("GET", f"/portfolio/api/history?symbol={q_sym}&asset_type={atype}&range=1d")
-            assert st_h == 200, f"Live history quote failed for {sym}: {st_h}"
-            hd = json.loads(raw_h); px = float(hd["points"][-1]["close"])
+            pts = []
+            for rng in ("1d", "5d", "1mo"):
+                st_h, raw_h = req("GET", f"/portfolio/api/history?symbol={q_sym}&asset_type={atype}&range={rng}")
+                assert st_h == 200, f"Live history quote failed for {sym}: {st_h}"
+                pts = json.loads(raw_h).get("points") or []
+                if pts:
+                    break
+                time.sleep(0.4)
+            assert pts, f"No history points returned for {sym} ({atype})"
+            px = float(pts[-1]["close"])
             assert px > 0, f"Invalid live price for {sym}: {px}"
             st_bad = req("POST", "/portfolio/api/holdings", {"portfolio_id": p1, "symbol": sym, "asset_type": atype, "side": "LONG", "order_type": "PENDING", "quantity": qty, "avg_buy_price": f"{px * 0.98:.4f}", "stop_loss": f"{px * 1.05:.4f}", "currency": ccy})[0]
             assert st_bad == 400, f"Expected 400 for invalid LONG SL on {sym} ({atype}), got {st_bad}"
@@ -110,7 +117,8 @@ def run_suites():
         assert req("POST", "/portfolio/api/holdings", {"portfolio_id": p2, "symbol": "SOL-USD", "asset_type": "Crypto", "side": "LONG", "order_type": "MARKET", "quantity": "500.0", "avg_buy_price": "55.00", "currency": "USD"})[0] == 400
 
         # Suite 6: Separate Same-Symbol Order Rows, Two-Click Close & Per-Portfolio Closed Trades
-        q_px = float(json.loads(req("GET", "/portfolio/api/history?symbol=SOL-USD&asset_type=Crypto&range=1d")[1])["points"][-1]["close"])
+        q_pts = json.loads(req("GET", "/portfolio/api/history?symbol=SOL-USD&asset_type=Crypto&range=5d")[1]).get("points") or json.loads(req("GET", "/portfolio/api/history?symbol=SOL-USD&asset_type=Crypto&range=1mo")[1])["points"]
+        q_px = float(q_pts[-1]["close"])
         for mult in (1.0, 1.0001):
             assert req("POST", "/portfolio/api/holdings", {"portfolio_id": p2, "symbol": "SOL-USD", "asset_type": "Crypto", "side": "LONG", "order_type": "MARKET", "quantity": "1.0", "avg_buy_price": f"{q_px * mult:.4f}", "stop_loss": f"{q_px * 0.85:.4f}", "take_profit": f"{q_px * 1.25:.4f}", "currency": "USD"})[0] == 201
         h_list = json.loads(req("GET", f"/portfolio/api/portfolio?base=USD&portfolio_id={p2}")[1])["holdings"]
@@ -198,7 +206,15 @@ def run_suites():
         d2 = json.loads(raw_d2)
         assert st_d2 == 200 and d2.get("credited_count") == 0 and d2.get("skipped_count", 0) >= 1, f"Expected idempotent skip: {d2}"
 
-        print("ALL 12 E2E QA SUITES PASSED")
+        # Suite 13: Trading Journal Persistence & 5-Note Free Tier Quota
+        for idx in range(1, 6):
+            st_n, _ = req("POST", "/portfolio/api/notes", {"title": f"QA Note {idx}", "tags": "AAPL", "content_html": "<p>Setup</p>", "content_text": "Setup"})
+            assert st_n == 201, f"Expected 201 for note {idx}, got {st_n}"
+        st_6, _ = req("POST", "/portfolio/api/notes", {"title": "QA Note 6", "tags": "AAPL", "content_html": "", "content_text": ""})
+        assert st_6 == 403, f"Expected 403 on 6th note for Free user, got {st_6}"
+        notes_res = json.loads(req("GET", "/portfolio/api/notes")[1])
+        assert len(notes_res.get("notes", [])) == 5
+        print("ALL 13 E2E QA SUITES PASSED")
     finally:
         cleanup_qa_users([email, g_email] + demo_emails)
 

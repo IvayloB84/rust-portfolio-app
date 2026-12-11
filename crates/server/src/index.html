@@ -203,6 +203,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
         <button type="button" id="nav-trk-tab" class="v-tab" onclick="closeCreatePortfolioPage()">Trade</button>
         <button type="button" id="nav-an-tab" class="v-tab" onclick="openAnalyticsSection()">Analytics</button>
         <button type="button" id="nav-mkt-tab" class="v-tab" onclick="openMarketplaceNewsSection()">Pulse</button>
+        <button type="button" id="nav-nb-tab" class="v-tab" onclick="openTraderNotebook()">Journal</button>
       </div>
     </div>
     <div class="hdr-circles" style="display:flex;align-items:center;gap:0.5rem">
@@ -269,6 +270,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
       <div class="desk-shell"><aside id="acct-subnav" class="desk-rail">
         <button type="button" class="desk-nav-item active" data-acct-tab="general" onclick="setAccountTab('general',this)">Account &amp; Security</button>
         <button type="button" class="desk-nav-item" data-acct-tab="trading" onclick="setAccountTab('trading',this)">Trading &amp; Preferences</button>
+        <button type="button" class="desk-nav-item" data-acct-tab="ledger" onclick="setAccountTab('ledger',this)">Ledger &amp; Corporate Actions</button>
         <button type="button" class="desk-nav-item" data-acct-tab="billing" onclick="setAccountTab('billing',this)">Billing &amp; Subscription</button>
         <button type="button" id="acct-tab-admin-btn" class="desk-nav-item" data-acct-tab="admin" onclick="setAccountTab('admin',this)" style="display:none">Admin &amp; Broker Swaps</button>
       </aside><div class="desk-main" style="display:flex;flex-direction:column;gap:1rem">
@@ -327,6 +329,41 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
   <div style="font-size:.82rem;font-weight:700;margin-bottom:.4rem">Plan &amp; Billing History</div>
   <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.79rem"><thead><tr style="border-bottom:1px solid rgba(148,163,184,.22);text-align:left"><th style="padding:.42rem .5rem">Date</th><th style="padding:.42rem .5rem">Event</th><th style="padding:.42rem .5rem">Plan</th><th style="padding:.42rem .5rem">Amount</th><th style="padding:.42rem .5rem">Status</th></tr></thead><tbody id="bill-hist-body"><tr><td colspan="5" class="acct-sub" style="padding:.65rem .5rem">Loading billing history…</td></tr></tbody></table></div>
 </div>
+            <div id="acct-ledger-card" class="acct-card" style="display:none">
+        <div>
+          <h3 style="margin-bottom:0.25rem">Margin &amp; Liquidation Policy</h3>
+          <p class="acct-sub" style="font-size:0.8rem;margin-bottom:0.75rem">Configure account leverage mode and automatic stop-out liquidation order at &le; 50% Margin Level.</p>
+          <label class="acct-lbl" for="acct-margin-sel">Account Margin Type</label>
+          <select id="acct-margin-sel" onchange="saveLedgerCorpRules()" style="margin-bottom:0.75rem">
+            <option value="CROSS">Cross Margin (1:30 FX · 1:20 Index · 1:1 Stocks/Crypto)</option>
+            <option value="CASH">Cash / Unleveraged (1:1 Full Notional Collateral)</option>
+          </select>
+          <div id="acct-ledger-stopout-slot"></div>
+          <div class="acct-row-box" style="margin-top:0.75rem"><span style="font-size:0.82rem;font-weight:600">Margin Call / Stop-Out Thresholds</span><span style="font-size:0.8rem;font-weight:700;color:#f59e0b">100% Call · 50% Stop-Out</span></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:0.75rem">
+          <div>
+            <h3 style="margin-bottom:0.25rem">Corporate Actions &amp; FX Rules</h3>
+            <p class="acct-sub" style="font-size:0.8rem;margin-bottom:0.75rem">Control dividend cash crediting and cross-currency conversion spread transparency.</p>
+            <label class="acct-lbl" for="acct-div-rule-sel">Dividend Corporate Action Handling</label>
+            <select id="acct-div-rule-sel" onchange="saveLedgerCorpRules()" style="margin-bottom:0.65rem">
+              <option value="AUTO_CASH">Auto-Credit Cash to Ledger on Pay Date (Default)</option>
+              <option value="MANUAL">Notify Only · Manual Ledger Approval</option>
+            </select>
+            <label class="acct-lbl" for="acct-fx-fee-sel">Cross-Currency FX Conversion Spread</label>
+            <select id="acct-fx-fee-sel" onchange="saveLedgerCorpRules()" style="margin-bottom:0.45rem">
+              <option value="15">0.15% Standard Multi-Currency FX Fee (15 bps)</option>
+              <option value="5">0.05% Active Trader Tier (5 bps)</option>
+              <option value="0">0.00% Zero-Spread Institutional / Interbank</option>
+            </select>
+            <div id="acct-ledger-msg" style="font-size:0.78rem;min-height:1rem;color:#10b981"></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">
+            <button type="button" class="acct-btn-sec" onclick="openCashModal()">Open Cash &amp; Transfer Ledger</button>
+            <button type="button" class="acct-btn-sec" onclick="exportHoldingsCsv()">&darr; Export Tax &amp; Ledger CSV</button>
+          </div>
+        </div>
+      </div>
       <div id="acct-pref-card" class="acct-card" style="display:none">
           <div>
             <h3 style="margin-bottom:0.75rem">Trading Risk &amp; Preferences</h3>
@@ -587,6 +624,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
           <button type="button" data-mkt-scope="global" onclick="setMarketplaceScope('global')" style="background:transparent!important;border:none!important;box-shadow:none!important;padding:0.35rem 0.6rem;font-size:0.78rem;font-weight:700;color:#64748b;cursor:pointer">Global Pulse</button>
           <div id="mkt-scope-glider" style="position:absolute;left:0;bottom:-1px;width:50%;height:2.5px;background:#0284c7;border-radius:2px;transition:transform .28s cubic-bezier(.22,1,.36,1);pointer-events:none"></div>
         </div>
+        <button type="button" onclick="openNotebookQuickCapture('pulse')" style="width:auto;padding:0.36rem 0.72rem;font-size:0.76rem;border-radius:0.5rem;background:#0284c7;color:#fff;border:none;font-weight:700">+ Note</button>
         <button type="button" onclick="loadMarketplaceView(true)" style="width:auto;padding:0.36rem 0.72rem;font-size:0.76rem;border-radius:0.5rem;border:1px solid #cbd5e1;background:transparent;color:inherit;font-weight:600">↻ Refresh</button>
       </div>
     </div>
@@ -760,6 +798,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
         </div>
         <div style="display:flex;align-items:center;gap:0.45rem;flex-shrink:0;justify-content:flex-end">
           <button type="button" id="d-alert-btn" onclick="openCreateAlertModal()" title="Set Price Alert" style="display:inline-flex;align-items:center;gap:0.35rem;width:auto;padding:0.42rem 0.8rem;font-size:0.8rem;border-radius:0.5rem;background:#1e293b;border:1px solid #334155;color:#cbd5e1;font-weight:600;white-space:nowrap"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="d-lbl">Alert</span></button>
+          <button type="button" id="d-note-btn" class="d-note-btn" onclick="openNotebookQuickCapture('instrument')" title="Open Trading Journal for Instrument"><span>✎</span><span class="d-lbl">+ Note</span></button>
           <button type="button" id="d-info-btn" onclick="openInstrumentInfo()" title="Instrument Info &amp; Specifications" style="display:inline-flex;align-items:center;gap:0.35rem;width:auto;padding:0.42rem 0.8rem;font-size:0.8rem;border-radius:0.5rem;background:#1e293b;border:1px solid #334155;color:#cbd5e1;font-weight:600;white-space:nowrap"><span class="d-i-ico" style="font-size:1.05em;line-height:1">ⓘ</span><span class="d-lbl">Info</span></button>
           <button type="button" id="d-fav-btn" onclick="toggleDetailFav()" style="display:inline-flex;align-items:center;gap:0.35rem;width:auto;padding:0.42rem 0.85rem;font-size:0.8rem;border-radius:0.5rem;background:#1e293b;border:1px solid #334155;color:#cbd5e1;font-weight:600;white-space:nowrap"><span class="d-star" style="font-size:1.05em;line-height:1">☆</span><span class="d-lbl">Favorite</span></button>
           <button type="button" id="d-full-btn" onclick="toggleDetailFullView()" style="display:inline-flex;align-items:center;gap:0.35rem;width:auto;padding:0.42rem 0.85rem;font-size:0.8rem;border-radius:0.5rem;background:#1e293b;border:1px solid #334155;color:#cbd5e1;font-weight:600;white-space:nowrap"><span class="d-f-ico" style="font-size:1.02em;line-height:1">⛶</span><span class="d-lbl">Full View</span></button>
@@ -950,7 +989,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
     <div class="tbl-wrap"><table class="cash-tbl"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody id="cash-rows"></tbody></table></div>
   </div>
 </div>
-<script src="/portfolio/app.js?v=20261210z14"></script>
+<script src="/portfolio/app.js?v=20261211a1"></script>
   <style>
     #div-modal-bg { display:none; position:fixed; inset:0; background:rgba(2,6,23,0.80); backdrop-filter:blur(4px); z-index:1060; align-items:center; justify-content:center; padding:0.65rem; }
     #div-modal-bg.open { display:flex; }
@@ -1038,5 +1077,64 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
       </div>
     </div>
   </div>
-<div id="toast-stack" class="toast-stack"></div><div id="alert-modal-bg" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,0.75);backdrop-filter:blur(5px);align-items:center;justify-content:center;padding:1rem;z-index:5000" onclick="if(event.target===this)closeCreateAlertModal()"><div class="alert-modal-box"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem"><strong id="am-title" style="font-size:1.02rem;font-weight:800">Set alarm</strong><button type="button" onclick="closeCreateAlertModal()" class="nd-del-btn">✕</button></div><div id="am-search-wrap" style="display:none;position:relative;margin-bottom:0.75rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;margin-bottom:0.28rem">Instrument</label><input id="am-search" type="text" placeholder="Search symbol or company (e.g. NVDA, USDJPY, BTC)" oninput="searchAlertSymbol(this.value)" autocomplete="off" style="margin:0"><div id="am-search-res" class="am-srch-dd" style="display:none"></div></div><input type="hidden" id="am-dir" value="ABOVE"><div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;margin-bottom:0.75rem"><button type="button" id="am-card-sell" class="am-side-card sell" onclick="selectAlertSide('BELOW')"><span class="am-sc-lbl">SELL PRICE</span><strong id="am-sell-px" class="am-sc-px">--</strong></button><button type="button" id="am-card-buy" class="am-side-card buy active" onclick="selectAlertSide('ABOVE')"><span class="am-sc-lbl">BUY PRICE</span><strong id="am-buy-px" class="am-sc-px">--</strong></button></div><div style="margin-bottom:0.75rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;text-align:center;margin-bottom:0.28rem">Price</label><div style="display:flex;align-items:center;gap:0.45rem"><button type="button" class="nd-del-btn" onclick="nudgeAlertPips(-1)" style="padding:0.48rem 0.78rem!important;font-size:1rem!important;line-height:1">−</button><input id="am-px" type="text" inputmode="decimal" placeholder="0.00" oninput="syncAlertSideFromInput()" style="margin:0;text-align:center;font-size:0.96rem;font-weight:700"><button type="button" class="nd-del-btn" onclick="nudgeAlertPips(1)" style="padding:0.48rem 0.78rem!important;font-size:1rem!important;line-height:1">+</button></div></div><div style="margin-bottom:0.9rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;margin-bottom:0.28rem">Comment</label><textarea id="am-note" rows="3" maxlength="140" placeholder="Optional note (max 140 characters)" oninput="document.getElementById('am-char-cnt').textContent=this.value.length+'/140'" style="width:100%;box-sizing:border-box;margin:0;resize:vertical;min-height:70px;font-family:var(--font-sans);font-size:0.86rem"></textarea><div id="am-char-cnt" class="am-char-cnt">0/140</div></div><button type="button" onclick="submitPriceAlert()" style="margin:0;padding:0.62rem;border-radius:0.55rem;background:#0284c7;color:#fff;font-size:0.88rem;font-weight:800">Set alarm</button></div></div></body>
+<div id="toast-stack" class="toast-stack"></div><div id="alert-modal-bg" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,0.75);backdrop-filter:blur(5px);align-items:center;justify-content:center;padding:1rem;z-index:5000" onclick="if(event.target===this)closeCreateAlertModal()"><div class="alert-modal-box"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem"><strong id="am-title" style="font-size:1.02rem;font-weight:800">Set alarm</strong><button type="button" onclick="closeCreateAlertModal()" class="nd-del-btn">✕</button></div><div id="am-search-wrap" style="display:none;position:relative;margin-bottom:0.75rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;margin-bottom:0.28rem">Instrument</label><input id="am-search" type="text" placeholder="Search symbol or company (e.g. NVDA, USDJPY, BTC)" oninput="searchAlertSymbol(this.value)" autocomplete="off" style="margin:0"><div id="am-search-res" class="am-srch-dd" style="display:none"></div></div><input type="hidden" id="am-dir" value="ABOVE"><div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;margin-bottom:0.75rem"><button type="button" id="am-card-sell" class="am-side-card sell" onclick="selectAlertSide('BELOW')"><span class="am-sc-lbl">SELL PRICE</span><strong id="am-sell-px" class="am-sc-px">--</strong></button><button type="button" id="am-card-buy" class="am-side-card buy active" onclick="selectAlertSide('ABOVE')"><span class="am-sc-lbl">BUY PRICE</span><strong id="am-buy-px" class="am-sc-px">--</strong></button></div><div style="margin-bottom:0.75rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;text-align:center;margin-bottom:0.28rem">Price</label><div style="display:flex;align-items:center;gap:0.45rem"><button type="button" class="nd-del-btn" onclick="nudgeAlertPips(-1)" style="padding:0.48rem 0.78rem!important;font-size:1rem!important;line-height:1">−</button><input id="am-px" type="text" inputmode="decimal" placeholder="0.00" oninput="syncAlertSideFromInput()" style="margin:0;text-align:center;font-size:0.96rem;font-weight:700"><button type="button" class="nd-del-btn" onclick="nudgeAlertPips(1)" style="padding:0.48rem 0.78rem!important;font-size:1rem!important;line-height:1">+</button></div></div><div style="margin-bottom:0.9rem"><label style="font-size:0.78rem;font-weight:700;color:#cbd5e1;display:block;margin-bottom:0.28rem">Comment</label><textarea id="am-note" rows="3" maxlength="140" placeholder="Optional note (max 140 characters)" oninput="document.getElementById('am-char-cnt').textContent=this.value.length+'/140'" style="width:100%;box-sizing:border-box;margin:0;resize:vertical;min-height:70px;font-family:var(--font-sans);font-size:0.86rem"></textarea><div id="am-char-cnt" class="am-char-cnt">0/140</div></div><button type="button" onclick="submitPriceAlert()" style="margin:0;padding:0.62rem;border-radius:0.55rem;background:#0284c7;color:#fff;font-size:0.88rem;font-weight:800">Set alarm</button></div></div><div id="nb-drawer-bg" class="nb-bg" style="display:none;z-index:5100">
+  <div id="nb-panel" class="nb-panel">
+    <div class="nb-top">
+      <div style="display:flex;align-items:center;gap:0.5rem">
+        <button type="button" id="nb-mob-side-btn" class="nb-btn-sec nb-mob-only" onclick="document.getElementById('nb-panel')?.classList.toggle('show-side')">☰ Notes</button>
+        <strong style="font-size:1.05rem;font-weight:800;letter-spacing:-0.01em">Trading Journal</strong>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.45rem">
+        <button type="button" id="nb-view-toggle" class="nb-btn-sec" onclick="toggleNotebookFullView()">⛶ Full View</button>
+        <button type="button" class="nd-del-btn" onclick="closeTraderNotebook()">✕</button>
+      </div>
+    </div>
+    <div class="nb-body">
+      <aside class="nb-side">
+        <button type="button" id="nb-new-btn" class="nb-btn-pri" onclick="createNewNotebook()" style="width:100%;margin-bottom:0.55rem">+ New Note</button>
+        <input id="nb-search-inp" type="text" placeholder="Search notes or symbols..." oninput="renderTraderNotebookList()" style="width:100%;margin:0 0 0.5rem;padding:0.34rem 0.55rem;font-size:0.75rem">
+        <div id="nb-list" class="nb-list"></div>
+        <button type="button" id="nb-bundle-btn" class="nb-btn-sec" onclick="downloadNotebookBundle()" style="display:none;width:100%;margin-top:0.55rem;font-size:0.74rem">⬇ Export All (.md)</button>
+      </aside>
+      <section class="nb-main">
+        <div class="nb-meta-row">
+          <input id="nb-title-inp" type="text" placeholder="Note title (e.g. AAPL Earnings Plan)..." oninput="scheduleNotebookAutosave()">
+          <input id="nb-tags-inp" type="text" placeholder="Symbols (e.g. AAPL, EURUSD, Gold)" oninput="scheduleNotebookAutosave()">
+        </div>
+        <div class="nb-toolbar">
+          <button type="button" onclick="nbExecCmd('bold')" title="Bold"><b>B</b></button>
+          <button type="button" onclick="nbExecCmd('italic')" title="Italic"><i>I</i></button>
+          <button type="button" onclick="nbExecCmd('formatBlock','H2')" title="Heading">H2</button>
+          <button type="button" onclick="nbExecCmd('insertUnorderedList')" title="Bullet List">• List</button>
+          <button type="button" onclick="nbInsertChecklist()" title="Checklist">☑ Check</button>
+          <button type="button" onclick="nbInsertTickerTag()" title="Insert Symbol">+ Symbol</button>
+          <button type="button" onclick="nbApplyTemplate('setup')" title="Insert Trade Setup Template">Trade Plan</button>
+          <button type="button" onclick="nbApplyTemplate('news')" title="Insert News Note Template">News Note</button>
+          <button type="button" onclick="nbInsertChip('Breakout')" title="Tag Setup">Breakout</button>
+          <button type="button" onclick="nbInsertChip('Followed Plan')" title="Tag Discipline">✓ Plan</button>
+          <button type="button" onclick="nbInsertChip('FOMO')" title="Tag Emotion">⚠ FOMO</button>
+          <span id="nb-line-cnt" style="margin-left:auto;font-size:0.72rem;color:#64748b">0 / 5,000 lines</span>
+        </div>
+        <div id="nb-editor" class="nb-editor" contenteditable="true" oninput="scheduleNotebookAutosave()" data-placeholder="Write your market thesis, trade plan, or news takeaways..."></div>
+        <div class="nb-footer">
+          <div style="display:flex;align-items:center;gap:0.55rem">
+            <button type="button" id="nb-save-btn" class="nb-btn-pri" onclick="saveCurrentNotebook(true)">Save</button>
+            <span id="nb-save-status" style="font-size:0.75rem;color:#64748b">Auto-save ready</span>
+            <button type="button" id="nb-del-btn" class="nb-btn-del" onclick="deleteCurrentNotebook()">Delete</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:0.4rem">
+            <select id="nb-export-fmt" style="width:auto;margin:0;padding:0.38rem 0.55rem;font-size:0.78rem">
+              <option value="md">.md (Markdown)</option>
+              <option value="txt">.txt (Plain Text)</option>
+              <option value="doc">.doc (Word)</option>
+              <option value="pdf">.pdf (PDF)</option>
+            </select>
+            <button type="button" id="nb-dl-btn" class="nb-btn-sec" onclick="downloadCurrentNotebook()">⬇ Download</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+</body>
 </html>

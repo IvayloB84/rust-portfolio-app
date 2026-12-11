@@ -3,7 +3,7 @@
 ## 1. Overview & Execution
 All test suites run automatically during build and deployment:
 - **Backend Rust Unit & Integration Tests (`cargo test --workspace`)**: 6 suites running against an isolated in-memory SQLite database and Axum router.
-- **Live Server End-to-End QA (`python3 scripts/qa_e2e.py`)**: 9 suites executed automatically on every server boot via `bash start.sh` against `http://127.0.0.1:8083` with automatic database cleanup.
+- **Live Server End-to-End QA (`python3 scripts/qa_e2e.py`)**: 13 suites executed automatically on every server boot via `bash start.sh` against `http://127.0.0.1:8083` with automatic database cleanup.
 
 ## 2. Rust Unit & Integration Suites (`crates/server/src/main.rs`)
 1. **`tests::test_health_endpoint`**: Verifies `/portfolio/health` returns HTTP `200 OK` and valid readiness payload.
@@ -35,3 +35,6 @@ Executed automatically on every server boot via `rust-portfolio-server` (and `py
 - **Deterministic `PUT /portfolio/api/account/profile` Synchronization (`scripts/ui_smoke.py`):** Uses `page.expect_response` on `/api/account/profile` before verifying Live Demo `stopout_strategy` persistence.
 - **Per-Portfolio Alerts Isolation & T212 Venue/Daily-Ref Verification (Dec 9, 2026):** Verified `POST /portfolio/api/alerts` with `portfolio_id`, isolated `GET /portfolio/api/alerts` and `/api/trades` across Live/Demo/T212 portfolios, and confirmed `Borsa Italiana | Stock`, `08:00–16:30 UTC` EU session hours, and 4-decimal price formatting.
 - **Per-Portfolio Alerts Isolation & T212 Venue/Daily-Ref Verification (Dec 9, 2026):** Verified `POST /portfolio/api/alerts` with `portfolio_id`, isolated `GET /portfolio/api/alerts` and `/api/trades` across Live/Demo/T212 portfolios, and confirmed `Borsa Italiana | Stock`, `08:00–16:30 UTC` EU session hours, and 4-decimal price formatting.
+- **Ledger Rules & Trading Journal QA (Dec 11, 2026):** Added `ledger_qa_margin_drip_and_fx_spread_integration` and `trader_notebook_quota_autosave_and_line_limit_qa` (7 Rust unit/integration suites), plus `scripts/ui_smoke.py` Trading Journal & 4-format export checks (32 UI smoke checks + 12 E2E QA suites).
+
+- **Mobile Trading Journal & Outside-Click Protection (Dec 11, 2026):** Verified `390x844` iPhone zero-overflow layout (`scrollWidth <= innerWidth + 2`), outside backdrop click protection, 4-format export (`.md`, `.txt`, `.doc`, `.pdf`), and Suite 13 `/portfolio/api/notes` 5-note Free quota (`13 E2E QA suites` + `33 UI smoke checks`).

@@ -3283,12 +3283,15 @@ function setAccountTab(tab, btn) {
   const pref = document.getElementById('acct-pref-card');
   const bot = document.getElementById('acct-grid-bottom');
   const sw = document.getElementById('acct-stopout-wrap');
-  if (sw && pref && sw.parentElement !== pref.firstElementChild) pref.firstElementChild.prepend(sw);
+  const lSlot = document.getElementById('acct-ledger-stopout-slot');
+  if (sw && lSlot && sw.parentElement !== lSlot) lSlot.appendChild(sw);
   if (prof) prof.style.display = tab === 'general' ? '' : 'none';
   if (bot) bot.style.display = tab === 'general' ? '' : 'none';
   if (pref) pref.style.display = tab === 'trading' ? '' : 'none';
   const bill = document.getElementById('acct-billing-card');
   if (bill) bill.style.display = tab === 'billing' ? '' : 'none';
+  const ledg = document.getElementById('acct-ledger-card');
+  if (ledg) ledg.style.display = tab === 'ledger' ? '' : 'none';
   if (tab === 'billing' && typeof loadAccountBilling === 'function') loadAccountBilling();
   ['acct-admin-card', 'acct-telemetry-card', 'acct-swap-card', 'acct-owner-card', 'admin-pro-users-card'].forEach(id => {
     const el = document.getElementById(id);
@@ -3368,6 +3371,9 @@ async function loadAccountSummary() {
   document.getElementById('acct-name-lbl').textContent = a.name || a.email || 'User'; document.getElementById('acct-email-lbl').textContent = a.email || ''; setUserMenuLabel(a.name, a.email);
   document.getElementById('acct-created-lbl').textContent = a.created_at ? ('Member since ' + a.created_at.slice(0, 10)) : 'Active account';
   document.getElementById('acct-name-inp').value = a.name || ''; document.getElementById('acct-name-inp').disabled = isDemo;
+  const mSel = document.getElementById('acct-margin-sel'); if (mSel) mSel.value = a.margin_type || 'CROSS';
+  const dSel = document.getElementById('acct-div-rule-sel'); if (dSel) dSel.value = a.dividend_rule || 'AUTO_CASH';
+  const fSel = document.getElementById('acct-fx-fee-sel'); if (fSel) fSel.value = String(a.fx_fee_bps ?? 15);
   const soSel = document.getElementById('acct-stopout-sel'); if (soSel) { soSel.value = (isDemo && window._demoStopoutStrategy) ? window._demoStopoutStrategy : (a.stopout_strategy || 'LARGEST_LOSS'); soSel.disabled = false; }
   document.getElementById('acct-save-name-btn').disabled = isDemo;
   const vb = document.getElementById('acct-verify-box'), vbd = document.getElementById('acct-verify-badge'), vc = document.getElementById('acct-verify-controls');
@@ -3749,7 +3755,8 @@ async function load() {
       const sList = (data.holdings || []).filter(h => Boolean(h.is_demo_sample));
       const dName = localStorage.getItem('demo_portfolio_name');
       if (dName || mList.length || sList.length) {
-        localStorage.setItem('demo_snapshot', JSON.stringify({ name: dName || 'Demo Portfolio', manual: mList, sample: sList }));
+        if (window.currentUserId) localStorage.setItem('demo_prev_uid', String(window.currentUserId));
+      localStorage.setItem('demo_snapshot', JSON.stringify({ name: dName || 'Demo Portfolio', manual: mList, sample: sList }));
       }
     } catch (_) {}
     window.demoHasSample = Boolean((data.holdings || []).some(h => Boolean(h.is_demo_sample)) || (data.closed_trades || []).some(t => String(t.close_reason || '').startsWith('DEMO:')));
@@ -4413,6 +4420,7 @@ function renderHistoryView() {
     box.innerHTML = rows + pager;
     return;
   }
+  window._lastClosedTrades = list;
   if (!list.length) { box.innerHTML = '<div style="color:#94a3b8;padding:1rem 0">No closed trades yet.</div>'; return; }
   const totPnl = list.reduce((s, t) => s + Number(t.converted_pnl ?? t.realized_pnl ?? 0), 0);
   const wins = list.filter(t => Number(t.converted_pnl ?? t.realized_pnl ?? 0) > 0).length;
@@ -4435,7 +4443,8 @@ function renderHistoryView() {
         '<div><span style="display:block;font-size:0.68rem;color:#94a3b8">Size</span>' + t.quantity + (t.asset_type === 'Forex' ? ' lots' : '') + '</div>' +
         '<div><span style="display:block;font-size:0.68rem;color:#94a3b8">Open → Close</span>' + fmtCcy(Number(t.entry_price).toFixed(dp), qCode) + ' → ' + fmtCcy(Number(t.exit_price).toFixed(dp), qCode) + '</div>' +
         '<div style="text-align:right"><span style="display:block;font-size:0.68rem;color:#94a3b8">Closed</span>' + dt + '</div>' +
-      '</div></div>';
+      '</div>' +
+      '<div style="display:flex;justify-content:flex-end;padding-top:0.25rem"><button type="button" onclick="reviewClosedTradeInJournal(' + Number(t.id || 0) + ')" style="width:auto;margin:0;padding:0.22rem 0.58rem;font-size:0.72rem;border-radius:0.42rem;border:1px solid rgba(2,132,199,0.35);background:rgba(2,132,199,0.08);color:#0284c7;font-weight:700;cursor:pointer">✎ + Journal <span style="font-size:0.64rem;opacity:0.85">PRO</span></button></div></div>';
   }).join('');
   const rem = list.length - shown.length;
   const pager = list.length > 5 ? '<div class="hist-more-bar">' + (rem > 0 ? '<button type="button" class="nd-act-btn" onclick="stepHistVis(15)">Show more (+' + Math.min(15, rem) + ')</button>' : '') + (vis > 5 ? '<button type="button" class="nd-del-btn" onclick="stepHistVis(0)">Show less</button>' : '') + '</div>' : '';
@@ -7630,3 +7639,355 @@ async function warmT212PieSlicePrices(pies) {
     }
   } finally { window._pieWarmRunning = false; }
 }
+
+
+window.saveLedgerCorpRules = async function() {
+  const mt = document.getElementById('acct-margin-sel')?.value || 'CROSS';
+  const dr = document.getElementById('acct-div-rule-sel')?.value || 'AUTO_CASH';
+  const bps = Number(document.getElementById('acct-fx-fee-sel')?.value ?? 15);
+  const msg = document.getElementById('acct-ledger-msg');
+  try {
+    const r = await fetch('/portfolio/api/account/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ margin_type: mt, dividend_rule: dr, fx_fee_bps: bps })
+    });
+    if (r.ok && msg) { msg.textContent = '✓ Ledger & corporate action rules saved.'; setTimeout(() => { if (msg) msg.textContent = ''; }, 2500); }
+  } catch (_) {}
+};
+
+// --- Trader Notebook (All Users: Demo, Free <=5, PRO Unlimited) ---
+window._nbState = { notes: [], activeId: null, isPro: false, timer: null, full: false };
+
+window.openTraderNotebook = async function(prefill) {
+  const bg = document.getElementById('nb-drawer-bg');
+  if (!bg) return;
+  bg.style.display = 'flex';
+  await loadTraderNotebooks();
+  if (prefill && (prefill.title || prefill.html || prefill.tags || prefill.symbol)) {
+    const sym = (prefill.symbol || '').trim().toUpperCase();
+    const pTitle = (prefill.title || '').trim().toLowerCase();
+    const existing = window._nbState.notes.find(n => {
+      const nTags = (n.tags || '').toUpperCase().split(/[\s,;]+/).filter(Boolean);
+      const nTitle = (n.title || '').trim().toLowerCase();
+      if (sym && (nTags.includes(sym) || nTitle.startsWith(sym.toLowerCase() + ' '))) return true;
+      return Boolean(pTitle && nTitle === pTitle);
+    });
+    if (existing) {
+      selectTraderNotebook(existing.id);
+      const st = document.getElementById('nb-save-status');
+      if (st) { st.style.color = '#64748b'; st.textContent = 'Opened existing note · click + New Note for another'; }
+      return;
+    }
+    await createNewNotebook(prefill);
+  } else if (!window._nbState.activeId && window._nbState.notes.length) {
+    selectTraderNotebook(window._nbState.notes[0].id);
+  } else if (!window._nbState.notes.length) {
+    await createNewNotebook({ title: 'Trading Journal', tags: '', html: '' });
+  }
+};
+
+window.closeTraderNotebook = function(force) {
+  if (!force && window._nbState.dirty) {
+    if (!window.confirm('You have unsaved changes in Trading Journal. Discard and close?')) return;
+  }
+  clearTimeout(window._nbState.timer);
+  window._nbState.dirty = false;
+  const bg = document.getElementById('nb-drawer-bg');
+  if (bg) bg.style.display = 'none';
+};
+
+window.toggleNotebookFullView = function() {
+  const bg = document.getElementById('nb-drawer-bg');
+  const btn = document.getElementById('nb-view-toggle');
+  if (!bg) return;
+  window._nbState.full = !window._nbState.full;
+  bg.classList.toggle('full', window._nbState.full);
+  if (btn) btn.textContent = window._nbState.full ? '◫ Drawer View' : '⛶ Full View';
+};
+
+window.openNotebookQuickCapture = function(src) {
+  const esc = v => String(v || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (src === 'instrument') {
+    const sym = (window.currentDetailSymbol || document.getElementById('d-sym')?.textContent || '').trim();
+    const px = (document.getElementById('d-price')?.textContent || '').trim();
+    openTraderNotebook({
+      symbol: sym,
+      title: sym ? `${sym} Trade Thesis` : 'Instrument Note',
+      tags: sym || '',
+      html: sym ? `<h2>${esc(sym)} Analysis${px ? ' · ' + esc(px) : ''}</h2><ul><li>Setup &amp; Catalyst: </li><li>Key Levels (SL / TP): </li></ul>` : ''
+    });
+  } else if (src === 'pulse') {
+    const pane = document.getElementById('mkt-reader-pane');
+    const rawLines = (pane?.innerText || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean)
+      .filter(x => !/^Open\s+.+Position/i.test(x) && !/^Read full/i.test(x) && !/^Select any headline/i.test(x));
+    let cat = '', meta = '', headline = '', summary = '';
+    if (rawLines.length >= 3) {
+      if (/^[A-Z &]{2,18}$/.test(rawLines[0])) {
+        cat = rawLines[0];
+        meta = rawLines[1] || '';
+        headline = rawLines[2] || '';
+        summary = rawLines.slice(3, 6).join(' ');
+      } else {
+        meta = rawLines[0] || '';
+        headline = rawLines[1] || '';
+        summary = rawLines.slice(2, 5).join(' ');
+      }
+    } else {
+      headline = rawLines[0] || 'Market Briefing Note';
+      summary = rawLines[1] || '';
+    }
+    const cleanMeta = meta.replace(/\s*·\s*\d+\s*[mhdw]\s*ago\b/ig, '').replace(/^\d+\s*[mhdw]\s*ago\b/ig, '').trim();
+    const nowDt = new Date();
+    const snapDate = nowDt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      + ', ' + nowDt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const callTimeMatch = (pane?.innerText || '').match(/\b(\d{1,2}:\d{2}\s*(?:UTC|EET|EST|EDT|CET|GMT|AM|PM)?)\b/i);
+    const callTime = (cat === 'CALLS' && callTimeMatch) ? `Call ${callTimeMatch[1].trim()}` : '';
+    const cleanSummary = summary.replace(/\s*↗\s*/g, '').trim();
+    const headerLine = [cat, cleanMeta, callTime, snapDate].filter(Boolean).join(' · ');
+    const html = [
+      headerLine ? `<p style="font-size:0.8em;color:#64748b;margin:0 0 4px"><strong>${esc(headerLine)}</strong></p>` : '',
+      `<h2>${esc(headline)}</h2>`,
+      cleanSummary ? `<p><em>${esc(cleanSummary)}</em></p>` : '',
+      `<p><strong>Key takeaway:</strong> </p>`
+    ].join('');
+    openTraderNotebook({ title: headline.slice(0, 90), tags: cat || '', html });
+  } else {
+    openTraderNotebook();
+  }
+};
+
+async function loadTraderNotebooks() {
+  try {
+    const r = await fetch('/portfolio/api/notes');
+    if (!r.ok) return;
+    const d = await r.json();
+    window._nbState.notes = Array.isArray(d.notes) ? d.notes : [];
+    window._nbState.isPro = Boolean(d.is_pro);
+    const badge = document.getElementById('nb-tier-badge');
+    if (badge) { const cnt = window._nbState.notes.length; badge.textContent = window._nbState.isPro ? `PRO · Unlimited (${cnt} ${cnt === 1 ? 'Note' : 'Notes'})` : `${cnt} of 5 Notes`; }
+    const bBtn = document.getElementById('nb-bundle-btn');
+    if (bBtn) bBtn.style.display = window._nbState.isPro ? 'block' : 'none';
+    renderTraderNotebookList();
+  } catch (_) {}
+}
+
+function renderTraderNotebookList() {
+  const list = document.getElementById('nb-list');
+  if (!list) return;
+  const q = (document.getElementById('nb-search-inp')?.value || '').trim().toLowerCase();
+  const filtered = q ? window._nbState.notes.filter(n => ((n.title||'') + ' ' + (n.tags||'') + ' ' + (n.content_text||'')).toLowerCase().includes(q)) : window._nbState.notes;
+  list.innerHTML = filtered.map(n => {
+    const act = n.id === window._nbState.activeId ? ' active' : '';
+    const esc = (n.title || 'Untitled Note').replace(/</g, '&lt;');
+    const tg = n.tags ? `<div style="font-size:0.68rem;opacity:0.75;margin-top:2px">${n.tags.replace(/</g, '&lt;')}</div>` : '';
+    return `<button type="button" class="nb-item${act}" onclick="selectTraderNotebook(${n.id})"><div>${esc}</div>${tg}</button>`;
+  }).join('');
+}
+
+window.selectTraderNotebook = function(id) {
+  const n = window._nbState.notes.find(x => x.id === id);
+  if (!n) return;
+  window._nbState.activeId = id;
+  document.getElementById('nb-panel')?.classList.remove('show-side');
+  document.getElementById('nb-title-inp').value = n.title || 'Untitled Note';
+  document.getElementById('nb-tags-inp').value = n.tags || '';
+  document.getElementById('nb-editor').innerHTML = n.content_html || '';
+  updateNotebookLineCount();
+  renderTraderNotebookList();
+  const st = document.getElementById('nb-save-status');
+  if (st) st.textContent = '✓ Saved';
+};
+
+window.createNewNotebook = async function(prefill) {
+  if (!window._nbState.isPro && window._nbState.notes.length >= 5) {
+    if (typeof showThemedDivNotice === 'function') {
+      showThemedDivNotice('Free & Demo accounts include up to 5 Trading Journal notes. Upgrade to PRO for unlimited notes and full bundle exports.', false);
+      const nBox = document.getElementById('div-themed-notice');
+      if (nBox) nBox.style.zIndex = '5200';
+    }
+    return;
+  }
+  clearTimeout(window._nbState.timer);
+  window._nbState.activeId = null;
+  document.getElementById('nb-panel')?.classList.remove('show-side');
+  window._nbState.dirty = false;
+  document.getElementById('nb-title-inp').value = (prefill && prefill.title) || `Trading Note #${window._nbState.notes.length + 1}`;
+  document.getElementById('nb-tags-inp').value = (prefill && prefill.tags) || '';
+  document.getElementById('nb-editor').innerHTML = (prefill && prefill.html) || '';
+  updateNotebookLineCount();
+  renderTraderNotebookList();
+  const st = document.getElementById('nb-save-status');
+  if (st) { st.style.color = '#64748b'; st.textContent = 'Draft · click Save to keep'; }
+};
+
+function updateNotebookLineCount() {
+  const ed = document.getElementById('nb-editor');
+  const lbl = document.getElementById('nb-line-cnt');
+  if (!ed || !lbl) return 0;
+  const lines = (ed.innerText || '').split(/\r?\n/).length;
+  lbl.textContent = `${lines.toLocaleString()} / 5,000 lines`;
+  lbl.style.color = lines > 5000 ? '#d93025' : '#64748b';
+  return lines;
+}
+
+window.scheduleNotebookAutosave = function(ev) {
+  if (ev && ev.isTrusted === false) return;
+  window._nbState.dirty = true;
+  const lines = updateNotebookLineCount();
+  const st = document.getElementById('nb-save-status');
+  if (lines > 5000) {
+    if (st) { st.style.color = '#d93025'; st.textContent = 'Exceeds 5,000 lines max'; }
+    return;
+  }
+  clearTimeout(window._nbState.timer);
+  if (!window._nbState.activeId) {
+    if (st) { st.style.color = '#64748b'; st.textContent = 'Draft · click Save to keep'; }
+    return;
+  }
+  if (st) { st.style.color = '#64748b'; st.textContent = 'Unsaved changes...'; }
+  window._nbState.timer = setTimeout(() => saveCurrentNotebook(false), 1200);
+};
+
+window.saveCurrentNotebook = async function(manual) {
+  clearTimeout(window._nbState.timer);
+  const id = window._nbState.activeId;
+  if (!id && !manual) return;
+  const ed = document.getElementById('nb-editor');
+  if (updateNotebookLineCount() > 5000) return;
+  const body = {
+    title: document.getElementById('nb-title-inp')?.value || 'Untitled Note',
+    tags: document.getElementById('nb-tags-inp')?.value || '',
+    content_html: ed?.innerHTML || '',
+    content_text: ed?.innerText || ''
+  };
+  const r = await fetch(id ? `/portfolio/api/notes/${id}` : '/portfolio/api/notes', {
+    method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  if (r.ok) {
+    const saved = await r.json();
+    window._nbState.activeId = saved.id;
+    window._nbState.dirty = false;
+    await loadTraderNotebooks();
+    renderTraderNotebookList();
+    const st = document.getElementById('nb-save-status');
+    if (st) { st.style.color = '#10b981'; st.textContent = manual ? '✓ Saved' : '✓ Auto-saved'; }
+  } else if (r.status === 403 && typeof showThemedDivNotice === 'function') {
+    showThemedDivNotice('Free & Demo accounts include up to 5 Trading Journal notes. Upgrade to PRO for unlimited notes and full bundle exports.', false);
+    const nBox = document.getElementById('div-themed-notice');
+    if (nBox) nBox.style.zIndex = '5200';
+  }
+};
+
+window.deleteCurrentNotebook = async function() {
+  const id = window._nbState.activeId;
+  if (!id) return;
+  await fetch(`/portfolio/api/notes/${id}`, { method: 'DELETE' });
+  window._nbState.activeId = null;
+  await loadTraderNotebooks();
+  if (window._nbState.notes.length) selectTraderNotebook(window._nbState.notes[0].id);
+  else await createNewNotebook({ title: 'Market Notes' });
+};
+
+window.nbExecCmd = function(cmd, val) { document.getElementById('nb-editor')?.focus(); document.execCommand(cmd, false, val || null); scheduleNotebookAutosave(); };
+window.nbInsertChecklist = function() { document.getElementById('nb-editor')?.focus(); document.execCommand('insertHTML', false, '<div><input type="checkbox"> <span>Action item</span></div>'); scheduleNotebookAutosave(); };
+window.nbInsertTickerTag = function() { const sym = (window.currentDetailSymbol || 'AAPL').trim(); document.getElementById('nb-editor')?.focus(); document.execCommand('insertHTML', false, ` <strong>${sym}</strong> `); scheduleNotebookAutosave(); };
+
+window.downloadCurrentNotebook = function() {
+  const fmt = document.getElementById('nb-export-fmt')?.value || 'md';
+  const title = (document.getElementById('nb-title-inp')?.value || 'trader-note').trim();
+  const tags = (document.getElementById('nb-tags-inp')?.value || '').trim();
+  const ed = document.getElementById('nb-editor');
+  const html = ed?.innerHTML || '', txt = ed?.innerText || '';
+  const safe = title.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'trader_note';
+  if (fmt === 'pdf') {
+    let ifr = document.getElementById('nb-print-frame');
+    if (!ifr) {
+      ifr = document.createElement('iframe');
+      ifr.id = 'nb-print-frame';
+      ifr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+      document.body.appendChild(ifr);
+    }
+    const doc = ifr.contentWindow.document;
+    doc.open();
+    doc.write(`<!doctype html><html><head><title>${title.replace(/</g,'&lt;')}</title><style>body{font-family:Arial,sans-serif;color:#111;background:#fff;padding:32px;line-height:1.6}h1{margin:0 0 6px}small{color:#555}</style></head><body><h1>${title.replace(/</g,'&lt;')}</h1><small>${tags.replace(/</g,'&lt;')}</small><hr>${html}</body></html>`);
+    doc.close();
+    setTimeout(() => { ifr.contentWindow.focus(); ifr.contentWindow.print(); }, 200);
+    return;
+  }
+  const mime = fmt === 'doc' ? 'application/msword;charset=utf-8' : (fmt === 'txt' ? 'text/plain;charset=utf-8' : 'text/markdown;charset=utf-8');
+  const payload = fmt === 'doc'
+    ? `<html><head><meta charset='utf-8'></head><body><h1>${title.replace(/</g,'&lt;')}</h1><p><em>${tags.replace(/</g,'&lt;')}</em></p><hr>${html}</body></html>`
+    : (fmt === 'txt' ? `${title}\n${tags}\n====================\n\n${txt}` : `# ${title}\n${tags ? '> Tags: ' + tags + '\n' : ''}\n${txt}`);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([payload], { type: mime }));
+  a.download = `${safe}.${fmt}`; a.click(); URL.revokeObjectURL(a.href);
+};
+
+window.downloadNotebookBundle = function() {
+  const md = window._nbState.notes.map(n => `# ${n.title}\n${n.tags ? '> Tags: ' + n.tags + '\n' : ''}\n${n.content_text || ''}`).join('\n\n---\n\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+  a.download = 'trader_notebooks_bundle.md'; a.click(); URL.revokeObjectURL(a.href);
+};
+
+window.nbApplyTemplate = function(kind) {
+  const ed = document.getElementById('nb-editor');
+  if (!ed) return;
+  const sym = (window.currentDetailSymbol || document.getElementById('nb-tags-inp')?.value || 'Symbol').trim();
+  const tpl = kind === 'news'
+    ? `<h2>News &amp; Macro Takeaway (${sym})</h2><ul><li><strong>Headline / Event:</strong> </li><li><strong>Market Impact (Bullish / Bearish):</strong> </li><li><strong>Action Plan:</strong> </li></ul>`
+    : `<h2>Trade Setup · ${sym}</h2><ul><li><strong>Direction &amp; Entry Zone:</strong> </li><li><strong>Stop-Loss &amp; Take-Profit:</strong> </li><li><strong>Why This Trade:</strong> </li></ul>`;
+  ed.focus();
+  document.execCommand('insertHTML', false, tpl);
+  scheduleNotebookAutosave();
+};
+
+window.nbInsertChip = function(label) {
+  const ed = document.getElementById('nb-editor');
+  if (!ed) return;
+  ed.focus();
+  document.execCommand('insertHTML', false, ` <span class="nb-chip">#${label}</span> `);
+  scheduleNotebookAutosave();
+};
+
+window.reviewClosedTradeInJournal = async function(tradeId) {
+  await loadTraderNotebooks();
+  if (!window._nbState.isPro) {
+    if (typeof showThemedDivNotice === 'function') {
+      showThemedDivNotice('1-Click Post-Trade Journal Review on Closed Trades is a PRO feature. Upgrade to PRO for unlimited notes and automated trade reviews.', false);
+      const nBox = document.getElementById('div-themed-notice');
+      if (nBox) nBox.style.zIndex = '5200';
+    }
+    return;
+  }
+  const t = (window._lastClosedTrades || []).find(x => Number(x.id) === Number(tradeId));
+  if (!t) return;
+  const p = Number(t.converted_pnl ?? t.realized_pnl), dCode = t.display_currency || 'USD', qCode = t.currency || 'USD';
+  const dp = t.asset_type === 'Forex' ? 3 : 2;
+  const pnlStr = (p >= 0 ? '+' : '-') + Math.abs(p).toFixed(2) + ' ' + dCode;
+  const dt = new Date((t.closed_at || 0) * 1000).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const html = `<p style="font-size:0.8em;color:#64748b;margin:0 0 4px"><strong>POST-TRADE REVIEW · ${t.side} · ${t.close_reason} · ${dt}</strong></p>` +
+    `<h2>${t.symbol} Trade Review (${pnlStr})</h2>` +
+    `<ul><li><strong>Size &amp; Execution:</strong> ${t.quantity} · Entry ${Number(t.entry_price).toFixed(dp)} ${qCode} → Exit ${Number(t.exit_price).toFixed(dp)} ${qCode}</li>` +
+    `<li><strong>What Went Right:</strong> </li><li><strong>What to Improve Next Time:</strong> </li></ul>`;
+  openTraderNotebook({ symbol: t.symbol, title: `${t.symbol} Post-Trade Review (${pnlStr})`, tags: `${t.symbol}, Review`, html });
+};
+
+(function initNotebookBrowserCompat() {
+  document.querySelectorAll('.nb-toolbar button').forEach(btn => {
+    btn.addEventListener('mousedown', e => e.preventDefault());
+    btn.addEventListener('touchstart', e => { e.preventDefault(); btn.click(); }, { passive: false });
+  });
+  const ed = document.getElementById('nb-editor');
+  if (ed && !ed._nbPasteBound) {
+    ed._nbPasteBound = true;
+    ed.addEventListener('paste', e => {
+      const plain = (e.clipboardData || window.clipboardData)?.getData('text/plain');
+      if (plain !== undefined) {
+        e.preventDefault();
+        document.execCommand('insertText', false, plain);
+      }
+    });
+  }
+})();
