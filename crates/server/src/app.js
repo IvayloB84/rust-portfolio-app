@@ -3690,19 +3690,15 @@ async function syncPortfolios(stayInDashboard) {
     roBan.style.display = isRoPf ? 'flex' : 'none';
     const bNames = { trading212: 'Trading 212', binance: 'Binance Spot', ibkr: 'IBKR Flex' };
     const rTit = document.getElementById('ro-sync-title');
-    if (rTit && curPf) {
-      const bLbl = 'Read-Only Sync · ' + (bNames[curPf.broker] || curPf.name);
-      if (typeof isProEnabled === 'function' && isProEnabled()) {
-        rTit.innerHTML = escH(bLbl) + ' <button type="button" onclick="switchTopTab(\'analytics\')" style="margin-left:0.55rem;padding:0.16rem 0.55rem;border-radius:999px;background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;border:none;font-size:0.72rem;font-weight:700;cursor:pointer">PRO Intel &amp; Targets ↗</button>';
-      } else {
-        rTit.textContent = bLbl;
-      }
-    }
+    if (rTit && curPf) rTit.textContent = 'Read-Only Sync · ' + (bNames[curPf.broker] || curPf.name);
   }
   if (curPf) {
     localStorage.removeItem('demo_portfolio_name');
     const pt = document.querySelector('#app-screen strong');
-    if (pt) pt.textContent = curPf.name;
+    if (pt) {
+      const isPro = typeof isProEnabled === 'function' && isProEnabled();
+      pt.innerHTML = escH(curPf.name) + (isPro ? ' <span title="PRO Edition" style="display:inline-flex;align-items:center;margin-left:0.45rem;padding:0.12rem 0.45rem;border-radius:999px;background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;font-size:0.66rem;font-weight:800;letter-spacing:0.06em;vertical-align:middle">PRO</span>' : '');
+    }
   }
   const npBtn = document.getElementById('new-pf-btn');
   if (npBtn) {
