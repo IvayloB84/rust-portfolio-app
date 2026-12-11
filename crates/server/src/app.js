@@ -670,14 +670,20 @@ function updateOrderCalcPreview() {
     }
     return targetCcy === 'EUR' ? usdAmt / rFx : usdAmt;
   };
-  const freeBp = typeof getLiveBuyingPower === 'function' ? Number(getLiveBuyingPower() || 0) : 0;
+  const rawFreeBp = typeof getLiveBuyingPower === 'function' ? Number(getLiveBuyingPower() || 0) : 0;
+  const isPendEdit = !dcaMode && activeHolding && String(activeHolding.status || '').toUpperCase() === 'PENDING';
+  const curReserved = (isPendEdit && typeof calcOrderMarginAcct === 'function')
+    ? Number(calcOrderMarginAcct(activeHolding.asset_type || 'Stock', activeHolding.symbol || '', activeHolding.currency || 'USD', Number(activeHolding.quantity || 0), Number(activeHolding.avg_buy_price || 0)) || 0)
+    : 0;
+  const freeBp = rawFreeBp + curReserved;
   if (!(qty > 0) || !(px > 0)) {
     box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap"><span>Enter <strong>' + (isFx ? 'Volume (lots)' : 'Quantity') + '</strong> and <strong>Price</strong> to preview margin &amp; risk.</span><span class="' + (freeBp > 0 ? 'pos' : 'neg') + '" style="font-size:0.78rem;font-weight:700">Buying Power: ' + fmtCcy(freeBp.toFixed(2), targetCcy) + '</span></div>';
     return;
   }
   const notional = toAcctCalc(qty * px * mult);
   const reqMargin = typeof calcOrderMarginAcct === 'function' ? Number(calcOrderMarginAcct(activeHolding.asset_type || 'Stock', activeHolding.symbol || '', activeHolding.currency || 'USD', qty, px) || 0) : notional;
-  const hasEnoughBp = !dcaMode || reqMargin <= freeBp + 0.01;
+  const checkBp = dcaMode || isPendEdit;
+  const hasEnoughBp = !checkBp || reqMargin <= freeBp + 0.01;
   const pipSzCalc = isFx && activeHolding.symbol.endsWith('JPY') ? 0.01 : 0.0001;
   const pipValAcct = isFx ? toAcctCalc(pipSzCalc * qty * mult) : 0;
   const sw = window.fxSwapCache && window.fxSwapCache[activeHolding.symbol];
@@ -695,7 +701,7 @@ function updateOrderCalcPreview() {
   const topLeftLbl = isFx ? ('Pip Value · ' + Math.round(qty * mult).toLocaleString('en-US') + ' units') : 'Contract Notional';
   const topLeftVal = isFx ? (fmtCcy(pipValAcct.toFixed(2), targetCcy) + ' / pip') : fmtCcy(notional.toFixed(2), targetCcy);
   const marginLbl = dcaMode ? 'Required Margin' : 'Position Margin';
-  const mCls = dcaMode ? (hasEnoughBp ? 'pos' : 'neg') : '';
+  const mCls = checkBp ? (hasEnoughBp ? 'pos' : 'neg') : '';
   const bpRow = '<div class="calc-row"><span style="opacity:0.82">' + marginLbl + '</span><strong class="' + mCls + '">' + fmtCcy(reqMargin.toFixed(2), targetCcy) + '</strong></div><div class="calc-row"><span style="opacity:0.82">Buying Power (Avail.)</span><strong class="' + (freeBp > 0 ? 'pos' : 'neg') + '">' + fmtCcy(freeBp.toFixed(2), targetCcy) + '</strong></div>';
   box.innerHTML = '<div class="calc-grid">' + bpRow + '<div class="calc-row"><span style="opacity:0.82">' + topLeftLbl + '</span><strong>' + topLeftVal + '</strong></div><div class="calc-row"><span style="opacity:0.82">Risk : Reward</span><strong class="calc-rr-val">' + rr + '</strong></div><div class="calc-row"><span style="opacity:0.82">' + slLbl + '</span><strong>' + riskTxt + '</strong></div><div class="calc-row"><span style="opacity:0.82">Target Profit (TP)</span><strong>' + rewTxt + '</strong></div><div class="calc-row calc-full"><span style="opacity:0.82">Est. Overnight Swap</span><strong>' + swTxt + '</strong></div></div>';
 }

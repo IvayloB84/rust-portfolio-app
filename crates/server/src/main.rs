@@ -9316,6 +9316,77 @@ async fn update_holding(
         .execute(&state.db)
         .await
     } else {
+        let (pid_opt, at_str, ccy_str): (Option<i64>, String, String) = sqlx::query_as("SELECT portfolio_id, asset_type, COALESCE(NULLIF(currency,''),'USD') FROM holdings WHERE id = ?").bind(id).fetch_one(&state.db).await.unwrap_or((None, "Stock".to_string(), "USD".to_string()));
+        let pid = resolve_portfolio_id(&state.db, user.id, pid_opt).await;
+        let l_rows: Vec<(String, String, String)> = sqlx::query_as("SELECT entry_type, CAST(amount AS TEXT), COALESCE(NULLIF(currency,''),'USD') FROM cash_ledger WHERE user_id = ? AND portfolio_id = ?").bind(user.id).bind(pid).fetch_all(&state.db).await.unwrap_or_default();
+        if !l_rows.is_empty() {
+            let eur_usd = state
+                .prices
+                .read()
+                .await
+                .get("EURUSD=X")
+                .map(|t| t.price)
+                .unwrap_or(Decimal::ONE);
+            let mut cash_u = Decimal::ZERO;
+            for (et, a_s, c_s) in l_rows {
+                if let Ok(v) = Decimal::from_str(&a_s) {
+                    let vu = if c_s == "EUR" { v * eur_usd } else { v };
+                    match et.as_str() {
+                        "DEPOSIT" | "DIVIDEND" | "TRANSFER_IN" => cash_u += vu,
+                        "WITHDRAWAL" | "FEE" | "TRANSFER_OUT" => cash_u -= vu,
+                        _ => {}
+                    }
+                }
+            }
+            let first_led_ts: i64 = sqlx::query_scalar("SELECT COALESCE(MIN(occurred_at), 0) FROM cash_ledger WHERE user_id = ? AND portfolio_id = ?").bind(user.id).bind(pid).fetch_one(&state.db).await.unwrap_or(0);
+            let h_rows: Vec<(String, String, String, String, String)> = sqlx::query_as("SELECT symbol, asset_type, CAST(quantity AS TEXT), CAST(avg_buy_price AS TEXT), COALESCE(NULLIF(currency,''),'USD') FROM holdings WHERE user_id = ? AND portfolio_id = ? AND id != ? AND (status = 'PENDING' OR (status = 'OPEN' AND COALESCE(created_at, 0) >= ?))").bind(user.id).bind(pid).bind(id).bind(first_led_ts).fetch_all(&state.db).await.unwrap_or_default();
+            let mut used_u = Decimal::ZERO;
+            for (hs, hat, hq_s, hp_s, hc) in h_rows {
+                let hq = Decimal::from_str(&hq_s).unwrap_or(Decimal::ZERO);
+                let hp = Decimal::from_str(&hp_s).unwrap_or(Decimal::ZERO);
+                let hu = if hat == "Forex" {
+                    hq * Decimal::from(100_000)
+                } else {
+                    hq
+                };
+                let hn = if hat == "Forex" && hs.starts_with("USD") {
+                    hu
+                } else if hc == "EUR" {
+                    hu * hp * eur_usd
+                } else {
+                    hu * hp
+                };
+                used_u += match hat.as_str() {
+                    "Forex" => hn / Decimal::from(30),
+                    "Index" => hn / Decimal::from(20),
+                    _ => hn,
+                };
+            }
+            let new_u = if at_str == "Forex" {
+                input.quantity * Decimal::from(100_000)
+            } else {
+                input.quantity
+            };
+            let new_n = if at_str == "Forex" && sym_str.starts_with("USD") {
+                new_u
+            } else if ccy_str == "EUR" {
+                new_u * input.avg_buy_price * eur_usd
+            } else {
+                new_u * input.avg_buy_price
+            };
+            let req_m = match at_str.as_str() {
+                "Forex" => new_n / Decimal::from(30),
+                "Index" => new_n / Decimal::from(20),
+                _ => new_n,
+            };
+            if req_m > (cash_u - used_u) + Decimal::new(1, 2) {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "Insufficient buying power for updated order margin requirement.",
+                )
+                    .into_response();
+            }
+        }
         sqlx::query("UPDATE holdings SET quantity = ?, avg_buy_price = ?, stop_loss = ?, take_profit = ? WHERE id = ? AND user_id = ?")
             .bind(input.quantity.to_string())
             .bind(input.avg_buy_price.to_string())
