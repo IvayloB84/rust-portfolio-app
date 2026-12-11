@@ -1411,7 +1411,7 @@ async function renderDetailIntel(h, d) {
       const badgeCls = (sData.risk_level === 'High' || sData.risk_level === 'Extreme') ? 'tv-red-pill' : 'tv-green-pill';
       sEl.innerHTML =
         '<div class="tv-card-hdr" style="margin-bottom:0.5rem">' +
-          '<div><strong class="tv-card-ttl">Sentiment &amp; Risk · ' + escH(sData.symbol || h.symbol) + '</strong><div class="tv-sub-lbl" style="margin-top:0.15rem">' + escH(sData.source_label || '') + '</div></div>' +
+          '<div><strong class="tv-card-ttl">Sentiment &amp; Risk · ' + escH(String(sData.symbol || h.symbol || '').replace(/^[^A-Z0-9]+/i, '')) + '</strong><div class="tv-sub-lbl" style="margin-top:0.15rem">' + escH(sData.source_label || '') + '</div></div>' +
           '<span class="' + badgeCls + '">' + escH(sData.risk_level) + ' Risk · ' + sData.risk_score + '/100</span>' +
         '</div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.78rem;font-weight:700;margin-bottom:0.3rem">' +
@@ -7566,7 +7566,11 @@ function applyQuickSize(target, mode) {
   const atype = isEdit ? (activeHolding?.asset_type || 'Stock') : (document.getElementById('asset_type')?.value || 'Stock');
   if (!qEl || !pEl) return;
   const px = Number(cleanDec(pEl.value || '0')) || 0;
-  const bp = getLiveBuyingPower();
+  const isPendEditQs = isEdit && !dcaMode && activeHolding && String(activeHolding.status || '').toUpperCase() === 'PENDING';
+  const curResQs = (isPendEditQs && typeof calcOrderMarginAcct === 'function')
+    ? Number(calcOrderMarginAcct(activeHolding.asset_type || 'Stock', activeHolding.symbol || '', activeHolding.currency || 'USD', Number(activeHolding.quantity || 0), Number(activeHolding.avg_buy_price || 0)) || 0)
+    : 0;
+  const bp = getLiveBuyingPower() + curResQs;
   if (bp <= 0) { const pv = document.getElementById('add-order-preview'); if (pv) pv.innerHTML = '<div style="margin-top:0.35rem;font-size:0.78rem;color:#ef4444;font-weight:700">Insufficient Buying Power (0.00 available) — close a position or deposit funds.</div>'; return; }
   if (px <= 0) { const pv = document.getElementById('add-order-preview'); if (pv) pv.innerHTML = '<div style="margin-top:0.35rem;font-size:0.78rem;color:#f59e0b;font-weight:700">Select a symbol or enter an Entry Price first before using Quick Size.</div>'; return; }
   const sym = isEdit ? (activeHolding?.symbol || '') : (document.getElementById('symbol')?.value || '');
@@ -7586,7 +7590,7 @@ function applyQuickSize(target, mode) {
   const dp = atype === 'Crypto' ? 4 : (atype === 'Forex' ? 2 : 3);
   const rounded = Math.max(atype === 'Crypto' ? 0.0001 : 0.01, Math.floor(qty * Math.pow(10, dp)) / Math.pow(10, dp));
   qEl.value = String(rounded);
-  if (isEdit) { qEl.classList.remove('field-err'); updateEditOrderPreview(); syncEditSaveDirty(); }
+  if (isEdit) { qEl.classList.remove('field-err'); updateOrderCalcPreview(); syncEditSaveDirty(); }
   else { updateAddOrderPreview(); }
 }
 
