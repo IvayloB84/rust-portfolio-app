@@ -3005,27 +3005,7 @@ function ensureAdminProUsersCard() {
   card.dataset.allowed = '1';
   return card;
 }
-async function loadAdminUserPlans() {
-  if (!isOwnerUser()) return;
-  const host = ensureAdminProUsersCard() || document.getElementById('admin-pro-users-card');
-  if (!host) return;
-  host.dataset.allowed = '1';
-  host.style.display = 'block';
-  try {
-    const r = await fetch('/portfolio/api/admin/users/plans');
-    if (!r.ok) return;
-    window._adminProUsersCache = await r.json();
-    renderAdminUserPlansFiltered();
-  } catch (_) {}
-}
-window.toggleUserProPlan = async function(uid, nextTier) {
-  const r = await fetch('/portfolio/api/admin/users/plans', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: Number(uid), plan_tier: nextTier })
-  });
-  if (r.ok) await loadAdminUserPlans();
-};
+async function loadAdminUserPlans() {}
 
 window.proDivFilter = window.proDivFilter || 'all';
 window.setProDivFilter = function(f) {
@@ -3717,12 +3697,7 @@ function isOwnerUser() {
   const u = window.currentUserObj;
   return Boolean(u && u.provider !== 'demo' && Number(u.id) === 1);
 }
-function isProEnabled() {
-  const u = window.currentUserObj;
-  if (!u || u.provider === 'demo') return false;
-  if (String(u.plan_tier || '').toLowerCase() === 'pro') return true;
-  return isOwnerUser() && localStorage.getItem('owner_pro_preview') !== '0';
-}
+function isProEnabled() { return false; }
 function isHideDemoActive() {
   return false;
 }
