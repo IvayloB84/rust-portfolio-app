@@ -4470,7 +4470,7 @@ function renderHistoryView() {
       const t = escH(isCcy ? String(n.title || '') : String(n.title || '').replace(n.symbol, lbl));
       const bd = escH(isCcy ? String(n.body || '') : String(n.body || '').replace(n.symbol, lbl));
       const dt = new Date((n.created_at || 0) * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-      return '<div class="hist-log-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.2rem"><strong style="font-size:0.88rem">' + t + '</strong><span style="font-size:0.74rem;color:#94a3b8;flex-shrink:0">' + dt + '</span></div><div class="notif-dd-sub">' + bd + '</div></div>';
+      return '<div class="hist-log-card"><div class="hist-log-hdr"><strong class="hist-log-title">' + t + '</strong><span class="hist-log-ts">' + dt + '</span></div><div class="notif-dd-sub">' + bd + '</div></div>';
     }).join('');
     const rem = nList.length - shown.length;
     const pager = nList.length > 5 ? '<div class="hist-more-bar">' + (rem > 0 ? '<button type="button" class="nd-act-btn" onclick="stepHistVis(15)">Show more (+' + Math.min(15, rem) + ')</button>' : '') + (vis > 5 ? '<button type="button" class="nd-del-btn" onclick="stepHistVis(0)">Show less</button>' : '') + '</div>' : '';
@@ -4491,17 +4491,20 @@ function renderHistoryView() {
     const p = Number(t.converted_pnl ?? t.realized_pnl), dCode = t.display_currency || reqBase, qCode = t.currency || 'USD';
     const dp = t.asset_type === 'Forex' ? 3 : 2;
     const dt = new Date(t.closed_at * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    return '<div class="hist-log-card" style="display:flex;flex-direction:column;gap:0.45rem">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center">' +
-        '<div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap"><strong>' + escH(fmtInstrumentLabel(t.symbol)) + '</strong><span class="pill ' + (t.side === 'SHORT' ? 'short' : 'long') + '" style="margin:0">' + t.side + '</span><span class="pill" style="margin:0">' + t.close_reason + '</span></div>' +
-        '<div class="' + (p >= 0 ? 'pos' : 'neg') + '" style="font-weight:700;font-size:1rem">' + fmtCcy((p >= 0 ? '+' : '-') + fmt(Math.abs(p)), dCode) + '</div>' +
+    const qtyLbl = t.quantity + (t.asset_type === 'Forex' ? ' lots' : '');
+    const pxLbl = fmtCcy(Number(t.entry_price).toFixed(dp), qCode) + ' → ' + fmtCcy(Number(t.exit_price).toFixed(dp), qCode);
+    const jBtn = (typeof isProEnabled === 'function' && isProEnabled())
+      ? '<button type="button" class="nd-act-btn" onclick="reviewClosedTradeInJournal(' + Number(t.id || 0) + ')">✎ + Journal</button>'
+      : '';
+    return '<div class="hist-log-card">' +
+      '<div class="hist-log-hdr">' +
+        '<div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;min-width:0"><strong class="hist-log-title">' + escH(fmtInstrumentLabel(t.symbol)) + '</strong><span class="pill ' + (t.side === 'SHORT' ? 'short' : 'long') + '" style="margin:0">' + escH(t.side) + '</span><span class="pill" style="margin:0">' + escH(t.close_reason) + '</span></div>' +
+        '<div style="display:flex;align-items:center;gap:0.55rem;flex-shrink:0"><strong class="hist-log-val ' + (p >= 0 ? 'pos' : 'neg') + '">' + fmtCcy((p >= 0 ? '+' : '-') + fmt(Math.abs(p)), dCode) + '</strong><span class="hist-log-ts">' + dt + '</span></div>' +
       '</div>' +
-      '<div style="display:grid;grid-template-columns:auto 1fr auto;gap:0.5rem;font-size:0.78rem;color:#94a3b8;border-top:1px solid rgba(148,163,184,0.18);padding-top:0.4rem">' +
-        '<div><span style="display:block;font-size:0.68rem;color:#94a3b8">Size</span>' + t.quantity + (t.asset_type === 'Forex' ? ' lots' : '') + '</div>' +
-        '<div><span style="display:block;font-size:0.68rem;color:#94a3b8">Open → Close</span>' + fmtCcy(Number(t.entry_price).toFixed(dp), qCode) + ' → ' + fmtCcy(Number(t.exit_price).toFixed(dp), qCode) + '</div>' +
-        '<div style="text-align:right"><span style="display:block;font-size:0.68rem;color:#94a3b8">Closed</span>' + dt + '</div>' +
-      '</div>' +
-      '<div style="display:flex;justify-content:flex-end;padding-top:0.25rem"><button type="button" onclick="reviewClosedTradeInJournal(' + Number(t.id || 0) + ')" style="width:auto;margin:0;padding:0.22rem 0.58rem;font-size:0.72rem;border-radius:0.42rem;border:1px solid rgba(2,132,199,0.35);background:rgba(2,132,199,0.08);color:#0284c7;font-weight:700;cursor:pointer">✎ + Journal <span style="font-size:0.64rem;opacity:0.85">PRO</span></button></div></div>';
+      '<div class="notif-dd-sub" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap">' +
+        '<span>Size: ' + escH(qtyLbl) + ' · Open → Close: ' + pxLbl + '</span>' +
+        jBtn +
+      '</div></div>';
   }).join('');
   const rem = list.length - shown.length;
   const pager = list.length > 5 ? '<div class="hist-more-bar">' + (rem > 0 ? '<button type="button" class="nd-act-btn" onclick="stepHistVis(15)">Show more (+' + Math.min(15, rem) + ')</button>' : '') + (vis > 5 ? '<button type="button" class="nd-del-btn" onclick="stepHistVis(0)">Show less</button>' : '') + '</div>' : '';

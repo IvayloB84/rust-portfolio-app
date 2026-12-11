@@ -99,6 +99,7 @@ jobs:
           docker push ${{ steps.image.outputs.name }}:${{ github.sha }}
 
   update-gitops-manifest:
+    if: github.event.repository.name == 'rust-portfolio-app-pro'
     needs: [rust-quality, build-and-push, secret-scan, dockerfile-lint, sast-scan]
     runs-on: ubuntu-latest
     environment: production
