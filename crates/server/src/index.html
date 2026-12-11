@@ -820,9 +820,9 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
       <div class="d-grid" id="d-stats"></div><div id="d-tv-intel" class="tv-intel-wrap"></div><div id="d-pos-list" style="display:flex;flex-direction:column;gap:0.4rem;margin-top:0.65rem"></div>
       <div style="margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid #334155">
         <div id="edit-msg"></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">
+        <div id="d-act-bar" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0.45rem">
           <button type="button" id="new-pos-btn" class="d-act-new">+ New Position</button>
-          <button type="button" id="drawer-btn" class="d-act-mod" onclick="if(dcaMode&&activeHolding)setEditFields(activeHolding);toggleEditDrawer();"><span id="edit-title">Modify Position</span><span id="drawer-arr">▾</span></button>
+          <button type="button" id="drawer-btn" class="d-act-mod" onclick="if(dcaMode&&activeHolding)setEditFields(activeHolding);toggleEditDrawer();"><span id="edit-title">Edit SL / TP</span><span id="drawer-arr">▾</span></button>
           <button type="button" id="close-pos-btn" class="d-act-close">Close Position</button>
         </div>
         <div id="edit-drawer" class="d-drawer-card">

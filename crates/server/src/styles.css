@@ -861,7 +861,7 @@ html.light-theme #detail-box .d-stat strong, html.light-theme #detail-box .d-sta
 #detail-box button#edit-save { padding: 0.65rem 0.9rem !important; font-size: 0.92rem !important; font-weight: 600 !important; border-radius: 0.55rem !important; background: #1e293b !important; color: #f8fafc !important; border: 1px solid #475569 !important; }
 #detail-box button#edit-save:hover { background: #334155 !important; }
 html.light-theme #detail-box button#edit-save:hover { background: #f1f5f9 !important; }
-.d-act-close, html.light-theme .d-act-close, html.light-theme #detail-box #close-pos-btn:not([data-armed="1"]) { grid-column: 1 / -1; padding: 0.68rem 0.9rem !important; font-size: 0.9rem !important; font-weight: 700 !important; border-radius: 0.55rem !important; background: #dc2626 !important; color: #ffffff !important; border: none !important; display: flex; justify-content: center; align-items: center; }
+.d-act-close, html.light-theme .d-act-close, html.light-theme #detail-box #close-pos-btn:not([data-armed="1"]) { padding: 0.68rem 0.9rem !important; font-size: 0.9rem !important; font-weight: 700 !important; border-radius: 0.55rem !important; background: #dc2626 !important; color: #ffffff !important; border: none !important; display: flex; justify-content: center; align-items: center; }
 .d-act-close:hover, html.light-theme .d-act-close:hover, html.light-theme #detail-box #close-pos-btn:not([data-armed="1"]):hover { background: #b91c1c !important; }
 
 .d-drawer-card { display: none; margin-top: 0.65rem; background: #1e293b; border: 1px solid #334155; border-radius: 0.65rem; padding: 0.8rem; color: #e2e8f0; }
@@ -1456,3 +1456,7 @@ html.light-theme .row-dots-dd button{color:#202124!important}
 html.light-theme .row-dots-dd button:hover{background:#e8f0fe!important;color:#1967d2!important}
 html.light-theme .row-dots-dd button.row-dd-del{border-top-color:#e8eaed!important;color:#d93025!important}
 html.light-theme .row-dots-dd button.row-dd-del:hover{background:#fce8e6!important;color:#b31412!important}
+
+#new-pos-btn.cancel-mode { background: rgba(239, 68, 68, 0.14) !important; color: #fca5a5 !important; border: 1px solid rgba(248, 113, 113, 0.45) !important; box-shadow: none !important; }
+#new-pos-btn.cancel-mode:hover { background: rgba(239, 68, 68, 0.22) !important; color: #fecaca !important; }
+html.light-theme #new-pos-btn.cancel-mode { background: #fef2f2 !important; color: #b91c1c !important; border: 1px solid #fca5a5 !important; box-shadow: none !important; }
