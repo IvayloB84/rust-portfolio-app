@@ -9249,13 +9249,24 @@ async fn update_holding(
     };
     let is_open = st_str.eq_ignore_ascii_case("OPEN");
     let ref_px = if is_open {
-        state
-            .prices
-            .read()
-            .await
-            .get(&sym_str)
-            .map(|t| t.price)
-            .unwrap_or(input.avg_buy_price)
+        let p_live = state.prices.read().await.get(&sym_str).map(|t| t.price);
+        let p_brk = if p_live.is_none() {
+            state
+                .broker_prices
+                .read()
+                .await
+                .iter()
+                .find(|((_, s), _)| s == &sym_str)
+                .map(|(_, (p, _))| *p)
+        } else {
+            None
+        };
+        let p_prev = if p_live.is_none() && p_brk.is_none() {
+            state.prev_closes.read().await.get(&sym_str).copied()
+        } else {
+            None
+        };
+        p_live.or(p_brk).or(p_prev).unwrap_or(input.avg_buy_price)
     } else {
         input.avg_buy_price
     };

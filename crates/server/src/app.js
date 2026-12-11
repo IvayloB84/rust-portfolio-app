@@ -629,7 +629,7 @@ function setEditFields(h) {
   const npb = document.getElementById('new-pos-btn'); if (npb) npb.textContent = '+ New Position';
   const isFxEd = h.asset_type === 'Forex';
   qEl.value = h.quantity;
-  pEl.value = isFxEd && h.avg_buy_price != null ? Number(h.avg_buy_price).toFixed(3) : h.avg_buy_price;
+  pEl.value = isFxEd && h.avg_buy_price != null ? Number(h.avg_buy_price).toFixed(4) : h.avg_buy_price;
   qEl.disabled = isOpen; pEl.disabled = isOpen;
   qEl.style.opacity = isOpen ? '0.6' : '1'; pEl.style.opacity = isOpen ? '0.6' : '1';
   document.getElementById('edit-sl').value = h.stop_loss != null ? (isFxEd ? Number(h.stop_loss).toFixed(3) : h.stop_loss) : '';
@@ -638,6 +638,7 @@ function setEditFields(h) {
   document.getElementById('edit-msg').textContent = '';
   updateOrderCalcPreview();
   captureEditSnapshot();
+  if (typeof renderDetailStats === 'function' && window.lastHistData) renderDetailStats(h, window.lastHistData);
 }
 function updateOrderCalcPreview() {
   const box = document.getElementById('edit-calc-box');
@@ -653,11 +654,14 @@ function updateOrderCalcPreview() {
   const mult = isFx ? 100000 : 1;
   const rFx = Number(window.lastEurUsdRate || 1) || 1;
   const targetCcy = baseSel.value === 'NATIVE' ? (window.activePortfolioCurrency || 'EUR') : baseSel.value;
+  const isOpenPos = activeHolding && String(activeHolding.status || '').toUpperCase() === 'OPEN';
+  const liveRef = (isOpenPos && Number(activeHolding.current_price) > 0) ? Number(activeHolding.current_price) : px;
+  const fxConvPx = liveRef > 0 ? liveRef : px;
   const toAcctCalc = qAmt => {
     let usdAmt = qAmt;
     if (isFx && activeHolding.symbol.length === 6) {
       const bC = activeHolding.symbol.slice(0, 3), qC = activeHolding.symbol.slice(3);
-      usdAmt = qC === 'USD' ? qAmt : (bC === 'USD' && px > 0 ? qAmt / px : (bC === 'EUR' && px > 0 ? (qAmt / px) * rFx : qAmt));
+      usdAmt = qC === 'USD' ? qAmt : (bC === 'USD' && fxConvPx > 0 ? qAmt / fxConvPx : (bC === 'EUR' && fxConvPx > 0 ? (qAmt / fxConvPx) * rFx : qAmt));
     } else {
       usdAmt = activeHolding.currency === 'EUR' ? qAmt * rFx : qAmt;
     }
@@ -671,16 +675,19 @@ function updateOrderCalcPreview() {
   const sw = window.fxSwapCache && window.fxSwapCache[activeHolding.symbol];
   const swPct = sw ? (isShort ? sw.shortPct : sw.longPct) : 0;
   const dailySwap = swPct ? (notional * (swPct / 100)) : 0;
-  const risk = (sl > 0) ? toAcctCalc((isShort ? (sl - px) : (px - sl)) * qty * mult) : null;
-  const reward = (tp > 0) ? toAcctCalc((isShort ? (px - tp) : (tp - px)) * qty * mult) : null;
+  const slValid = (sl > 0) && (isShort ? (sl > liveRef) : (sl < liveRef));
+  const tpValid = (tp > 0) && (isShort ? (tp < liveRef) : (tp > liveRef));
+  const risk = slValid ? toAcctCalc((isShort ? (sl - px) : (px - sl)) * qty * mult) : null;
+  const reward = tpValid ? toAcctCalc((isShort ? (px - tp) : (tp - px)) * qty * mult) : null;
   const rr = (risk != null && risk > 0 && reward != null && reward > 0) ? ('1 : ' + (reward / risk).toFixed(2)) : '—';
-  const riskTxt = risk != null ? (risk > 0 ? '<span class="neg">-' + fmtCcy(risk.toFixed(2), targetCcy) + '</span>' : '<span style="color:#d97706">Invalid SL</span>') : '—';
-  const rewTxt = reward != null ? (reward > 0 ? '<span class="pos">+' + fmtCcy(reward.toFixed(2), targetCcy) + '</span>' : '<span style="color:#d97706">Invalid TP</span>') : '—';
+  const slLbl = (risk != null && risk <= 0) ? 'Locked Profit (SL)' : 'Max Loss (SL)';
+  const riskTxt = (sl > 0) ? (slValid ? (risk <= 0 ? '<span class="pos">+' + fmtCcy(Math.abs(risk).toFixed(2), targetCcy) + '</span>' : '<span class="neg">-' + fmtCcy(risk.toFixed(2), targetCcy) + '</span>') : '<span style="color:#d97706">Invalid SL</span>') : '—';
+  const rewTxt = (tp > 0) ? (tpValid ? '<span class="pos">+' + fmtCcy(reward.toFixed(2), targetCcy) + '</span>' : '<span style="color:#d97706">Invalid TP</span>') : '—';
   const swTxt = dailySwap !== 0 ? ((dailySwap >= 0 ? '<span class="pos">+' : '<span class="neg">-') + fmtCcy(Math.abs(dailySwap).toFixed(2), targetCcy) + '/night</span>') : 'None';
   box.innerHTML = '<div class="calc-grid">' +
     '<div class="calc-row"><span style="opacity:0.82">Contract Value</span><strong>' + fmtCcy(notional.toFixed(2), targetCcy) + '</strong></div>' +
     '<div class="calc-row"><span style="opacity:0.82">Risk : Reward</span><strong style="color:#0284c7">' + rr + '</strong></div>' +
-    '<div class="calc-row"><span style="opacity:0.82">Max Loss (SL)</span><strong>' + riskTxt + '</strong></div>' +
+    '<div class="calc-row"><span style="opacity:0.82">' + slLbl + '</span><strong>' + riskTxt + '</strong></div>' +
     '<div class="calc-row"><span style="opacity:0.82">Target Profit (TP)</span><strong>' + rewTxt + '</strong></div>' +
     '<div class="calc-row calc-full"><span style="opacity:0.82">Est. Overnight Swap</span><strong>' + swTxt + '</strong></div></div>';
 }
@@ -734,7 +741,7 @@ function checkSlTpDir(side, refPx, slStr, tpStr) {
 }
 document.getElementById('edit-save').onclick = async () => {
   if (!activeHolding) return;
-  const msgEl = document.getElementById('edit-msg'); msgEl.textContent = '';
+  const msgEl = document.getElementById('edit-msg'); msgEl.classList.remove('ok-banner'); msgEl.style.removeProperty('color'); msgEl.textContent = '';
   ['edit-qty', 'edit-px', 'edit-sl', 'edit-tp'].forEach(id => document.getElementById(id)?.classList.remove('field-err'));
   const qRaw = cleanDec(document.getElementById('edit-qty').value), pRaw = cleanDec(document.getElementById('edit-px').value);
   const qIn = Number(qRaw), pIn = Number(pRaw);
@@ -780,9 +787,10 @@ document.getElementById('edit-save').onclick = async () => {
       saveBtn.style.setProperty('background', '#16a34a', 'important');
       saveBtn.style.setProperty('color', '#ffffff', 'important');
     }
-    msgEl.style.color = '#16a34a'; msgEl.textContent = wasDca ? '✓ Position added' : '✓ Updated';
+    msgEl.classList.add('ok-banner'); msgEl.style.removeProperty('color'); msgEl.textContent = wasDca ? '✓ Position added' : '✓ Updated';
     setTimeout(() => {
       toggleEditDrawer(false);
+      msgEl.classList.remove('ok-banner');
       msgEl.textContent = '';
       if (saveBtn) {
         saveBtn.textContent = 'Save Changes';
@@ -839,6 +847,7 @@ function toggleEditDrawer(force) {
   const show = force !== undefined ? force : d.style.display === 'none';
   d.style.display = show ? 'block' : 'none';
   if (a) a.textContent = show ? '▴' : '▾';
+  if (show && activeHolding && !dcaMode) setEditFields(activeHolding);
 }
 function favStorageKeys() {
   if (typeof isDemoUser === 'function' && isDemoUser()) return { syms: 'fav_symbols', meta: 'fav_meta' };
@@ -890,6 +899,7 @@ async function syncFavoritesFromServer() {
     localStorage.setItem(keys.meta, JSON.stringify(mergedMeta));
     syncDetailFavBtn();
     applyPosFilter();
+  if (typeof bindTruncTip === 'function' && tbody) { tbody.querySelectorAll('[data-full-name]').forEach(el => { delete el.dataset.tipBound; }); bindTruncTip(tbody); }
   } catch (_) {}
 }
 function pushFavToServer(sym, info, remove) {
@@ -1252,6 +1262,7 @@ async function openDetail(id) {
   if (!sameTickerOpen) {
     await loadHistory();
   } else {
+    if (typeof renderDetailStats === 'function') renderDetailStats(h, window.lastHistData || {});
     document.querySelectorAll('#d-pos-list [data-pid]').forEach(el => {
       el.classList.toggle('pos-act', String(el.dataset.pid) === String(h.id));
     });
@@ -1920,8 +1931,23 @@ async function loadHistory() {
   const hasDiv = !isFx && !isCrypto && !isIndex && divRate > 0 && divYld > 0;
   const qtyNum = Number(h.quantity) || 0, epNum = Number(h.avg_buy_price) || 0, curNum = Number(h.current_price) || epNum;
   const szUnit = isFx ? ' lots' : '';
-  const pnlVal = h.valuation ? Number(h.valuation.unrealized_pnl) : 0;
   const pnlCode = baseSel.value === 'NATIVE' ? hCcy(h) : baseSel.value;
+  const rFx = Number(window.lastEurUsdRate || 1) || 1;
+  let pnlVal = h.valuation ? Number(h.valuation.unrealized_pnl) : 0;
+  if (sameSym.length > 1 && curNum > 0 && epNum > 0 && h.status !== 'PENDING') {
+    const sDiff1 = h.side === 'SHORT' ? (epNum - curNum) : (curNum - epNum);
+    const u1 = isFx ? qtyNum * 100000 : qtyNum;
+    let raw1 = sDiff1 * u1;
+    if (isFx && h.symbol.length === 6) {
+      const bC1 = h.symbol.slice(0, 3), qC1 = h.symbol.slice(3);
+      const usd1 = qC1 === 'USD' ? raw1 : (bC1 === 'USD' ? raw1 / curNum : (bC1 === 'EUR' ? (raw1 / curNum) * rFx : raw1));
+      raw1 = pnlCode === 'EUR' ? usd1 / rFx : usd1;
+    } else if (baseSel.value !== 'NATIVE') {
+      const usd1 = h.currency === 'EUR' ? raw1 * rFx : raw1;
+      raw1 = pnlCode === 'EUR' ? usd1 / rFx : usd1;
+    }
+    pnlVal = raw1;
+  }
   const pnlStr = fmtCcy((pnlVal >= 0 ? '+' : '-') + fmtPnl(pnlVal), pnlCode);
   const pnlPct = (window.activePortfolioReadOnly && h.valuation && h.valuation.pnl_percent != null) ? Number(h.valuation.pnl_percent) : (epNum > 0 ? (((h.side === 'SHORT' ? (epNum - curNum) : (curNum - epNum)) / epNum) * 100) : 0);
   const pnlPctStr = (!isFx && epNum > 0) ? '(' + (pnlPct >= 0 ? '+' : '') + pnlPct.toFixed(2) + '%)' : '';
@@ -1935,7 +1961,6 @@ async function loadHistory() {
       ? '<br><span style="font-size:0.84em;font-weight:500;color:#fbbf24">' + ordKind + ' order</span>'
       : '<span id="d-pos-pnl" class="' + (pnlVal >= 0 ? 'pos' : 'neg') + '" style="display:flex;flex-wrap:wrap;align-items:baseline;gap:0.05rem 0.35rem;max-width:100%"><span id="d-pos-pnl-amt" style="white-space:nowrap">' + pnlStr + '</span>' + (pnlPctStr ? '<span id="d-pos-pnl-pct" style="font-size:0.86em;font-weight:600;opacity:0.9;white-space:nowrap">' + pnlPctStr + '</span>' : '') + '</span>');
   const units = isFx ? qtyNum * 100000 : qtyNum;
-  const rFx = Number(window.lastEurUsdRate || 1) || 1;
   const acctSym = baseSel.value === 'NATIVE' ? cs : ccySym(baseSel.value);
   const toAcct = qAmt => {
     if (baseSel.value === 'NATIVE') return qAmt;
@@ -2018,7 +2043,7 @@ async function loadHistory() {
   const fmtPct = p => p < 0.1 ? p.toFixed(2) + '%' : p.toFixed(1) + '%';
   const slDist = slNum > 0 && epNum > 0 ? (isFx ? fmtPips(Math.abs(epNum - slNum) / pipSz) : fmtPct((Math.abs(epNum - slNum) / epNum) * 100)) : '';
   const tpDist = tpNum > 0 && epNum > 0 ? (isFx ? fmtPips(Math.abs(tpNum - epNum) / pipSz) : fmtPct((Math.abs(tpNum - epNum) / epNum) * 100)) : '';
-  const fmtBoxCash = v => { const a = Math.abs(v); return a >= 10000 ? (Math.floor(a / 100) / 10).toFixed(1) + 'k' : (a >= 1000 ? (Math.floor(a / 10) / 100).toFixed(2) + 'k' : (Math.floor(a * 100) / 100).toFixed(2)); };
+  const fmtBoxCash = v => { const a = Math.abs(v); return a >= 10000 ? (a / 1000).toFixed(1) + 'k' : (a >= 1000 ? (a / 1000).toFixed(2) + 'k' : a.toFixed(2)); };
   const slTpTargetCcy = baseSel.value === 'NATIVE' ? (window.activePortfolioCurrency || 'EUR') : baseSel.value;
   const toSlTpCcy = qAmt => {
     let usdAmt = qAmt;
@@ -2030,13 +2055,16 @@ async function loadHistory() {
     }
     return slTpTargetCcy === 'EUR' ? usdAmt / rFx : usdAmt;
   };
-  const slCash = slNum > 0 ? fmtCcy('-' + fmtBoxCash(toSlTpCcy(Math.abs(epNum - slNum) * units)), slTpTargetCcy) : '';
+  const isShortBox = String(h.side || '').toUpperCase() === 'SHORT';
+  const slSigned = slNum > 0 ? (isShortBox ? (epNum - slNum) : (slNum - epNum)) : 0;
+  const slLockedProfit = slNum > 0 && slSigned >= 0;
+  const slCash = slNum > 0 ? fmtCcy((slLockedProfit ? '+' : '-') + fmtBoxCash(toSlTpCcy(Math.abs(slSigned) * units)), slTpTargetCcy) : '';
   const tpCash = tpNum > 0 ? fmtCcy('+' + fmtBoxCash(toSlTpCcy(Math.abs(tpNum - epNum) * units)), slTpTargetCcy) : '';
-  const rrTxt = (slNum > 0 && tpNum > 0 && Math.abs(epNum - slNum) > 0) ? ' | 1:' + (Math.abs(tpNum - epNum) / Math.abs(epNum - slNum)).toFixed(1) : '';
-  const b4Lbl = window.activePortfolioReadOnly ? 'Broker Sync Mode' : ('SL / TP' + (rrTxt ? rrTxt : ' Risk-Reward'));
+  const rrTxt = (slNum > 0 && !slLockedProfit && tpNum > 0 && Math.abs(epNum - slNum) > 0) ? ' | 1 : ' + (Math.abs(tpNum - epNum) / Math.abs(epNum - slNum)).toFixed(2) : '';
+  const b4Lbl = window.activePortfolioReadOnly ? 'Broker Sync Mode' : ('SL / TP' + (rrTxt ? rrTxt : (slLockedProfit ? ' · Profit Locked' : ' Risk-Reward')));
   const b4Val = window.activePortfolioReadOnly
     ? '<div style="display:flex;align-items:center;justify-content:center;min-height:2.1rem;color:#38bdf8;font-weight:700">Read-Only Live</div>'
-    : ((!slNum && !tpNum) ? '<div style="display:flex;align-items:center;justify-content:center;min-height:2.1rem;color:#94a3b8;font-weight:500">Not set</div>' : ((slNum ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.35rem;line-height:1.25"><span class="pill short" style="margin:0">SL</span><span class="neg" style="font-size:0.88em;white-space:nowrap">' + slDist + ' | ' + slCash + '</span></div>' : '') + (tpNum ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.35rem;line-height:1.25;margin-top:' + (slNum ? '0.28rem' : '0') + '"><span class="pill long" style="margin:0">TP</span><span class="pos" style="font-size:0.88em;white-space:nowrap">' + tpDist + ' | ' + tpCash + '</span></div>' : '')));
+    : ((!slNum && !tpNum) ? '<div style="display:flex;align-items:center;justify-content:center;min-height:2.1rem;color:#94a3b8;font-weight:500">Not set</div>' : ((slNum ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.35rem;line-height:1.25"><span class="pill ' + (slLockedProfit ? 'long' : 'short') + '" style="margin:0">SL</span><span class="' + (slLockedProfit ? 'pos' : 'neg') + '" style="font-size:0.88em;white-space:nowrap">' + slDist + ' | ' + slCash + '</span></div>' : '') + (tpNum ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.35rem;line-height:1.25;margin-top:' + (slNum ? '0.28rem' : '0') + '"><span class="pill long" style="margin:0">TP</span><span class="pos" style="font-size:0.88em;white-space:nowrap">' + tpDist + ' | ' + tpCash + '</span></div>' : '')));
   const nextStatsHtml =
     '<div class="d-stat"><small>' + b1Lbl + '</small><strong>' + b1Val + '</strong></div>' +
     '<div class="d-stat"><small>' + b2Lbl + '</small><strong id="d-box2-val">' + b2Val + '</strong></div>' +
@@ -2082,8 +2110,11 @@ async function loadHistory() {
 const lastPx = {};
 function renderRowHtml(h) {
   const hc = hCcy(h);
-  return '<tr data-id="' + h.id + '" data-sym-key="' + escH(String(h.symbol || '').replace(/^[^A-Z0-9]+/i, '').toUpperCase()) + '" onclick="if(!event.target.closest(\'button\'))openDetail(' + h.id + ')">' +
-    '<td class="sym-cell"><strong class="sym-title">' + escH(fmtInstrumentLabel(h.symbol, h.name)) + '</strong> <span class="pill">' + mktTag(h.symbol, h.asset_type) + '</span></td>' +
+  const lbl = fmtInstrumentLabel(h.symbol, h.name);
+  const favTxt = isFavSym(h.symbol) ? 'Remove Favorite' : 'Add to Favorites';
+  const delTxt = h.status === 'PENDING' ? 'Cancel Order' : 'Close / Delete';
+  return '<tr data-id="' + h.id + '" data-sym-key="' + escH(String(h.symbol || '').replace(/^[^A-Z0-9]+/i, '').toUpperCase()) + '" onclick="if(!event.target.closest(\'button,.row-dots-dd\'))openDetail(' + h.id + ')">' +
+    '<td class="sym-cell"><strong class="sym-title" title="' + escH(lbl) + '">' + escH(lbl) + '</strong> <span class="pill">' + mktTag(h.symbol, h.asset_type) + '</span></td>' +
     '<td>' + h.asset_type + '</td>' +
     '<td>' + h.quantity + '</td>' +
     '<td class="avg-cell">' + (String(h.avg_buy_price).includes('Orders') ? h.avg_buy_price : fmtCcy(Number(h.avg_buy_price).toFixed(h.asset_type === 'Forex' ? 4 : 2), hc)) + '</td>' +
@@ -2091,7 +2122,7 @@ function renderRowHtml(h) {
     '<td class="st-cell"></td>' +
     '<td class="mv-cell"></td>' +
     '<td class="pnl-cell"></td>' +
-    '<td><div class="row-act-wrap"><button type="button" class="row-fav-btn' + (isFavSym(h.symbol) ? ' active' : '') + '" title="' + (isFavSym(h.symbol) ? 'Remove from Favorites' : 'Add to Favorites') + '" onclick="event.stopPropagation();toggleRowFav(' + h.id + ')">' + (isFavSym(h.symbol) ? '★' : '☆') + '</button><button class="del" onclick="del(' + h.id + ')">✕</button></div></td></tr>';
+    '<td class="act-cell"><div class="row-dots-wrap"><button type="button" class="row-dots-btn" title="Actions" onclick="event.stopPropagation();toggleRowDotsMenu(event,' + h.id + ')">⋮</button><div id="row-dd-' + h.id + '" class="row-dots-dd" style="display:none"><button type="button" class="row-dd-fav" onclick="event.stopPropagation();closeRowDotsMenus();toggleRowFav(' + h.id + ')">' + favTxt + '</button><button type="button" onclick="event.stopPropagation();closeRowDotsMenus();openRowJournal(' + h.id + ')">Open in Journal</button><button type="button" class="row-dd-del" onclick="event.stopPropagation();closeRowDotsMenus();del(' + h.id + ')">' + delTxt + '</button></div></div></td></tr>';
 }
 function patchRow(tr, h) {
   const stTitle = tr.querySelector('.sym-title');
@@ -2120,7 +2151,8 @@ function patchRow(tr, h) {
     const cleanTick = String(h.symbol || '').replace(/^[^A-Z0-9]+/i, '');
     const hrn = fmtInstrumentLabel(h.symbol, h.name);
     const showSub = hrn && hrn.toUpperCase() !== cleanTick.toUpperCase();
-    sc.innerHTML = '<span class="cell-flex"><strong class="sym-title">' + escH(hrn || cleanTick) + '</strong>' + cntPill + sPill + pPill + alPill + '</span>' + (showSub ? '<span class="sub">' + escH(cleanTick) + '</span>' : '');
+    const fullLbl = hrn || cleanTick;
+    sc.innerHTML = '<span class="cell-flex"><strong class="sym-title" data-full-name="' + escH(fullLbl) + '">' + escH(fullLbl) + '</strong>' + cntPill + sPill + pPill + alPill + '</span>' + (showSub ? '<span class="sub">' + escH(cleanTick) + '</span>' : '');
   }
   const stCell = tr.querySelector('.st-cell');
   if (pxCell && pxCell.innerHTML !== pxText) pxCell.innerHTML = pxText;
@@ -3977,10 +4009,27 @@ async function load() {
     }
     const pnlEl = document.getElementById('d-pos-pnl');
     if (pnlEl && h.status !== 'PENDING') {
-      const pvW = Number(h.valuation?.unrealized_pnl || 0);
-      const psW = fmtCcy((pvW >= 0 ? '+' : '-') + fmtPnl(pvW), baseSel.value === 'NATIVE' ? hCcy(h) : baseSel.value);
       const epW = Number(h.avg_buy_price || 0), curW = Number(h.current_price || epW);
       const isFxW = h.asset_type === 'Forex' || h.asset_type === 'FX';
+      const dispW = baseSel.value === 'NATIVE' ? hCcy(h) : baseSel.value;
+      const sameLotsW = Object.values(holdingsMap).filter(x => x && x.symbol === h.symbol && !String(x.id).startsWith('__'));
+      let pvW = Number(h.valuation?.unrealized_pnl || 0);
+      if (sameLotsW.length > 1 && curW > 0 && epW > 0) {
+        const sDiffW = h.side === 'SHORT' ? (epW - curW) : (curW - epW);
+        const uW = isFxW ? (Number(h.quantity || 0) * 100000) : Number(h.quantity || 0);
+        const rFxW = Number(window.lastEurUsdRate || 1) || 1;
+        let rawW = sDiffW * uW;
+        if (isFxW && h.symbol.length === 6) {
+          const bCW = h.symbol.slice(0, 3), qCW = h.symbol.slice(3);
+          const usdW = qCW === 'USD' ? rawW : (bCW === 'USD' ? rawW / curW : (bCW === 'EUR' ? (rawW / curW) * rFxW : rawW));
+          rawW = dispW === 'EUR' ? usdW / rFxW : usdW;
+        } else if (baseSel.value !== 'NATIVE') {
+          const usdW = h.currency === 'EUR' ? rawW * rFxW : rawW;
+          rawW = dispW === 'EUR' ? usdW / rFxW : usdW;
+        }
+        pvW = rawW;
+      }
+      const psW = fmtCcy((pvW >= 0 ? '+' : '-') + fmtPnl(pvW), dispW);
       const pctW = (window.activePortfolioReadOnly && h.valuation && h.valuation.pnl_percent != null) ? Number(h.valuation.pnl_percent) : (epW > 0 ? (((h.side === 'SHORT' ? (epW - curW) : (curW - epW)) / epW) * 100) : 0);
       const pctStrW = (!isFxW && epW > 0) ? '(' + (pctW >= 0 ? '+' : '') + pctW.toFixed(2) + '%)' : '';
       const nxtCls = pvW >= 0 ? 'pos' : 'neg';
@@ -4515,7 +4564,7 @@ async function initSession() {
       if (sessionStorage.getItem('ui_user_menu') === '1') {
         const dd = document.getElementById('user-dd');
         if (dd) {
-          dd.style.display = 'block';
+          dd.style.display = 'flex';
           slideUserMenu(Number(sessionStorage.getItem('ui_user_pane') || 0));
         }
       }
@@ -5134,20 +5183,22 @@ function applyPosFilter() {
         holdingsMap[wid] = { id: wid, symbol: sym, name: cleanTitle, asset_type: info.asset_type || 'Stock', currency: info.currency || 'USD', side: 'LONG', status: 'WATCH', quantity: '0', avg_buy_price: '0', current_price: info.price ?? null };
         if (typeof openDetail === 'function') openDetail(wid);
       };
-      wTr.onclick = (e) => { if (!e.target.closest('button')) (window.activePortfolioReadOnly ? openWatchDetail() : quickAddFavSym(sym)); };
+      const wid = 'w_' + sym.replace(/[^A-Z0-9]/gi, '_');
+      wTr.onclick = (e) => { if (!e.target.closest('button,.row-dots-dd')) (window.activePortfolioReadOnly ? openWatchDetail() : quickAddFavSym(sym)); };
       wTr.innerHTML =
-        '<td class="sym-cell"><span class="cell-flex"><strong>' + sym + '</strong></span>' +
-          '<span class="sub">' + cleanTitle + '</span></td>' +
-        '<td>' + (info.asset_type || 'Stock') + '</td>' +
+        '<td class="sym-cell"><span class="cell-flex"><strong class="sym-title" data-full-name="' + escH(cleanTitle) + '">' + escH(cleanTitle) + '</strong></span>' +
+          '<span class="sub">' + escH(sym) + '</span></td>' +
+        '<td>' + escH(info.asset_type || 'Stock') + '</td>' +
         '<td>—</td>' +
         '<td class="avg-cell">—</td>' +
         '<td class="px-cell">' + pxTxt + '</td>' +
         '<td class="st-cell">' + fmtMktBadge(sym, info.asset_type || 'Stock') + '</td>' +
         '<td class="mv-cell">—</td><td class="pnl-cell">—</td>' +
-        '<td><div style="display:inline-flex;gap:0.4rem;align-items:center;justify-content:flex-end">' +
-          (window.activePortfolioReadOnly ? '' : '<button type="button" class="pill mkt" onclick="event.stopPropagation();quickAddFavSym(\'' + sym + '\')" style="width:auto;height:1.75rem;padding:0 0.65rem;font-size:0.75rem;font-weight:600;border-radius:0.45rem;background:rgba(2,132,199,0.15);color:#38bdf8;border:1px solid rgba(2,132,199,0.45);cursor:pointer;margin:0">+ Buy</button>') +
-          '<button type="button" class="pill cnt" onclick="event.stopPropagation();removeFavSym(\'' + sym + '\')" title="Remove from Favorites" style="width:1.75rem;min-width:1.75rem;height:1.75rem;padding:0;font-size:0.8rem;border-radius:0.45rem;background:rgba(245,158,11,0.14);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);cursor:pointer;margin:0">★</button>' +
-        '</div></td>';
+        '<td class="act-cell"><div class="row-dots-wrap"><button type="button" class="row-dots-btn" title="Actions" onclick="event.stopPropagation();toggleRowDotsMenu(event,\'' + wid + '\')">⋮</button><div id="row-dd-' + wid + '" class="row-dots-dd" style="display:none">' +
+          (window.activePortfolioReadOnly ? '' : '<button type="button" onclick="event.stopPropagation();closeRowDotsMenus();quickAddFavSym(\'' + sym + '\')">+ Buy / Open Order</button>') +
+          '<button type="button" onclick="event.stopPropagation();closeRowDotsMenus();openTraderNotebook({symbol:\'' + sym + '\',title:\'' + sym + ' Watchlist Note\',tags:\'' + sym + '\'})">Open in Journal</button>' +
+          '<button type="button" class="row-dd-del" onclick="event.stopPropagation();closeRowDotsMenus();removeFavSym(\'' + sym + '\')">Remove Favorite</button>' +
+        '</div></div></td>';
       tbody.appendChild(wTr);
     });
   }
@@ -7990,4 +8041,70 @@ window.reviewClosedTradeInJournal = async function(tradeId) {
       }
     });
   }
+})();
+
+window.closeRowDotsMenus = function() {
+  document.querySelectorAll('.row-dots-dd').forEach(el => { el.style.display = 'none'; });
+};
+window.toggleRowDotsMenu = function(ev, id) {
+  const dd = document.getElementById('row-dd-' + id);
+  if (!dd) return;
+  const open = dd.style.display === 'flex';
+  closeRowDotsMenus();
+  if (!open) {
+    dd.style.display = 'block';
+    const rect = dd.getBoundingClientRect();
+    if (rect.bottom > window.innerHeight - 12) {
+      dd.style.top = 'auto';
+      dd.style.bottom = '100%';
+    } else {
+      dd.style.top = '100%';
+      dd.style.bottom = 'auto';
+    }
+  }
+};
+window.openRowJournal = function(id) {
+  const h = holdingsMap[id];
+  if (!h) return;
+  const sym = String(h.symbol || '').trim();
+  const px = h.current_price != null ? fmtExactPx(h.current_price, h.asset_type === 'Forex' ? 4 : 2) + ' ' + hCcy(h) : '';
+  openTraderNotebook({
+    symbol: sym,
+    title: sym ? `${sym} Trade Thesis` : 'Trading Journal',
+    tags: sym,
+    html: sym ? `<h2>${sym}${px ? ' · ' + px : ''}</h2><ul><li><strong>Setup &amp; Thesis:</strong> </li><li><strong>Risk Levels (SL / TP):</strong> </li></ul>` : ''
+  });
+};
+document.addEventListener('click', e => { if (!e.target.closest('.row-dots-wrap')) closeRowDotsMenus(); });
+
+(function initTradeTableDelegatedTip() {
+  const getTip = () => {
+    let t = document.getElementById('corr-name-tip');
+    if (!t) { t = document.createElement('div'); t.id = 'corr-name-tip'; document.body.appendChild(t); }
+    return t;
+  };
+  const show = (el, ev) => {
+    const fn = el?.getAttribute('data-full-name');
+    if (!fn) return;
+    if (el.scrollWidth <= el.clientWidth + 1 && el.scrollWidth <= el.offsetWidth + 1) return;
+    const t = getTip();
+    t.textContent = fn;
+    t.style.display = 'block';
+    const r = el.getBoundingClientRect();
+    const cx = ev?.touches?.[0]?.clientX ?? ev?.clientX;
+    t.style.left = (cx ? Math.min(window.innerWidth - 310, Math.max(8, cx - 20)) : Math.min(window.innerWidth - 310, Math.max(8, r.left))) + 'px';
+    t.style.top = Math.max(8, r.top - t.offsetHeight - 8) + 'px';
+  };
+  const hide = () => { const t = document.getElementById('corr-name-tip'); if (t) t.style.display = 'none'; };
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest('#rows [data-full-name]');
+    if (el) show(el, e);
+  });
+  document.addEventListener('mouseout', e => {
+    if (e.target.closest('#rows [data-full-name]')) hide();
+  });
+  document.addEventListener('touchstart', e => {
+    const el = e.target.closest('#rows [data-full-name]');
+    if (el) { show(el, e); clearTimeout(window._corrTipTimer); window._corrTipTimer = setTimeout(hide, 2200); }
+  }, { passive: true });
 })();
