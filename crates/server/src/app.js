@@ -672,7 +672,7 @@ function updateOrderCalcPreview() {
   };
   const freeBp = typeof getLiveBuyingPower === 'function' ? Number(getLiveBuyingPower() || 0) : 0;
   if (!(qty > 0) || !(px > 0)) {
-    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap"><span>Enter <strong>' + (isFx ? 'Volume (lots)' : 'Quantity') + '</strong> and <strong>Price</strong> to preview margin &amp; risk.</span><span style="font-size:0.78rem;font-weight:700;color:#38bdf8">Buying Power: ' + fmtCcy(freeBp.toFixed(2), targetCcy) + '</span></div>';
+    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap"><span>Enter <strong>' + (isFx ? 'Volume (lots)' : 'Quantity') + '</strong> and <strong>Price</strong> to preview margin &amp; risk.</span><span class="calc-bp-val" style="font-size:0.78rem;font-weight:700">Buying Power: ' + fmtCcy(freeBp.toFixed(2), targetCcy) + '</span></div>';
     return;
   }
   const notional = toAcctCalc(qty * px * mult);
@@ -695,8 +695,9 @@ function updateOrderCalcPreview() {
   const topLeftLbl = isFx ? ('Pip Value · ' + Math.round(qty * mult).toLocaleString('en-US') + ' units') : 'Contract Notional';
   const topLeftVal = isFx ? (fmtCcy(pipValAcct.toFixed(2), targetCcy) + ' / pip') : fmtCcy(notional.toFixed(2), targetCcy);
   const marginLbl = dcaMode ? 'Required Margin' : 'Position Margin';
-  const bpRow = '<div class="calc-row"><span style="opacity:0.82">' + marginLbl + '</span><strong class="' + (hasEnoughBp ? 'pos' : 'neg') + '">' + fmtCcy(reqMargin.toFixed(2), targetCcy) + '</strong></div><div class="calc-row"><span style="opacity:0.82">Buying Power (Avail.)</span><strong style="color:#38bdf8">' + fmtCcy(freeBp.toFixed(2), targetCcy) + '</strong></div>';
-  box.innerHTML = '<div class="calc-grid">' + bpRow + '<div class="calc-row"><span style="opacity:0.82">' + topLeftLbl + '</span><strong>' + topLeftVal + '</strong></div><div class="calc-row"><span style="opacity:0.82">Risk : Reward</span><strong style="color:#0284c7">' + rr + '</strong></div><div class="calc-row"><span style="opacity:0.82">' + slLbl + '</span><strong>' + riskTxt + '</strong></div><div class="calc-row"><span style="opacity:0.82">Target Profit (TP)</span><strong>' + rewTxt + '</strong></div><div class="calc-row calc-full"><span style="opacity:0.82">Est. Overnight Swap</span><strong>' + swTxt + '</strong></div></div>';
+  const mCls = dcaMode ? (hasEnoughBp ? 'pos' : 'neg') : '';
+  const bpRow = '<div class="calc-row"><span style="opacity:0.82">' + marginLbl + '</span><strong class="' + mCls + '">' + fmtCcy(reqMargin.toFixed(2), targetCcy) + '</strong></div><div class="calc-row"><span style="opacity:0.82">Buying Power (Avail.)</span><strong class="calc-bp-val">' + fmtCcy(freeBp.toFixed(2), targetCcy) + '</strong></div>';
+  box.innerHTML = '<div class="calc-grid">' + bpRow + '<div class="calc-row"><span style="opacity:0.82">' + topLeftLbl + '</span><strong>' + topLeftVal + '</strong></div><div class="calc-row"><span style="opacity:0.82">Risk : Reward</span><strong class="calc-rr-val">' + rr + '</strong></div><div class="calc-row"><span style="opacity:0.82">' + slLbl + '</span><strong>' + riskTxt + '</strong></div><div class="calc-row"><span style="opacity:0.82">Target Profit (TP)</span><strong>' + rewTxt + '</strong></div><div class="calc-row calc-full"><span style="opacity:0.82">Est. Overnight Swap</span><strong>' + swTxt + '</strong></div></div>';
 }
 ['edit-side', 'edit-qty', 'edit-px', 'edit-sl', 'edit-tp'].forEach(id => {
   const el = document.getElementById(id);
@@ -711,7 +712,7 @@ function enterNewPosMode() {
   const dSub = document.getElementById('drawer-sub'); if (dSub) {
     const bpHdr = typeof getLiveBuyingPower === 'function' ? Number(getLiveBuyingPower() || 0) : 0;
     const ccyHdr = baseSel.value === 'NATIVE' ? (window.activePortfolioCurrency || 'EUR') : baseSel.value;
-    dSub.innerHTML = 'New Order on ' + escH(String(activeHolding.symbol || '').replace(/^[^A-Z0-9]+/i, '')) + ' <span style="margin-left:0.5rem;padding:0.14rem 0.5rem;border-radius:999px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.35);color:#38bdf8;font-size:0.74rem;font-weight:700">Buying Power: ' + fmtCcy(bpHdr.toFixed(2), ccyHdr) + '</span>';
+    dSub.innerHTML = 'New Order on ' + escH(String(activeHolding.symbol || '').replace(/^[^A-Z0-9]+/i, '')) + ' <span class="bp-hdr-pill" style="margin-left:0.5rem;padding:0.14rem 0.5rem;border-radius:999px;font-size:0.74rem;font-weight:700">Buying Power: ' + fmtCcy(bpHdr.toFixed(2), ccyHdr) + '</span>';
   }
   const dcaTog = document.getElementById('dca-toggle');
   if (dcaTog) dcaTog.style.display = 'none';
