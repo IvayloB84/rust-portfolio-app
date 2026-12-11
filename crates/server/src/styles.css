@@ -162,9 +162,10 @@ body.hide-ml-t212 #mob-csv-btn { display: none !important; }
     #detail-box .d-head > div:last-child { display: contents !important; }
     #detail-box .d-head #d-alert-btn { order: 2; margin-left: auto !important; }
     #detail-box .d-head #d-info-btn { order: 3; margin-left: 0 !important; }
-    #detail-box .d-head #d-fav-btn { order: 4; margin-left: 0 !important; }
-    #detail-box .d-head #d-full-btn { order: 5; margin-left: 0 !important; }
-    #detail-box .d-head #d-alert-btn, #detail-box .d-head #d-info-btn, #detail-box .d-head #d-fav-btn, #detail-box .d-head #d-full-btn { display: inline-flex !important; align-items: center !important; justify-content: center !important; width: 2.15rem !important; height: 2.15rem !important; min-width: 2.15rem !important; padding: 0 !important; gap: 0 !important; }
+    #detail-box .d-head #d-note-btn { order: 4; margin-left: 0 !important; }
+    #detail-box .d-head #d-fav-btn { order: 5; margin-left: 0 !important; }
+    #detail-box .d-head #d-full-btn { order: 6; margin-left: 0 !important; }
+    #detail-box .d-head #d-alert-btn, #detail-box .d-head #d-info-btn, #detail-box .d-head #d-note-btn, #detail-box .d-head #d-fav-btn, #detail-box .d-head #d-full-btn { display: inline-flex !important; align-items: center !important; justify-content: center !important; width: 2.15rem !important; height: 2.15rem !important; min-width: 2.15rem !important; padding: 0 !important; gap: 0 !important; }
     #detail-box .d-head .d-lbl { display: none !important; }
     #detail-box .d-head .d-star, #detail-box .d-head .d-f-ico, #detail-box .d-head .d-i-ico { font-size: 1.15rem !important; }
     #detail-box .d-head > div:first-child > div { order: 6; flex: 1 1 55%; min-width: 0; }
