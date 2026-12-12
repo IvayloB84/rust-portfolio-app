@@ -1482,3 +1482,14 @@ html.light-theme #edit-calc-box .pos, html.light-theme .d-calc-card .calc-row st
 #edit-calc-box .neg, .d-calc-card .calc-row strong.neg { color: #f87171 !important; }
 html.light-theme #edit-calc-box .neg, html.light-theme .d-calc-card .calc-row strong.neg { color: #dc2626 !important; }
 
+
+.bp-actions-wrap { display: inline-flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+.bp-cash-btn { width: auto; padding: 0.42rem 0.85rem; font-size: 0.84rem; border-radius: 0.5rem; background: #1e293b; color: #e2e8f0; border: 1px solid #334155; font-weight: 600; transition: background 0.15s ease, border-color 0.15s ease; }
+.bp-cash-btn:hover { background: #263348; border-color: #475569; }
+html.light-theme .bp-cash-btn { background: #ffffff !important; color: #202124 !important; border: 1px solid #dadce0 !important; }
+html.light-theme .bp-cash-btn:hover { background: #f1f3f4 !important; border-color: #bdc1c6 !important; }
+@media (max-width: 768px) {
+  #trade-bp-bar { justify-content: center; text-align: center; }
+  .bp-actions-wrap { width: 100%; justify-content: center; }
+  .bp-cash-btn { margin: 0 auto; }
+}
