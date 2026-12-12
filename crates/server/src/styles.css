@@ -1493,3 +1493,24 @@ html.light-theme .bp-cash-btn:hover { background: #f1f3f4 !important; border-col
   .bp-actions-wrap { width: 100%; justify-content: center; }
   .bp-cash-btn { margin: 0 auto; }
 }
+
+#bsync-modal-bg { background: #0f172a; color: #f8fafc; }
+.bsync-modal-hdr { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-bottom: .75rem; margin-bottom: .85rem; border-bottom: 1px solid #1e293b; }
+#bsync-back-btn { display: inline-flex; align-items: center; gap: .3rem; width: auto; background: #1e293b; border: 1px solid #334155; color: #e2e8f0; padding: .42rem .75rem; border-radius: .55rem; font-size: .9rem; font-weight: 600; }
+#bsync-back-btn:hover { background: #263348; border-color: #475569; }
+.bsync-ro-tag { font-size: .75rem; color: #38bdf8; background: rgba(2,132,199,.12); border: 1px solid rgba(2,132,199,.35); padding: .22rem .55rem; border-radius: .45rem; font-weight: 600; }
+.bsync-modal-note { background: rgba(30,41,59,0.55); border: 1px solid #334155; border-radius: .65rem; padding: .75rem .9rem; font-size: .8rem; color: #94a3b8; line-height: 1.5; }
+.bsync-modal-note strong { color: #e2e8f0; }
+.bsync-modal-note .bsync-note-path { color: #38bdf8; }
+html.light-theme #bsync-modal-bg { background: #f8fafc !important; color: #202124 !important; }
+html.light-theme .bsync-modal-hdr { border-bottom-color: #dadce0 !important; }
+html.light-theme #bsync-back-btn { background: #ffffff !important; border: 1px solid #dadce0 !important; color: #202124 !important; }
+html.light-theme #bsync-back-btn:hover { background: #f1f3f4 !important; border-color: #bdc1c6 !important; }
+html.light-theme .bsync-ro-tag { background: #e8f0fe !important; color: #1967d2 !important; border-color: #1a73e8 !important; }
+html.light-theme #acct-bsync-card { background: #ffffff !important; border: 1px solid #dadce0 !important; color: #202124 !important; }
+html.light-theme #bsync-save-btn { background: #1a73e8 !important; color: #ffffff !important; }
+html.light-theme #bsync-save-btn:hover { background: #1557b0 !important; }
+html.light-theme .bsync-modal-note { background: #ffffff !important; border: 1px solid #dadce0 !important; color: #5f6368 !important; }
+html.light-theme .bsync-modal-note strong { color: #202124 !important; }
+html.light-theme .bsync-modal-note .bsync-note-path { color: #1967d2 !important; }
+html.light-theme #bsync-list > div { background: #f8fafc !important; border-color: #dadce0 !important; color: #202124 !important; }

@@ -3681,6 +3681,7 @@ async function syncPortfolios(stayInDashboard) {
     const rTit = document.getElementById('ro-sync-title');
     if (rTit && curPf) rTit.textContent = 'Read-Only Sync · ' + (bNames[curPf.broker] || curPf.name);
   }
+  if (typeof syncBrokerQuickBtn === 'function') syncBrokerQuickBtn();
   if (curPf) {
     localStorage.removeItem('demo_portfolio_name');
     const pt = document.querySelector('#app-screen strong');
@@ -4793,6 +4794,48 @@ Open position,2026-11-26 16:30:00,USA 500,US500,Buy,1.0,7050.00,6500.00,7800.00,
 let parsedCsvRows = [];
 let lastSampleKind = 'invest';
 
+window.handleBrokerOrCsvBtn = function() {
+  if (typeof isDemoUser === 'function' && isDemoUser()) {
+    if (typeof exitDemoToRegister === 'function') exitDemoToRegister();
+    return;
+  }
+  openBrokerSyncModal();
+};
+window.openBrokerSyncModal = function() {
+  if (typeof isDemoUser === 'function' && isDemoUser()) return;
+  const dd = document.getElementById('user-dd'); if (dd) dd.style.display = 'none';
+  const slot = document.getElementById('bsync-modal-slot');
+  const bCard = document.getElementById('acct-bsync-card');
+  if (slot && bCard) {
+    if (!bCard._origParent) { bCard._origParent = bCard.parentNode; bCard._origNext = bCard.nextSibling; }
+    bCard.style.display = '';
+    slot.appendChild(bCard);
+  }
+  if (typeof onBrokerSyncChange === 'function') onBrokerSyncChange();
+  if (typeof loadBrokerConnections === 'function') loadBrokerConnections();
+  const el = document.getElementById('bsync-modal-bg');
+  if (el) { el.style.visibility = 'visible'; el.style.pointerEvents = 'auto'; el.style.transform = 'translateX(0)'; }
+};
+window.closeBrokerSyncModal = function() {
+  const el = document.getElementById('bsync-modal-bg');
+  if (el) { el.style.transform = 'translateX(100%)'; el.style.visibility = 'hidden'; el.style.pointerEvents = 'none'; }
+  const bCard = document.getElementById('acct-bsync-card');
+  if (bCard && bCard._origParent) {
+    bCard._origParent.insertBefore(bCard, bCard._origNext || null);
+  }
+};
+window.syncBrokerQuickBtn = function(hasBroker) {
+  const btn = document.getElementById('mob-csv-btn');
+  if (!btn) return;
+  if (typeof isDemoUser === 'function' && isDemoUser()) {
+    btn.style.display = '';
+    btn.textContent = '↑ Import CSV (Trading 212 / Broker)';
+    return;
+  }
+  const hasAny = Boolean(hasBroker) || Boolean(window._hasBrokerSyncConnected) || (Array.isArray(window.userPortfolios) && window.userPortfolios.some(pf => Boolean(pf && pf.broker)));
+  btn.style.display = hasAny ? 'none' : '';
+  btn.textContent = '⇄ Connect Read-Only Broker API';
+};
 function openCsvModal() {
   if (document.documentElement.classList.contains('demo-mode')) return;
   const dd = document.getElementById('user-dd'); if (dd) dd.style.display = 'none';
@@ -4805,7 +4848,7 @@ function onBrokerSyncChange() {
   const k = document.getElementById('bsync-key');
   const s = document.getElementById('bsync-secret');
   if (!k || !s) return;
-  if (b === 'trading212') { k.placeholder = 'Trading 212 Read-Only API Key'; s.placeholder = 'Trading 212 API Secret'; s.style.display = ''; }
+  if (b === 'trading212') { k.placeholder = 'Trading 212 Read-Only API Key'; s.placeholder = 'Trading 212 API Secret (optional)'; s.style.display = ''; }
   else if (b === 'binance') { k.placeholder = 'Binance Read-Only API Key'; s.placeholder = 'Binance Read-Only API Secret'; s.style.display = ''; }
   else { k.placeholder = 'IBKR Flex Web Service Token'; s.placeholder = 'IBKR Flex Query ID'; s.style.display = ''; }
 }
@@ -4816,6 +4859,8 @@ async function loadBrokerConnections() {
     const r = await fetch('/portfolio/api/broker-sync');
     if (!r.ok) return;
     const list = await r.json();
+    const arrList = Array.isArray(list) ? list : [];
+    if (typeof syncBrokerQuickBtn === 'function') syncBrokerQuickBtn(arrList.length > 0);
     const names = { trading212: 'Trading 212', binance: 'Binance Spot', ibkr: 'IBKR Flex' };
     box.innerHTML = (Array.isArray(list) ? list : []).map(c => {
       const ts = c.last_synced_at ? new Date(c.last_synced_at * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
@@ -4842,6 +4887,8 @@ async function submitBrokerConnect() {
     const d = await r.json();
     document.getElementById('bsync-key').value = '';
     document.getElementById('bsync-secret').value = '';
+    window._hasBrokerSyncConnected = true;
+    if (typeof syncBrokerQuickBtn === 'function') syncBrokerQuickBtn(true);
     if (d.portfolio_id) { window.activePortfolioId = Number(d.portfolio_id); localStorage.setItem('active_portfolio_id', String(window.activePortfolioId)); }
     if (msg) { msg.style.color = '#10b981'; msg.textContent = 'Synced ' + d.imported + ' new, ' + d.skipped_duplicates + ' updated in Read-Only portfolio.'; }
     await loadBrokerConnections(); await syncPortfolios(true); await load();

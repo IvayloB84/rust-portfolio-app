@@ -373,7 +373,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
           </div>
           <div style="display:flex;flex-direction:column;gap:0.75rem">
             <div id="acct-bsync-card" style="display:none;padding:0.75rem;border-radius:0.65rem;background:rgba(15,23,42,0.55);border:1px solid #334155">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem"><strong style="font-size:0.88rem">Broker API Sync (Read-Only)</strong><span class="pill" style="margin:0">Auto-Sync 60s</span></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem"><strong style="font-size:0.88rem">Broker API Sync (Read-Only)</strong></div>
               <div class="bsync-form-grid" style="display:grid;grid-template-columns:1fr 1.3fr 1.3fr auto;gap:0.45rem;align-items:center;margin-bottom:0.45rem">
                 <select id="bsync-broker" onchange="onBrokerSyncChange()"><option value="trading212">Trading 212</option><option value="binance">Binance Spot</option><option value="ibkr">IBKR Flex</option></select>
                 <input id="bsync-key" type="password" autocomplete="off" placeholder="Read-Only API Key / Token">
@@ -754,7 +754,7 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
   </form>
   <div id="add-mkt-notice" class="mkt-notice"></div>
   <div id="err-msg"></div>
-  <button type="button" id="mob-csv-btn" onclick="isDemoUser() ? exitDemoToRegister() : openCsvModal()">↑ Import CSV (Trading 212 / Broker)</button>
+  <button type="button" id="mob-csv-btn" onclick="handleBrokerOrCsvBtn()">↑ Import CSV (Trading 212 / Broker)</button>
   <div class="pos-bar">
     <div class="pos-tabs" id="pos-tabs">
       <button type="button" class="pos-tab" data-filter="FAV" onclick="setPosFilter('FAV')">★ Favorites <span id="cnt-FAV"></span></button>
@@ -889,6 +889,19 @@ html.light-theme .desk-rail{background:#ffffff;border-color:#e2e8f0;box-shadow:0
 </div>
 <div id="news-modal-list" style="display:flex;flex-direction:column;gap:0.55rem;font-size:0.85rem;color:#94a3b8">Loading market headlines...</div>
 <div id="intel-modal-list" style="display:none;flex-direction:column;gap:0.55rem;font-size:0.85rem;color:#94a3b8"></div></div></div>
+  <div id="bsync-modal-bg" class="bsync-modal-overlay" style="display:block;position:fixed;inset:0;z-index:66;overflow-y:auto;transform:translateX(100%);transition:transform .24s cubic-bezier(.22,1,.36,1);visibility:hidden;pointer-events:none;padding:.9rem 1rem 2rem">
+    <div style="max-width:780px;margin:0 auto">
+      <div class="bsync-modal-hdr">
+        <button type="button" id="bsync-back-btn" onclick="closeBrokerSyncModal()">← Back</button>
+        <strong style="font-size:1.05rem">Connect Broker API (Read-Only)</strong>
+        <span class="bsync-ro-tag">Auto-Sync 60s</span>
+      </div>
+      <div id="bsync-modal-slot" style="margin-bottom:.85rem"></div>
+      <div class="bsync-modal-note">
+        <strong>Where to find this later:</strong> Once connected, this quick-setup button hides from your portfolio view. You can manage, re-sync, or disconnect your API keys anytime under <strong class="bsync-note-path">User Account &rarr; Trading &amp; Preferences &rarr; Broker API Sync (Read-Only)</strong>.
+      </div>
+    </div>
+  </div>
   <div id="csv-bg" style="display:block;position:fixed;inset:0;background:#0f172a;z-index:66;overflow-y:auto;transform:translateX(100%);transition:transform .24s cubic-bezier(.22,1,.36,1);visibility:hidden;pointer-events:none;padding:.9rem 1rem 2rem">
     <div style="max-width:1080px;margin:0 auto">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding-bottom:.75rem;margin-bottom:.85rem;border-bottom:1px solid #1e293b">
