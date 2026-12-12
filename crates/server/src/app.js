@@ -253,9 +253,10 @@ function toggleUiTheme() {
 window.GlobalCurrency = {
   getMode() {
     const m = document.getElementById('base-ccy');
-    const saved = localStorage.getItem('global_display_ccy');
-    const v = (m && m.value) || saved || 'NATIVE';
-    return (v === 'USD' || v === 'EUR' || v === 'NATIVE') ? v : 'NATIVE';
+    const isDemo = typeof isDemoUser === 'function' && isDemoUser();
+    const saved = isDemo ? sessionStorage.getItem('demo_display_ccy') : localStorage.getItem('global_display_ccy');
+    const v = (m && m.value) || saved || (isDemo ? 'USD' : 'NATIVE');
+    return (v === 'USD' || v === 'EUR' || v === 'NATIVE') ? v : (isDemo ? 'USD' : 'NATIVE');
   },
   getTarget() {
     const mode = this.getMode();
@@ -289,7 +290,11 @@ window.GlobalCurrency = {
   },
   set(val) {
     const norm = (val === 'USD' || val === 'EUR' || val === 'NATIVE') ? val : 'NATIVE';
-    try { localStorage.setItem('global_display_ccy', norm); } catch (_) {}
+    const isDemo = typeof isDemoUser === 'function' && isDemoUser();
+    try {
+      if (isDemo) sessionStorage.setItem('demo_display_ccy', norm);
+      else localStorage.setItem('global_display_ccy', norm);
+    } catch (_) {}
     const m = document.getElementById('base-ccy');
     const d = document.getElementById('desk-base-ccy');
     if (m && m.value !== norm) { m.value = norm; m.dispatchEvent(new Event('change')); }
@@ -3440,6 +3445,7 @@ async function loadAccountSummary() {
   const db = document.getElementById('acct-del-open-btn'); if (db) db.disabled = isDemo;
   const ci = document.getElementById('acct-csv-imp-btn'); if (ci) ci.disabled = isDemo;
   window.currentUserObj = Object.assign(window.currentUserObj || {}, a);
+  if (a && a.provider === 'demo' && typeof setDisplayCcy === 'function') { setDisplayCcy(sessionStorage.getItem('demo_display_ccy') || 'USD'); }
   const oc = document.getElementById('acct-owner-card'); if (oc) { oc.style.display = a.is_root_owner ? 'flex' : 'none'; if (a.is_root_owner) await loadDelegatedAdmins(); }
   if (a.is_root_owner || isOwnerUser()) {
     const admBtn = document.getElementById('acct-tab-admin-btn'); if (admBtn) admBtn.style.display = '';
@@ -3591,6 +3597,8 @@ async function handleHubAction(action) {
     if (pTitle) pTitle.textContent = dName;
     if (action === 'demo_sample') {
       const wasSample = window.demoHasSample;
+      try { sessionStorage.removeItem('demo_display_ccy'); } catch (_) {}
+      if (typeof setDisplayCcy === 'function') setDisplayCcy('USD');
       const rr = await fetch(wasSample ? '/portfolio/api/auth/demo/clear' : '/portfolio/api/auth/demo/reset', { method: 'POST' });
       const rj = (!wasSample && rr.ok) ? await rr.json().catch(() => null) : null;
       closeCreatePortfolioPage();
