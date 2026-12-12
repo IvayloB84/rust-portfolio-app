@@ -335,9 +335,19 @@ const cleanDec = v => { const s = String(v || '').trim().replace(/\s+/g, ''); re
 const fmt = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtPnl = v => Math.abs(Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const symIn = document.getElementById('symbol'), buyIn = document.getElementById('avg_buy_price'), acList = document.getElementById('ac-list'), baseSel = document.getElementById('base-ccy');
-baseSel.value = localStorage.getItem('base_ccy') || 'NATIVE';
+baseSel.value = localStorage.getItem('base_ccy') || 'USD';
 
-baseSel.onchange = () => { localStorage.setItem('base_ccy', baseSel.value); const d=document.getElementById('desk-base-ccy'); if(d) d.value=baseSel.value; const a=document.getElementById('acct-ccy-sel'); if(a) a.value=baseSel.value; if (window.currentUserObj && !isDemoUser()) fetch('/portfolio/api/account/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:window.currentUserObj.name||window.currentUserObj.email||'Trader',display_currency:baseSel.value})}).catch(()=>{}); load(); };
+baseSel.onchange = () => {
+  const isD = typeof isDemoUser === 'function' && isDemoUser();
+  try {
+    if (isD) sessionStorage.setItem('demo_base_ccy', baseSel.value);
+    else localStorage.setItem('base_ccy', baseSel.value);
+  } catch (_) {}
+  const d = document.getElementById('desk-base-ccy'); if (d) d.value = baseSel.value;
+  const a = document.getElementById('acct-ccy-sel'); if (a) a.value = baseSel.value;
+  if (window.currentUserObj && !isD) fetch('/portfolio/api/account/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: window.currentUserObj.name || window.currentUserObj.email || 'Trader', display_currency: baseSel.value }) }).catch(() => {});
+  load();
+};
 document.getElementById('asset_type').onchange = e => { document.getElementById('quantity').placeholder = e.target.value === 'Forex' ? 'Volume' : 'Quantity'; };
 let acTimer = null;
 function applyPick(it) {
@@ -4583,8 +4593,13 @@ async function initSession() {
   window.currentUserObj = u; if (typeof syncProModeUi === 'function') syncProModeUi();
   const _isD = Boolean(u && u.provider === 'demo');
   document.documentElement.classList.toggle('demo-mode', _isD);
-  const _mc = document.getElementById('mob-csv-btn');
-  if (_mc) { _mc.style.removeProperty('display'); _mc.disabled = false; _mc.textContent = _isD ? '↑ Import CSV & up to 3 portfolios (Registered Users) — Register →' : '↑ Import CSV (Trading 212 / Broker)'; }
+  if (_isD) {
+    const dCcy = sessionStorage.getItem('demo_base_ccy') || 'USD';
+    baseSel.value = dCcy;
+    const dEl = document.getElementById('desk-base-ccy'); if (dEl) dEl.value = dCcy;
+    const aEl = document.getElementById('acct-ccy-sel'); if (aEl) aEl.value = dCcy;
+  }
+  if (typeof syncBrokerQuickBtn === 'function') syncBrokerQuickBtn();
   if (u && u.provider !== 'demo') { trackPageView(sessionStorage.getItem('ui_view') || 'Trade'); fetch('/portfolio/api/account').then(r=>r.ok?r.json():null).then(ac=>{ if(ac && ac.display_currency && ac.display_currency !== baseSel.value){ baseSel.value = ac.display_currency; localStorage.setItem('base_ccy', ac.display_currency); const d=document.getElementById('desk-base-ccy'); if(d) d.value=ac.display_currency; load(); } }).catch(()=>{}); }
   const rawLbl = (u.name || u.email || 'U').trim(); document.getElementById('user-pill').textContent = rawLbl.charAt(0).toUpperCase(); setUserMenuLabel(u.name, u.email);
   document.getElementById('auth-screen').style.display = 'none';
