@@ -1,3 +1,12 @@
+if (!window._infoPopDocWired) {
+  window._infoPopDocWired = true;
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.info-pop-wrap')) {
+      document.querySelectorAll('.info-pop-card').forEach(el => el.remove());
+      document.querySelectorAll('.info-pop-btn[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    }
+  });
+}
 
 window.playNotifChime = function(force) {
   if (!force && localStorage.getItem('notifSoundMuted') === '1') return;
@@ -3918,7 +3927,7 @@ async function load() {
       '<button type="button" class="pos-tab" style="padding:0.3rem 0.62rem;font-size:0.8rem" onclick="applyQuickSize(\'add\',0.50)">50%</button>' +
       '<button type="button" class="pos-tab" style="padding:0.3rem 0.62rem;font-size:0.8rem" onclick="applyQuickSize(\'add\',0.99)">Max</button>' +
       '<button type="button" class="pos-tab" style="padding:0.3rem 0.62rem;font-size:0.8rem" onclick="applyQuickSize(\'add\',\'RISK1\')">1% Risk</button></span>';
-    bpEl.innerHTML = ('<span style="font-size:0.92rem"><strong>Buying Power:</strong> <span class="' + (freeM > 0 ? 'pos' : 'neg') + '" style="font-size:0.98rem;font-weight:700">' + fmt(Math.max(0, freeM)) + ' ' + subCcyTag + '</span>' + (locked > 0.005 ? ' <span title="Margin reserved by pending orders — cancel pending orders, close open positions, or deposit funds to free up Buying Power" style="opacity:0.82;font-size:0.84rem;cursor:help;border-bottom:1px dotted rgba(148,163,184,0.5)">(Cash ' + fmt(cashBal) + ' · Reserved ' + fmt(locked) + ')</span>' : '') + mlHtml + (freeM < -0.01 ? ' <span class="neg" title="Pending orders exceed available Cash — cancel pending orders or deposit funds" style="font-size:0.8rem;font-weight:700;margin-left:0.3rem;cursor:pointer">⚠ Shortfall -' + fmt(Math.abs(freeM)) + ' ' + subCcyTag + '</span>' : '') + '</span><div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap">' + qsBtns + '<button type="button" onclick="openCashModal()" style="width:auto;padding:0.42rem 0.85rem;font-size:0.84rem;border-radius:0.5rem;background:rgba(26,115,232,0.12);color:#38bdf8;border:1px solid rgba(56,189,248,0.45);font-weight:700">+ Deposit / Cash Ledger</button></div>');
+    bpEl.innerHTML = ('<span style="font-size:0.92rem"><strong>Buying Power:</strong> <span class="' + (freeM > 0 ? 'pos' : 'neg') + '" style="font-size:0.98rem;font-weight:700">' + fmt(Math.max(0, freeM)) + ' ' + subCcyTag + '</span>' + (locked > 0.005 ? ' <span data-tip="Margin reserved by pending orders — cancel pending orders, close open positions, or deposit funds to free up Buying Power" style="opacity:0.78;font-size:0.84rem;-webkit-user-select:none;user-select:none;cursor:pointer">(Cash ' + fmt(cashBal) + ' · Reserved ' + fmt(locked) + ')</span>' : '') + mlHtml + (freeM < -0.01 ? ' <span class="neg" title="Pending orders exceed available Cash — cancel pending orders or deposit funds" style="font-size:0.8rem;font-weight:700;margin-left:0.3rem;cursor:pointer">⚠ Shortfall -' + fmt(Math.abs(freeM)) + ' ' + subCcyTag + '</span>' : '') + '</span><div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap">' + qsBtns + '<button type="button" onclick="openCashModal()" style="width:auto;padding:0.42rem 0.85rem;font-size:0.84rem;border-radius:0.5rem;background:rgba(26,115,232,0.12);color:#38bdf8;border:1px solid rgba(56,189,248,0.45);font-weight:700">+ Deposit / Cash Ledger</button></div>');
   }
   ['val', 'val-sub', 'cost', 'cost-sub', 'pnl', 'rpnl', 'day', 'div'].forEach(k => setH('hub-' + k, document.getElementById('total-' + k).innerHTML));
   ['total-pnl', 'hub-pnl'].forEach(id => { const el = document.getElementById(id); if (el) el.className = pnl >= 0 ? 'pos' : 'neg'; });
@@ -8111,27 +8120,42 @@ document.addEventListener('click', e => { if (!e.target.closest('.row-dots-wrap'
     return t;
   };
   const show = (el, ev) => {
-    const fn = el?.getAttribute('data-full-name');
+    const tipTxt = el?.getAttribute('data-tip');
+    const fn = tipTxt || el?.getAttribute('data-full-name');
     if (!fn) return;
-    if (el.scrollWidth <= el.clientWidth + 1 && el.scrollWidth <= el.offsetWidth + 1) return;
+    if (!tipTxt && el.scrollWidth <= el.clientWidth + 1 && el.scrollWidth <= el.offsetWidth + 1) return;
     const t = getTip();
     t.textContent = fn;
     t.style.display = 'block';
     const r = el.getBoundingClientRect();
+    const tw = t.offsetWidth || 260, th = t.offsetHeight || 36;
     const cx = ev?.touches?.[0]?.clientX ?? ev?.clientX;
-    t.style.left = (cx ? Math.min(window.innerWidth - 310, Math.max(8, cx - 20)) : Math.min(window.innerWidth - 310, Math.max(8, r.left))) + 'px';
-    t.style.top = Math.max(8, r.top - t.offsetHeight - 8) + 'px';
+    const left = cx ? Math.min(window.innerWidth - tw - 12, Math.max(8, cx - 20)) : Math.min(window.innerWidth - tw - 12, Math.max(8, r.left));
+    const top = (r.top - th - 8 < 8) ? Math.min(window.innerHeight - th - 8, r.bottom + 8) : (r.top - th - 8);
+    t.style.left = left + 'px';
+    t.style.top = top + 'px';
   };
-  const hide = () => { const t = document.getElementById('corr-name-tip'); if (t) t.style.display = 'none'; };
-  document.addEventListener('mouseover', e => {
-    const el = e.target.closest('#rows [data-full-name]');
-    if (el) show(el, e);
+  let activeTipEl = null;
+  const sel = '#rows [data-full-name], [data-tip]:not(.hdr-circle)';
+  const hide = () => { activeTipEl = null; const t = document.getElementById('corr-name-tip'); if (t) t.style.display = 'none'; };
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType !== 'mouse') return;
+    const el = e.target.closest(sel);
+    if (el) { activeTipEl = el; show(el, e); }
   });
-  document.addEventListener('mouseout', e => {
-    if (e.target.closest('#rows [data-full-name]')) hide();
+  document.addEventListener('pointerout', e => {
+    if (e.pointerType !== 'mouse') return;
+    const el = e.target.closest(sel);
+    if (el && (!e.relatedTarget || !el.contains(e.relatedTarget))) hide();
   });
-  document.addEventListener('touchstart', e => {
-    const el = e.target.closest('#rows [data-full-name]');
-    if (el) { show(el, e); clearTimeout(window._corrTipTimer); window._corrTipTimer = setTimeout(hide, 2200); }
+  document.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    const el = e.target.closest(sel);
+    if (!el) { hide(); return; }
+    if (activeTipEl === el) { hide(); return; }
+    activeTipEl = el;
+    show(el, e);
+    clearTimeout(window._corrTipTimer);
+    window._corrTipTimer = setTimeout(hide, 5000);
   }, { passive: true });
 })();
