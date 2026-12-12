@@ -3864,52 +3864,53 @@ async function load() {
   const _isT212Top = String(window.activePortfolioBroker || '').toLowerCase() === 'trading212' || (document.getElementById('broker-ro-label')?.textContent || '').includes('Trading 212') || (document.querySelector('#pf-select option:checked')?.textContent || '').includes('Trading 212');
   document.body.classList.toggle('hide-ml-t212', !!_isT212Top);
   if (_isT212Top && ['Forex', 'Crypto', 'Index'].includes(typeof activePosFilter !== 'undefined' ? activePosFilter : '')) { setPosFilter('ALL'); }
+  const isCashMode = String(data.margin_type || document.getElementById('acct-margin-sel')?.value || 'CROSS').toUpperCase() === 'CASH';
+  const mReq = x => {
+    const q = Number(x.quantity || 0), px = Number(x.avg_buy_price || 0);
+    if (x.asset_type === 'Forex') {
+      const bC = String(x.symbol || '').slice(0, 3).toUpperCase();
+      const notUsd = bC === 'USD' ? (q * 100000) : (bC === 'EUR' && rate > 0 ? (q * 100000 * rate) : (q * 100000 * px));
+      const notDisp = (baseSel.value === 'EUR' && rate > 0) ? (notUsd / rate) : notUsd;
+      return isCashMode ? notDisp : (notDisp / 30);
+    }
+    const rawNot = q * px;
+    const usdNot = x.currency === 'EUR' && rate > 0 ? rawNot * rate : rawNot;
+    const dispNot = (baseSel.value === 'EUR' && rate > 0) ? (usdNot / rate) : usdNot;
+    return (!isCashMode && x.asset_type === 'Index') ? dispNot / 20 : dispNot;
+  };
+  const openHoldings = (data.holdings || []).filter(x => (x.status || 'OPEN') === 'OPEN');
+  const usedMargin = openHoldings.reduce((a, x) => a + mReq(x), 0);
+  const equityVal = totAcct;
+  const marginLvl = usedMargin > 0 ? (equityVal / usedMargin) * 100 : null;
+  const locked = (data.holdings || []).filter(x => x.status === 'PENDING').reduce((a, x) => a + mReq(x), 0), freeM = cashBal - locked;
+  window._activeBuyingPower = Math.max(0, freeM);
+  const mlBtn = document.getElementById('top-ml-btn'), mlDd = document.getElementById('ml-dd');
+  const isT212 = !!_isT212Top;
+  document.body.classList.toggle('hide-ml-t212', isT212);
+  const mlWrap = mlBtn ? mlBtn.closest('.ml-wrap') : null;
+  if (mlWrap) mlWrap.style.setProperty('display', isT212 ? 'none' : '', isT212 ? 'important' : '');
+  if (mlBtn) {
+    mlBtn.style.setProperty('display', isT212 ? 'none' : '', isT212 ? 'important' : '');
+    if (isT212 && mlDd) mlDd.style.display = 'none';
+    const isCrit = marginLvl !== null && marginLvl <= 100, isWarn = marginLvl !== null && marginLvl > 100 && marginLvl <= 150;
+    mlBtn.classList.remove('ml-ok', 'ml-warn', 'ml-crit');
+    mlBtn.classList.add(isCrit ? 'ml-crit' : (isWarn ? 'ml-warn' : 'ml-ok'));
+    const mlPref = '<span class="ml-desk-lbl">Margin Level </span><span class="ml-mob-lbl">ML </span>'; mlBtn.innerHTML = mlPref + (marginLvl !== null ? (marginLvl.toFixed(0) + '%' + (marginLvl <= 50 ? ' ⚠' : '')) : '∞');
+  }
+  if (mlDd) {
+    const stLbl = marginLvl === null ? 'No Active Margin Used' : (marginLvl <= 50 ? 'STOP-OUT ACTIVE (≤ 50%)' : (marginLvl <= 100 ? 'MARGIN CALL WARNING (≤ 100%)' : (marginLvl <= 150 ? 'Caution Zone (< 150%)' : 'Healthy Margin')));
+    mlDd.innerHTML = '<div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:#0284c7;margin-bottom:0.35rem">Margin Health (' + (isCashMode ? 'Cash 1:1' : 'Cross') + ')</div>' +
+      '<div style="font-size:0.84rem;font-weight:700;margin-bottom:0.55rem">' + stLbl + '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:0.35rem;font-size:0.8rem;border-top:1px solid rgba(148,163,184,0.18);padding-top:0.5rem">' +
+      '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Margin Level</span><strong>' + (marginLvl !== null ? marginLvl.toFixed(1) + '%' : '∞') + '</strong></div>' +
+      '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Account Equity</span><strong>' + fmt(equityVal) + ' ' + subCcyTag + '</strong></div>' +
+      '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Used Margin</span><strong>' + fmt(usedMargin) + ' ' + subCcyTag + '</strong></div>' +
+      '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Free Buying Power</span><strong class="' + (freeM > 0 ? 'pos' : 'neg') + '">' + fmt(Math.max(0, freeM)) + ' ' + subCcyTag + '</strong></div>' +
+      '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Margin Call / Stop-Out</span><span>100% / 50%</span></div>' +
+      '</div>';
+  }
   const bpEl = document.getElementById('trade-bp-bar');
   if (bpEl) {
-    const mReq = x => {
-      const q = Number(x.quantity || 0), px = Number(x.avg_buy_price || 0);
-      if (x.asset_type === 'Forex') {
-        const bC = String(x.symbol || '').slice(0, 3).toUpperCase();
-        const notUsd = bC === 'USD' ? (q * 100000) : (bC === 'EUR' && rate > 0 ? (q * 100000 * rate) : (q * 100000 * px));
-        const notDisp = (baseSel.value === 'EUR' && rate > 0) ? (notUsd / rate) : notUsd;
-        return notDisp / 30;
-      }
-      const rawNot = q * px;
-      const usdNot = x.currency === 'EUR' && rate > 0 ? rawNot * rate : rawNot;
-      const dispNot = (baseSel.value === 'EUR' && rate > 0) ? (usdNot / rate) : usdNot;
-      return x.asset_type === 'Index' ? dispNot / 20 : dispNot;
-    };
-    const openHoldings = (data.holdings || []).filter(x => (x.status || 'OPEN') === 'OPEN');
-    const usedMargin = openHoldings.reduce((a, x) => a + mReq(x), 0);
-    const equityVal = totAcct;
-    const marginLvl = usedMargin > 0 ? (equityVal / usedMargin) * 100 : null;
-    const locked = (data.holdings || []).filter(x => x.status === 'PENDING').reduce((a, x) => a + mReq(x), 0), freeM = cashBal - locked;
-    window._activeBuyingPower = Math.max(0, freeM);
-    const mlBtn = document.getElementById('top-ml-btn'), mlDd = document.getElementById('ml-dd');
-    const isT212 = window.activePortfolioBroker === 'trading212' || (document.getElementById('broker-ro-label')?.textContent || '').includes('Trading 212');
-    document.body.classList.toggle('hide-ml-t212', !!isT212);
-    const mlWrap = mlBtn ? mlBtn.closest('.ml-wrap') : null;
-    if (mlWrap) mlWrap.style.setProperty('display', isT212 ? 'none' : '', isT212 ? 'important' : '');
-    if (mlBtn) {
-      mlBtn.style.setProperty('display', isT212 ? 'none' : '', isT212 ? 'important' : '');
-      if (isT212 && mlDd) mlDd.style.display = 'none';
-      const isCrit = marginLvl !== null && marginLvl <= 100, isWarn = marginLvl !== null && marginLvl > 100 && marginLvl <= 150;
-      mlBtn.classList.remove('ml-ok', 'ml-warn', 'ml-crit');
-      mlBtn.classList.add(isCrit ? 'ml-crit' : (isWarn ? 'ml-warn' : 'ml-ok'));
-      const mlPref = '<span class="ml-desk-lbl">Margin Level </span><span class="ml-mob-lbl">ML </span>'; mlBtn.innerHTML = mlPref + (marginLvl !== null ? (marginLvl.toFixed(0) + '%' + (marginLvl <= 50 ? ' ⚠' : '')) : '∞');
-    }
-    if (mlDd) {
-      const stLbl = marginLvl === null ? 'No Active Margin Used' : (marginLvl <= 50 ? 'STOP-OUT ACTIVE (≤ 50%)' : (marginLvl <= 100 ? 'MARGIN CALL WARNING (≤ 100%)' : (marginLvl <= 150 ? 'Caution Zone (< 150%)' : 'Healthy Margin')));
-      mlDd.innerHTML = '<div style="font-size:0.74rem;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:#0284c7;margin-bottom:0.35rem">Margin Health</div>' +
-        '<div style="font-size:0.84rem;font-weight:700;margin-bottom:0.55rem">' + stLbl + '</div>' +
-        '<div style="display:flex;flex-direction:column;gap:0.35rem;font-size:0.8rem;border-top:1px solid rgba(148,163,184,0.18);padding-top:0.5rem">' +
-        '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Margin Level</span><strong>' + (marginLvl !== null ? marginLvl.toFixed(1) + '%' : '∞') + '</strong></div>' +
-        '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Account Equity</span><strong>' + fmt(equityVal) + ' ' + subCcyTag + '</strong></div>' +
-        '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Used Margin</span><strong>' + fmt(usedMargin) + ' ' + subCcyTag + '</strong></div>' +
-        '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Free Buying Power</span><strong class="' + (freeM > 0 ? 'pos' : 'neg') + '">' + fmt(Math.max(0, freeM)) + ' ' + subCcyTag + '</strong></div>' +
-        '<div style="display:flex;justify-content:space-between"><span style="opacity:0.75">Margin Call / Stop-Out</span><span>100% / 50%</span></div>' +
-        '</div>';
-    }
     const mlHtml = '';
 
     const qsBtns = '<span style="display:inline-flex;align-items:center;gap:0.38rem"><span style="font-size:0.82rem;color:#94a3b8;font-weight:600">Size:</span>' +

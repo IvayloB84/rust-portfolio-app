@@ -131,6 +131,7 @@ struct PortfolioSummary {
     #[serde(default)]
     broker_pies: Vec<serde_json::Value>,
     instrument_names: std::collections::HashMap<String, String>,
+    margin_type: String,
 }
 
 #[derive(Deserialize)]
@@ -1696,10 +1697,14 @@ async fn process_symbol_triggers(db: &SqlitePool, symbol: &str, price: Decimal) 
                     } else {
                         units * ep
                     };
-                    let mr = match at_h.as_str() {
-                        "Forex" => not_u / Decimal::from(30),
-                        "Index" => not_u / Decimal::from(20),
-                        _ => not_u,
+                    let mr = if margin_type == "CASH" {
+                        not_u
+                    } else {
+                        match at_h.as_str() {
+                            "Forex" => not_u / Decimal::from(30),
+                            "Index" => not_u / Decimal::from(20),
+                            _ => not_u,
+                        }
                     };
                     used_m += mr;
                     unrl += pnl_u;
@@ -4552,6 +4557,15 @@ async fn get_portfolio(
         total_account_value,
         twr_pct,
         update_interval_secs: interval_secs,
+        margin_type: sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(NULLIF(margin_type,''), 'CROSS') FROM users WHERE id = ?",
+        )
+        .bind(user.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "CROSS".to_string()),
     })
     .into_response()
 }
@@ -6474,6 +6488,14 @@ async fn get_instrument_info(
                 value: exchange.clone(),
             });
         }
+        essentials.push(EssentialRow {
+            label: "Leverage".into(),
+            value: if at == "Index" {
+                "1:20 (5.00%)".into()
+            } else {
+                "1:1 (100%)".into()
+            },
+        });
         essentials.push(EssentialRow {
             label: "Short selling".into(),
             value: if at == "Stock" {
