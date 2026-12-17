@@ -1,0 +1,37 @@
+# Rust Portfolio & Forex Tracker (`axum + sqlx + UniFFI`)
+
+Real-time multi-currency portfolio and simulated order management microservice for **Stocks, Forex, Crypto & Indices**, backed by SQLite (WAL mode), built via GitHub Actions, and deployed to k3s via ArgoCD.
+
+- **Web UI & API:** `/portfolio` (`GET/POST /portfolio/api/holdings`, `/portfolio/api/trades`, `/portfolio/ws/prices`)
+- **Health Check:** `/portfolio/health`
+- **Container Image:** `ghcr.io/ivaylob84/rust-portfolio-app:latest`
+- **Backstage TechDocs:** See `catalog-info.yaml` and `docs/` (`Architecture`, `Domain Engine`, `API Reference`, `Runbook`).
+
+## Quick Start with Docker
+
+Build and run the self-contained container (includes SQLite persistence under `/app/storage`):
+
+```bash
+docker build -t rust-portfolio-free .
+docker run -d \
+  --name rust-portfolio-free \
+  -p 8086:3000 \
+  -v rust-portfolio-free-data:/app/storage \
+  rust-portfolio-free
+```
+
+Once the container is running, open `/portfolio` on your mapped host port (`8086` in the example above):
+- **Automatic First-User Admin:** The **first registered user** automatically becomes the **Root Owner & Administrator**.
+- **Promoting Additional Admins:** From **Account Settings → Admin**, the Root Owner can generate invite links or promote/revoke additional administrators, view 30-day platform telemetry, and configure market data API keys & swap schedules.
+
+## Open Visitor Habitat & Market Intelligence
+Guests can explore the live Portfolio Hub, Global Market Pulse, Top Catalysts, Market Movers, Global Analytics, and Pulse newsroom without registration, or sign in to unlock personal multi-asset portfolios, risk attribution, price alerts, and the private Trading Journal. Includes top-navigation tooltips, theme-consistent Light/Dark tooltips, and streamlined Demo Hub controls. Features fast non-blocking Hub dividend resolution and instant Pulse feed loading.
+- **Institutional Navigation, Global Search & Risk Presets (Dec 2026):** Features a flat terminal navigation bar with regional/sector Pulse mega-menu, `Ctrl+K` global live instrument search, institutional footer with Admin CMS, `1:1` / `1:2` / `1:3` Risk:Reward order presets, and verified 100-check Playwright E2E coverage.
+
+
+### Recent Platform Updates
+- **Dual-Scope Daily Movers & Currency Exposure (`My Movers` | `Global`):** Filter Hub Module 3 between personal open-position gainers/losers & USD/EUR/JPY exposure or live global market movers & 10 major/cross FX spot pairs with `See more` expansion.
+- **Docked / Floating / Hidden Account Balance Card:** Switch the authenticated Hub Account Balance card between docked hero-right, floating bottom-right overlay, or minimized state with isolated per-portfolio equity & Trading 212 history.
+- **Unified 1-Click Article Reader Modal & Top 10 Most Read:** Open any Hub or Pulse hero slide in an instant uncropped 16:9 reader modal with release timestamps, publisher attribution, and a public **Top 10 Most Read** ranking in Pulse and the top mega-menu.
+- **Mobile & Tablet Responsive Optimization:** Single-line horizontal-scrolling `TOP CATALYST` ribbon on mobile and clean headline-focused hero sliders across Hub and Pulse on mobile/tablet viewports.
+- **Admin 30D Telemetry & Full-Width Workspace:** Tracks top 10 most-read articles alongside 30-day page views, auth methods, and Cloudflare geo telemetry inside a full-width Admin & Broker Swaps panel.
