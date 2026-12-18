@@ -4798,6 +4798,7 @@ document.getElementById('logout-btn').onclick = async () => {
     localStorage.removeItem('demo_snapshot');
   }
   await fetch('/portfolio/api/auth/logout', { method: 'POST' });
+  if (typeof syncHubBalanceModeUi === 'function') syncHubBalanceModeUi();
   localStorage.removeItem('demo_portfolio_name');
   sessionStorage.removeItem('ui_view');
   sessionStorage.removeItem('onboarding_pending');
@@ -9505,12 +9506,16 @@ window.hubBalMode = localStorage.getItem('hub_bal_mode') || 'docked';
 if (!['docked', 'hidden', 'float'].includes(window.hubBalMode)) window.hubBalMode = 'docked';
 window.syncHubBalanceModeUi = function() {
   const isGuest = window.isGuestVisitor !== false && !window.currentUserObj;
+  const loginEl = document.getElementById('login-screen');
+  const obEl = document.getElementById('onboarding-view');
+  const onLogin = Boolean(loginEl && window.getComputedStyle(loginEl).display !== 'none');
+  const onOnboard = Boolean(obEl && window.getComputedStyle(obEl).display !== 'none');
   const card = document.getElementById('auth-hub-balance-card');
   const visGrid = document.getElementById('visitor-hub-showcase');
   const side = visGrid ? visGrid.querySelector('.vis-hero-side') : null;
   const restoreBtn = document.getElementById('hub-bal-restore-btn');
   if (!card) return;
-  if (isGuest) {
+  if (isGuest || onLogin || onOnboard) {
     if (side && card.parentElement !== side) side.appendChild(card);
     card.classList.remove('is-floating');
     card.style.display = 'none';
