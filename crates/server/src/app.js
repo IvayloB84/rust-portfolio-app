@@ -850,7 +850,7 @@ document.getElementById('edit-save').onclick = async () => {
       const ccyTagErr = baseSel.value === 'NATIVE' ? (window.activePortfolioCurrency || 'EUR') : baseSel.value;
       document.getElementById('edit-qty')?.classList.add('field-err');
       msgEl.style.color = '#ef4444';
-      msgEl.textContent = 'Insufficient Buying Power: requires ' + fmtCcy(reqM.toFixed(2), ccyTagErr) + ', available ' + fmtCcy(Math.max(0, availBp).toFixed(2), ccyTagErr) + '.';
+      msgEl.innerHTML = 'Insufficient Buying Power: requires ' + fmtCcy(reqM.toFixed(2), ccyTagErr) + ', available ' + fmtCcy(Math.max(0, availBp).toFixed(2), ccyTagErr) + '.';
       return;
     }
   }
@@ -8160,7 +8160,7 @@ window.renderHubCatalystBanner = async function() {
       const cc = String(m.ccy || 'USD');
       return `<button type="button" class="fx-rib-pill" data-tip="${esc(nm)} (${sgn}${chg.toFixed(2)}%)" onclick="openMarketInstrument('${esc(m.sym)}','${esc(nm)}','${esc(tp)}','${esc(cc)}')"><span>${esc(m.sym)}</span><span class="${cls}" style="font-weight:800">${sgn}${chg.toFixed(2)}%</span></button>`;
     }).join('');
-    el.innerHTML = `${pillBadge}<div class="fx-rib-scroll" style="display:flex;align-items:center;gap:0.42rem;flex:1;min-width:0;overflow-x:auto">${leadTitleHtml}${mvPills}</div>`;
+    el.innerHTML = `${pillBadge}<div class="fx-rib-scroll" style="display:flex;align-items:center;gap:0.42rem;flex:1;min-width:0;overflow-x:auto">${mvPills}</div>`;
     return true;
   };
   paintRibbon();

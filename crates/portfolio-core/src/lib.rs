@@ -15,6 +15,7 @@ pub enum AssetType {
     Stock,
     Forex,
     Crypto,
+    #[serde(alias = "Commodity", alias = "COMMODITY", alias = "commodity")]
     Index,
 }
 

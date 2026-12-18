@@ -1188,6 +1188,8 @@ async fn run_stock_quote_fallback(state: AppState) {
                 "EU50" | "EUSTX50" | "STOXX50" => Some("^STOXX50E"),
                 "AUS200" | "AU200" => Some("^AXJO"),
                 "HK50" | "HSI" => Some("^HSI"),
+        "XAUUSD" | "GOLD" => Some("GC=F"),
+        "XAGUSD" | "SILVER" => Some("SI=F"),
                 "CH20" | "SMI" => Some("^SSMI"),
                 _ => None,
             };
@@ -4914,6 +4916,8 @@ fn map_cfd_index(up: &str) -> Option<&'static str> {
         "EU50" | "EUSTX50" | "STOXX50" => Some("^STOXX50E"),
         "AUS200" | "AU200" => Some("^AXJO"),
         "HK50" | "HSI" => Some("^HSI"),
+        "XAUUSD" | "GOLD" => Some("GC=F"),
+        "XAGUSD" | "SILVER" => Some("SI=F"),
         "CH20" | "SMI" => Some("^SSMI"),
         _ => None,
     }
@@ -6912,7 +6916,7 @@ async fn get_history(Query(hq): Query<HistoryQuery>) -> Json<HistoryResponse> {
         Some("1mo") => ("1mo", "1d", 1),
         Some("6mo") => ("6mo", "1d", 1),
         Some("1y") => ("1y", "1wk", 1),
-        _ => ("1d", "15m", 1),
+        _ => ("2d", "15m", 1),
     };
     let yf_hosts = [
         ["query1", "finance", "yahoo", "com"].join("."),
