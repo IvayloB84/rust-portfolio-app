@@ -2139,6 +2139,8 @@ async fn seed_demo_portfolio(state: &AppState, user_id: i64, portfolio_id: Optio
     let sample_holdings = [
         ("AAPL", "Stock", "LONG", "8", "218.50", "USD", true),
         ("NVDA", "Stock", "LONG", "12", "128.40", "USD", true),
+        ("MSFT", "Stock", "LONG", "5", "415.00", "USD", true),
+        ("JPM", "Stock", "LONG", "10", "210.00", "USD", false),
         ("ASML.AS", "Stock", "LONG", "1.5", "1150.00", "EUR", false),
         ("EURUSD", "Forex", "LONG", "0.05", "1.0820", "USD", true),
         ("BTC-USD", "Crypto", "LONG", "0.08", "58500.00", "USD", true),
