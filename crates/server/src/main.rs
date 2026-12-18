@@ -1188,8 +1188,8 @@ async fn run_stock_quote_fallback(state: AppState) {
                 "EU50" | "EUSTX50" | "STOXX50" => Some("^STOXX50E"),
                 "AUS200" | "AU200" => Some("^AXJO"),
                 "HK50" | "HSI" => Some("^HSI"),
-        "XAUUSD" | "GOLD" => Some("GC=F"),
-        "XAGUSD" | "SILVER" => Some("SI=F"),
+                "XAUUSD" | "GOLD" => Some("GC=F"),
+                "XAGUSD" | "SILVER" => Some("SI=F"),
                 "CH20" | "SMI" => Some("^SSMI"),
                 _ => None,
             };
