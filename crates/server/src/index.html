@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261219t">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261219v">
 <style id="desktop-shell-css">
 .desk-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.25rem;align-items:start;width:100%;max-width:100%;box-sizing:border-box}
 .desk-main,.acct-shell,.acct-grid,.acct-card{min-width:0;max-width:100%;box-sizing:border-box}
@@ -814,6 +814,7 @@ html:not(.light-theme) .big-spinner {
           <button type="button" class="pos-tab active" data-an-scope="mine" onclick="setAnalyticsScope('mine')" style="padding:0.28rem 0.65rem;font-size:0.78rem">My Analytics</button>
           <button type="button" class="pos-tab" data-an-scope="global" onclick="setAnalyticsScope('global')" style="padding:0.28rem 0.65rem;font-size:0.78rem">Global Market</button>
         </div>
+        <button type="button" id="an-back-btn-mob" class="acct-btn-sec an-back-btn" onclick="handleAnalyticsBack()" style="display:none">← Back to Trade</button>
         <div id="t212-an-filter-bar" class="an-scope-bar an-t212-subbar" style="display:none">
           <button type="button" class="pos-tab active" data-t212-an="all" onclick="setT212AnalyticsFilter('all')">All T212</button>
           <button type="button" class="pos-tab" data-t212-an="pies" onclick="setT212AnalyticsFilter('pies')">Pies Only</button>

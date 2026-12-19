@@ -5436,3 +5436,116 @@ html.light-theme #analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kp
     box-shadow: -12px 0 32px rgba(15, 23, 42, 0.14) !important;
   }
 }
+
+
+/* ==========================================================================
+   1. Analytics Controls Row ([My Analytics | Global Market] <-> [← Back to Trade])
+   2. Borderless Clean Analytics Cards & +1/3 Taller Hub/Pulse Sliders + Balance Box
+   ========================================================================== */
+#analytics-wrap .an-ctrl-wrap {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 0.5rem !important;
+  width: 100% !important;
+}
+
+#analytics-wrap .an-scope-bar {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0.35rem !important;
+  width: auto !important;
+  flex: 0 0 auto !important;
+}
+
+#analytics-wrap #an-back-btn {
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 0 0 auto !important;
+  margin-left: auto !important;
+  padding: 0.34rem 0.72rem !important;
+  font-size: var(--fs-xs) !important;
+  white-space: nowrap !important;
+}
+
+/* Remove heavy card/tile box borders in Analytics to match clean borderless header */
+#analytics-wrap .an-box,
+html.light-theme #analytics-wrap .an-box,
+#analytics-wrap .an-sent-grid > div,
+html.light-theme #analytics-wrap .an-sent-grid > div,
+#analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis,
+html.light-theme #analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis {
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* +1/3 Taller Hub & Pulse Sliders + Docked Account Balance Card (All Devices) */
+#visitor-hub-showcase #vis-hero-story,
+.mkt-hero-stage {
+  min-height: 438px !important;
+}
+
+#visitor-hub-showcase .vis-hero-side,
+#visitor-hub-showcase #auth-hub-balance-card:not(.is-floating) {
+  height: 100% !important;
+  min-height: 438px !important;
+}
+
+#visitor-hub-showcase #auth-hub-balance-card:not(.is-floating) .auth-bal-chart-wrap {
+  flex: 1 1 auto !important;
+  min-height: 175px !important;
+}
+
+@media (max-width: 920px) {
+  #visitor-hub-showcase #vis-hero-story,
+  .mkt-hero-stage,
+  #visitor-hub-showcase #auth-hub-balance-card:not(.is-floating) {
+    min-height: 332px !important;
+  }
+
+  #visitor-hub-showcase #auth-hub-balance-card:not(.is-floating) .auth-bal-chart-wrap {
+    min-height: 130px !important;
+  }
+}
+
+
+/* ==========================================================================
+   Restore Desktop Analytics Header, Mobile-Only Back-to-Trade & Transparent Attribution KPIs
+   ========================================================================== */
+#analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis,
+html.light-theme #analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis,
+#analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kpi,
+html.light-theme #analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kpi {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+@media (min-width: 769px) {
+  #analytics-wrap #an-back-btn-mob {
+    display: none !important;
+  }
+
+  #analytics-wrap #an-back-btn {
+    display: inline-flex !important;
+    margin-left: 0 !important;
+  }
+}
+
+@media (max-width: 768px) {
+  #analytics-wrap #an-back-btn {
+    display: none !important;
+  }
+
+  #analytics-wrap #an-back-btn-mob {
+    display: inline-flex !important;
+    width: auto !important;
+    min-width: 0 !important;
+    flex: 0 0 auto !important;
+    margin-left: auto !important;
+    padding: 0.32rem 0.68rem !important;
+    font-size: var(--fs-xs) !important;
+    white-space: nowrap !important;
+  }
+}
