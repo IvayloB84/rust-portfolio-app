@@ -4420,3 +4420,65 @@ html.light-theme .tab-tool-btn.cash {
     width: 100%;
   }
 }
+
+
+/* ==========================================================================
+   Institutional Sharp Terminal Grid for Trade Section (#dashboard-main)
+   ========================================================================== */
+#dashboard-main .trade-acct-bar,
+#dashboard-main #trade-bp-bar,
+#dashboard-main #ro-sync-banner,
+#dashboard-main #add-form,
+#dashboard-main .tbl-wrap {
+  border-radius: 4px !important;
+}
+
+#dashboard-main .cards {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 0 !important;
+  border-radius: 4px !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  overflow: hidden;
+  margin-bottom: 0.75rem !important;
+}
+
+html.light-theme #dashboard-main .cards {
+  border-color: #cbd5e1 !important;
+}
+
+#dashboard-main .cards .card {
+  border: none !important;
+  border-right: 1px solid rgba(148, 163, 184, 0.18) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+}
+
+#dashboard-main .cards .card:last-child {
+  border-right: none !important;
+}
+
+html.light-theme #dashboard-main .cards .card {
+  border-right-color: #e2e8f0 !important;
+}
+
+@media (max-width: 768px) {
+  #dashboard-main .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  #dashboard-main .cards .card:nth-child(2) {
+    border-right: none !important;
+  }
+
+  #dashboard-main .cards .card:nth-child(1),
+  #dashboard-main .cards .card:nth-child(2) {
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18) !important;
+  }
+
+  html.light-theme #dashboard-main .cards .card:nth-child(1),
+  html.light-theme #dashboard-main .cards .card:nth-child(2) {
+    border-bottom-color: #e2e8f0 !important;
+  }
+}
