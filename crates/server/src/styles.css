@@ -4858,3 +4858,71 @@ html.light-theme #app-screen #dashboard-main #mob-add-btn {
     gap: 0.5rem !important;
   }
 }
+
+
+/* ==========================================================================
+   Clean Mobile Header Search & Single-Row Filter Symbol + Export CSV Bar
+   ========================================================================== */
+@media (max-width: 768px) {
+  #app-top-bar > .global-search-wrap {
+    order: 3 !important;
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0.15rem 0 0 0 !important;
+  }
+
+  .gs-ico {
+    left: 0.72rem !important;
+    width: 15px !important;
+    height: 15px !important;
+  }
+
+  .global-search-inp {
+    width: 100% !important;
+    height: 38px !important;
+    padding: 0 0.75rem 0 2.15rem !important;
+    border-radius: 4px !important;
+    font-size: 16px !important;
+    line-height: 38px !important;
+  }
+
+  .global-search-dd {
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    border-radius: 4px !important;
+  }
+}
+
+@media (max-width: 680px) {
+  #dashboard-main .pos-bar > div:last-child {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 0.45rem !important;
+    width: 100% !important;
+  }
+
+  #dashboard-main #pos-search {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 38px !important;
+    padding: 0 0.75rem !important;
+    border-radius: 4px !important;
+    font-size: 16px !important;
+  }
+
+  #dashboard-main .pos-bar > div:last-child > button {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    height: 38px !important;
+    padding: 0 0.75rem !important;
+    border-radius: 4px !important;
+    font-size: var(--fs-xs) !important;
+    white-space: nowrap !important;
+  }
+}
