@@ -4105,7 +4105,7 @@ async function load(isBg) {
   renderT212Pies(data.broker_pies || []);
   const hasPf = isDemoUser() ? Boolean(localStorage.getItem('demo_portfolio_name')) : (Boolean(data.portfolio_id) || (Array.isArray(window.userPortfolios) && window.userPortfolios.length > 0));
   const onOtherView = ['create-portfolio-view', 'analytics-view', 'marketplace-view', 'docs-view', 'account-settings-view'].some(vid => document.getElementById(vid)?.style.display === 'block');
-  if (!onOtherView && (sessionStorage.getItem('onboarding_pending') === '1' || (!window._setupPrompted && !hasPf && Array.isArray(data.holdings) && data.holdings.length === 0))) { window._setupPrompted = true; openOnboardingPage(isDemoUser()); }
+  if (!onOtherView && sessionStorage.getItem('onboarding_pending') === '1') { window._setupPrompted = true; openOnboardingPage(isDemoUser()); }
   if (typeof updatePsToggleBtn === 'function' && document.getElementById('onboarding-view')?.style.display === 'none' && document.getElementById('marketplace-view')?.style.display !== 'block') updatePsToggleBtn(document.getElementById('create-portfolio-view')?.style.display !== 'none');
   [['total-val','hub-val'],['total-cost','hub-cost'],['total-pnl','hub-pnl'],['total-rpnl','hub-rpnl']].forEach(([a,b]) => {
     const src = document.getElementById(a), dst = document.getElementById(b);
@@ -9556,35 +9556,20 @@ window.syncHubBalanceModeUi = function() {
   const onTrade = document.getElementById('dashboard-main')?.style.display !== 'none';
   if (mode === 'docked') {
     if (side && card.parentElement !== side) side.appendChild(card);
-    card.classList.remove('is-floating');
+    card.classList.remove('is-floating', 'is-under-slider');
     if (visGrid) visGrid.classList.remove('bal-full');
     card.style.display = 'flex';
     if (restoreBtn) restoreBtn.style.display = 'none'; const _dp = document.getElementById('demo-bal-restore-pill'); if (_dp) _dp.style.display = 'none';
   } else if (mode === 'hidden') {
     if (side && card.parentElement !== side) side.appendChild(card);
-    card.classList.remove('is-floating');
+    card.classList.remove('is-floating', 'is-under-slider');
     if (visGrid) visGrid.classList.add('bal-full');
     card.style.display = 'none';
-    const isDemo = typeof isDemoUser === 'function' && isDemoUser();
-    if (restoreBtn) restoreBtn.style.display = isDemo ? 'none' : 'inline-flex';
-    let demoPill = document.getElementById('demo-bal-restore-pill');
-    if (isDemo && !onTrade) {
-      if (!demoPill) {
-        demoPill = document.createElement('button');
-        demoPill.id = 'demo-bal-restore-pill';
-        demoPill.type = 'button';
-        demoPill.className = 'acct-btn-sec';
-        demoPill.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:920;width:auto;padding:0.46rem 0.85rem;border-radius:999px;font-size:0.78rem;font-weight:700;box-shadow:0 8px 24px rgba(2,6,23,0.32)';
-        demoPill.textContent = '◫ Show Balance';
-        demoPill.onclick = () => setHubBalanceMode('docked');
-        document.body.appendChild(demoPill);
-      }
-      demoPill.style.display = 'inline-flex';
-    } else if (demoPill) {
-      demoPill.style.display = 'none';
-    }
+    if (restoreBtn) restoreBtn.style.display = onTrade ? 'none' : 'inline-flex';
+    const _dp = document.getElementById('demo-bal-restore-pill'); if (_dp) _dp.style.display = 'none';
   } else if (mode === 'float') {
     if (card.parentElement !== document.body) document.body.appendChild(card);
+    card.classList.remove('is-under-slider');
     card.classList.add('is-floating');
     if (visGrid) visGrid.classList.add('bal-full');
     card.style.display = onTrade ? 'none' : 'flex';

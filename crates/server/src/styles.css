@@ -5632,3 +5632,100 @@ html.light-theme #analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kp
   min-height: 78px !important;
   height: 78px !important;
 }
+
+
+/* ==========================================================================
+   Balanced Theme Elevation: Subtle Light Theme Shadow & Visible Dark Theme Lift
+   ========================================================================== */
+html.light-theme #visitor-hub-showcase #vis-hero-story,
+html.light-theme .mkt-hero-stage,
+html.light-theme #auth-hub-balance-card,
+html.light-theme #inv-hub-wrap .inv-card {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+}
+
+html:not(.light-theme) #visitor-hub-showcase #vis-hero-story,
+html:not(.light-theme) .mkt-hero-stage,
+html:not(.light-theme) #auth-hub-balance-card,
+html:not(.light-theme) #inv-hub-wrap .inv-card {
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(148, 163, 184, 0.16) !important;
+}
+
+
+/* ==========================================================================
+   Clean Shadow-Free Light Theme Sliders & Crisp Dark Theme Card Elevation
+   ========================================================================== */
+html.light-theme #visitor-hub-showcase #vis-hero-story,
+html.light-theme .mkt-hero-stage,
+html.light-theme #auth-hub-balance-card,
+html.light-theme #inv-hub-wrap .inv-card {
+  box-shadow: none !important;
+}
+
+html:not(.light-theme) #visitor-hub-showcase #vis-hero-story,
+html:not(.light-theme) .mkt-hero-stage,
+html:not(.light-theme) #auth-hub-balance-card,
+html:not(.light-theme) #inv-hub-wrap .inv-card {
+  border-color: #334155 !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.68) !important;
+}
+
+
+/* ==========================================================================
+   1. Clean Slider Image Overlay: Light Theme Clear Image, Dark Theme Rich Shadow
+   2. Natural Unzoomed Chart inside Account Balance Card (Equal Height Beside News)
+   ========================================================================== */
+html.light-theme .mkt-hero-overlay {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.02) 0%, rgba(255, 255, 255, 0.36) 55%, rgba(255, 255, 255, 0.78) 100%) !important;
+}
+
+html:not(.light-theme) .mkt-hero-overlay {
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.32) 0%, rgba(2, 6, 23, 0.70) 52%, rgba(2, 6, 23, 0.96) 100%) !important;
+}
+
+#hub-bal-restore-row {
+  display: none !important;
+}
+
+#visitor-hub-showcase #auth-hub-balance-card:not(.is-floating) .auth-bal-chart-wrap {
+  flex: 0 0 auto !important;
+  height: 112px !important;
+  min-height: 112px !important;
+  max-height: 112px !important;
+}
+
+
+/* ==========================================================================
+   Clean Slider Image Vignette (Light Theme Clear Image, Dark Theme Deep Shadow)
+   + Visible #hub-bal-restore-row for '◫ Show Balance' Pill
+   ========================================================================== */
+
+
+#hub-bal-restore-row {
+  display: flex !important;
+  justify-content: flex-end !important;
+  width: 100% !important;
+  margin: -0.25rem 0 0.75rem 0 !important;
+}
+
+
+/* ==========================================================================
+   Ensure Slider Image Overlay Sits Above .mkt-hero-bg (z-index: 1)
+   with Rich Dark-Theme Bottom Shadow & Clean Light-Theme Gradient
+   ========================================================================== */
+.mkt-hero-bg {
+  z-index: 0 !important;
+}
+
+
+
+.mkt-hero-top,
+.mkt-hero-body {
+  position: relative !important;
+  z-index: 2 !important;
+}
+
+.hub-hero-dots {
+  position: absolute !important;
+  z-index: 3 !important;
+}
