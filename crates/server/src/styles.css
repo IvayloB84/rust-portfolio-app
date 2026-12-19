@@ -5608,3 +5608,27 @@ html.light-theme #analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kp
     align-self: center !important;
   }
 }
+
+/* ==========================================================================
+   Full-Width Under-Slider Slot when Account Balance Card is set to 'hidden' (✕)
+   ========================================================================== */
+#hub-bal-restore-row {
+  display: block !important;
+  width: 100% !important;
+  margin: 0 0 0.75rem 0 !important;
+}
+
+#hub-bal-restore-row #auth-hub-balance-card.is-under-slider {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin-top: 0.65rem !important;
+  padding: 0.75rem 0.95rem !important;
+  box-sizing: border-box !important;
+}
+
+#hub-bal-restore-row #auth-hub-balance-card.is-under-slider .auth-bal-chart-wrap {
+  min-height: 78px !important;
+  height: 78px !important;
+}
