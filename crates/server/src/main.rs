@@ -8350,7 +8350,7 @@ async fn verify_asset_live(
             };
             let (dec, vol, st, itype, _ccy, _) =
                 q_res.ok_or_else(|| format!("Index '{}' not found or stale.", symbol))?;
-            if !matches!(itype.as_deref(), Some("INDEX" | "FUTURE")) {
+            if !matches!(itype.as_deref(), Some("INDEX" | "FUTURE" | "ALTSYMBOL")) {
                 return Err(format!(
                     "'{}' is a {}, not an Index or Future.",
                     symbol,
