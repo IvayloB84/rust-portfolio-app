@@ -10520,3 +10520,60 @@ window.openOrderBookDrawer = function(sym, assetType) {
   if (window._obDrawerTimer) clearInterval(window._obDrawerTimer);
   window._obDrawerTimer = setInterval(function() { const el = document.getElementById('ob-drawer-overlay'); if (el && el.style.display !== 'none') window.refreshOrderBookDrawer(); }, 8000);
 };
+
+async function loadOrderBookInto(sel, sym, assetType) {
+  const el = document.querySelector(sel);
+  if (!el) return;
+  try {
+    const base = (typeof API === 'string' && API) ? API : '/portfolio/api';
+    const r = await fetch(base + '/order-book?symbol=' + encodeURIComponent(sym) + '&asset_type=' + encodeURIComponent(assetType || ''));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    const limit = 10;
+    let rawBids = (d.bids || []).filter(x => Number(x.price) > 0);
+    let rawAsks = (d.asks || []).filter(x => Number(x.price) > 0);
+    const maxB = rawBids.length ? Math.max(...rawBids.map(x => Number(x.price))) : 0;
+    const minA = rawAsks.length ? Math.min(...rawAsks.map(x => Number(x.price))) : 0;
+    if (maxB > 0 && minA > 0 && maxB > minA) { const tmp = rawBids; rawBids = rawAsks; rawAsks = tmp; }
+    const bids = rawBids.slice().sort((a, b) => Number(b.price) - Number(a.price)).slice(0, limit);
+    const asksDesc = rawAsks.slice().sort((a, b) => Number(a.price) - Number(b.price)).slice(0, limit).reverse();
+    const bidSum = bids.reduce((s, x) => s + Number(x.size || 0), 0);
+    const askSum = asksDesc.reduce((s, x) => s + Number(x.size || 0), 0);
+    const tot = bidSum + askSum;
+    const buyPct = tot > 0 ? Math.round((bidSum / tot) * 100) : 50;
+    const fmtV = v => {
+      const n = Number(v || 0);
+      if (n <= 0) return '0';
+      if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+      if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+      if (n >= 1) return n.toLocaleString(undefined, { maximumFractionDigits: 3 });
+      if (n >= 0.01) return n.toFixed(4);
+      return n.toFixed(6);
+    };
+    const fmtP = px => Number(px).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 5 });
+    const mkRow = (x, pxCls, barCls) => {
+      const sz = Math.max(0, Number(x.size || 0));
+      const sharePct = (sz > 0 && tot > 0) ? (sz / tot) * 100 : 0;
+      const barW = Math.max(0, Math.min(100, sharePct));
+      return '<div class="ob-row"><span class="' + barCls + '" style="width:' + barW.toFixed(1) + '%"></span><span class="ob-row-sz">' + fmtV(sz) + '</span><span class="' + pxCls + '">' + fmtP(x.price) + '</span><span class="ob-row-sh">' + sharePct.toFixed(1) + '%</span></div>';
+    };
+    const colHdr = '<div class="ob-col-hdr"><span>Size</span><span style="text-align:right">Price (USD)</span><span style="text-align:right">Share</span></div>';
+    const bestAsk = asksDesc.length ? Number(asksDesc[asksDesc.length - 1].price) : 0;
+    const bestBid = bids.length ? Number(bids[0].price) : 0;
+    const midPx = (bestAsk && bestBid) ? ((bestAsk + bestBid) / 2) : (bestBid || bestAsk || 0);
+    const spreadAbs = (bestAsk && bestBid) ? Math.max(0, bestAsk - bestBid) : 0;
+    const spreadBps = midPx > 0 ? (spreadAbs / midPx) * 10000 : Number(d.spread_bps || 0);
+    const spreadStrip = '<div class="ob-spread"><span class="ob-title">' + (midPx ? fmtP(midPx) : '—') + ' <span class="ob-sub" style="font-weight:400">Mid</span></span><span class="ob-sub">Spread ' + fmtP(spreadAbs) + ' (' + spreadBps.toFixed(2) + ' bps)</span><span><span class="ob-px-bid">' + buyPct + '% Buy</span> · <span class="ob-px-ask">' + (100 - buyPct) + '% Sell</span></span></div>';
+    const vBars = (d.volume_history || []).filter(b => Number(b.volume || 0) > 0);
+    const maxVol = Math.max(1, ...vBars.map(b => Number(b.volume || 0)));
+    const avgVol = vBars.length ? (vBars.reduce((s, b) => s + Number(b.volume || 0), 0) / vBars.length) : 0;
+    const sparkHtml = vBars.length ? '<div style="width:100%;margin-top:0.45rem"><div style="display:flex;justify-content:space-between;margin-bottom:0.25rem" class="ob-sub"><span>' + vBars.length + 'M Volume Profile (1Y)</span><span>Avg: ' + fmtV(avgVol) + '/mo · Peak: ' + fmtV(maxVol) + '</span></div><div style="display:flex;align-items:flex-end;gap:2px;height:28px;padding-top:2px">' + vBars.map(b => '<div title="' + escH(b.date) + ': ' + fmtV(Number(b.volume || 0)) + '" style="flex:1;height:' + Math.max(10, Math.round((Number(b.volume || 0) / maxVol) * 100)) + '%;background:rgba(148,163,184,0.38);border-radius:1px"></div>').join('') + '</div></div>' : '';
+    const horizonBar = '<div class="ob-horizon-bar"><div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap"><span class="ob-sub" style="font-weight:600">Volume Range:</span><span class="pos-tab active" style="padding:0.24rem 0.65rem;font-size:var(--fs-sm)">1 Year</span></div><span class="ob-sub" style="font-weight:600">Top ' + limit + ' Levels · 12M History</span>' + sparkHtml + '</div>';
+    const lg = d.legend || {};
+    const footMeta = '<div style="margin-top:0.55rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px" class="ob-sub"><span>Sources: ' + escH((lg.venues || []).join(' · ') || 'Live Market Depth') + ' (' + limit + ' levels)</span><span>24h Volume: ' + (d.volume_24h != null ? fmtV(Number(d.volume_24h)) : 'N/A') + '</span></div>';
+    el.innerHTML = colHdr + '<div>' + asksDesc.map(x => mkRow(x, 'ob-px-ask', 'ob-bar-ask')).join('') + '</div>' + spreadStrip + '<div>' + bids.map(x => mkRow(x, 'ob-px-bid', 'ob-bar-bid')).join('') + '</div>' + horizonBar + footMeta;
+  } catch (e) {
+    el.innerHTML = '<div class="ob-px-ask" style="text-align:left">Order book unavailable: ' + escH(e.message || String(e)) + '</div>';
+  }
+}
