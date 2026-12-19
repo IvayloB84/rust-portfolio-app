@@ -4482,3 +4482,34 @@ html.light-theme #dashboard-main .cards .card {
     border-bottom-color: #e2e8f0 !important;
   }
 }
+
+
+/* ==========================================================================
+   Flat Hairline Position Rows on Mobile (Zero Boxes Inside White .tbl-wrap)
+   ========================================================================== */
+@media (max-width: 680px) {
+  #dashboard-main .tbl-wrap {
+    border-radius: 4px !important;
+    overflow: hidden;
+  }
+
+  #dashboard-main .tbl-wrap tbody {
+    gap: 0 !important;
+  }
+
+  #dashboard-main .tbl-wrap tr[data-id] {
+    border: none !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18) !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 0.72rem 0.75rem !important;
+  }
+
+  #dashboard-main .tbl-wrap tr[data-id]:last-child {
+    border-bottom: none !important;
+  }
+
+  html.light-theme #dashboard-main .tbl-wrap tr[data-id] {
+    border-bottom-color: #e2e8f0 !important;
+  }
+}
