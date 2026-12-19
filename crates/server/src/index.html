@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261219c">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261219f">
 <style id="desktop-shell-css">
 .desk-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.25rem;align-items:start;width:100%;max-width:100%;box-sizing:border-box}
 .desk-main,.acct-shell,.acct-grid,.acct-card{min-width:0;max-width:100%;box-sizing:border-box}
@@ -897,21 +897,21 @@ html:not(.light-theme) .big-spinner {
   <div id="trade-order-strip">
     <button type="button" id="mob-add-btn">+ Add Instrument</button>
     <div id="trade-bp-bar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;padding:0.65rem 0.85rem;font-size:0.9rem"></div>
+    <form id="add-form" class="mob-hidden" autocomplete="off">
+      <div class="sym-wrap"><input id="symbol" placeholder="Search symbol (AAPL, US500, EURUSD)" required><div id="ac-list"></div></div>
+      <select id="asset_type"><option value="Stock">Stock</option><option value="Forex">Forex</option><option value="Crypto">Crypto</option><option value="Index">Index</option></select>
+      <select id="side"><option value="LONG">Long (Buy)</option><option value="SHORT">Short (Sell)</option></select>
+      <select id="order_type" onchange="onOrderTypeChange()"><option value="MARKET">Market</option><option value="LIMIT">Limit</option><option value="STOP">Stop</option></select>
+      <input id="quantity" type="text" inputmode="decimal" placeholder="Quantity" required>
+      <input id="avg_buy_price" type="text" inputmode="decimal" placeholder="Entry / Limit (auto)">
+      <input id="stop_loss" type="text" inputmode="decimal" placeholder="Stop Loss (opt)">
+      <input id="take_profit" type="text" inputmode="decimal" placeholder="Take Profit (opt)" style="max-width:118px">
+      <button id="add-btn" type="submit">Add</button>
+      <button type="button" id="csv-open-btn" style="background:#1e293b;color:#0284c7;border:1px solid rgba(2,132,199,0.45)">↑ CSV</button>
+    </form>
+    <div id="add-mkt-notice" class="mkt-notice"></div>
+    <div id="err-msg"></div>
   </div>
-  <form id="add-form" class="mob-hidden" autocomplete="off">
-    <div class="sym-wrap"><input id="symbol" placeholder="Search symbol (AAPL, US500, EURUSD)" required><div id="ac-list"></div></div>
-    <select id="asset_type"><option value="Stock">Stock</option><option value="Forex">Forex</option><option value="Crypto">Crypto</option><option value="Index">Index</option></select>
-    <select id="side"><option value="LONG">Long (Buy)</option><option value="SHORT">Short (Sell)</option></select>
-    <select id="order_type" onchange="onOrderTypeChange()"><option value="MARKET">Market</option><option value="LIMIT">Limit</option><option value="STOP">Stop</option></select>
-    <input id="quantity" type="text" inputmode="decimal" placeholder="Quantity" required>
-    <input id="avg_buy_price" type="text" inputmode="decimal" placeholder="Entry / Limit (auto)">
-    <input id="stop_loss" type="text" inputmode="decimal" placeholder="Stop Loss (opt)">
-    <input id="take_profit" type="text" inputmode="decimal" placeholder="Take Profit (opt)" style="max-width:118px">
-    <button id="add-btn" type="submit">Add</button>
-    <button type="button" id="csv-open-btn" style="background:#1e293b;color:#0284c7;border:1px solid rgba(2,132,199,0.45)">↑ CSV</button>
-  </form>
-  <div id="add-mkt-notice" class="mkt-notice"></div>
-  <div id="err-msg"></div>
   <button type="button" id="mob-csv-btn" onclick="handleBrokerOrCsvBtn()">↑ Import CSV (Trading 212 / Broker)</button>
   <div class="pos-bar">
     <div class="pos-tabs" id="pos-tabs">

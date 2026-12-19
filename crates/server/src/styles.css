@@ -4725,3 +4725,136 @@ html.light-theme #trade-order-strip {
     border-bottom-color: #e2e8f0 !important;
   }
 }
+
+
+/* ==========================================================================
+   Unified Single-Container Order Ticket (#trade-order-strip)
+   ========================================================================== */
+#trade-order-strip #add-form {
+  margin: 0 !important;
+  border: none !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.2) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+html.light-theme #trade-order-strip #add-form {
+  border-top-color: #e2e8f0 !important;
+}
+
+#trade-order-strip #add-mkt-notice {
+  margin: 0 !important;
+  border: none !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.2) !important;
+  border-radius: 0 !important;
+}
+
+html.light-theme #trade-order-strip #add-mkt-notice {
+  border-top-color: #e2e8f0 !important;
+}
+
+#trade-order-strip #err-msg:not(:empty) {
+  padding: 0.45rem 0.85rem;
+  border-top: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+
+/* ==========================================================================
+   Mobile Search/Filter Ergonomics, Unified Amber ML Button & Clean BP Bar
+   ========================================================================== */
+#trade-order-strip {
+  overflow: visible !important;
+  position: relative;
+  z-index: 25;
+}
+
+#trade-order-strip #ac-list {
+  z-index: 95 !important;
+}
+
+/* Unify Margin Level (#top-ml-btn) with + Add Instrument (#mob-add-btn) Dark + Amber Style */
+#app-screen #dashboard-main #top-ml-btn,
+#app-screen #dashboard-main #top-ml-btn.ml-ok,
+#app-screen #dashboard-main #mob-add-btn {
+  background: #1e293b !important;
+  border: 1px solid #f59e0b !important;
+  color: #f59e0b !important;
+  font-weight: 700 !important;
+  border-radius: 4px !important;
+}
+
+html.light-theme #app-screen #dashboard-main #top-ml-btn,
+html.light-theme #app-screen #dashboard-main #top-ml-btn.ml-ok,
+html.light-theme #app-screen #dashboard-main #mob-add-btn {
+  background: #ffffff !important;
+  border: 1px solid #f59e0b !important;
+  color: #b45309 !important;
+}
+
+/* Crisp Sizing for Filter Symbol Input (#pos-search) */
+#pos-search {
+  height: 36px !important;
+  padding: 0 0.7rem !important;
+  border-radius: 4px !important;
+  font-size: var(--fs-sm) !important;
+}
+
+@media (max-width: 768px) {
+  .global-search-inp {
+    height: 40px !important;
+    padding: 0 0.85rem 0 2.15rem !important;
+    border-radius: 4px !important;
+    font-size: 1rem !important;
+  }
+
+  .gs-kbd {
+    display: none !important;
+  }
+
+  #pos-search {
+    height: 40px !important;
+    font-size: 1rem !important;
+  }
+}
+
+@media (max-width: 680px) {
+  #trade-order-strip #mob-add-btn {
+    border-top: none !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: 1px solid rgba(245, 158, 11, 0.35) !important;
+    border-radius: 0 !important;
+  }
+
+  #trade-order-strip #trade-bp-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    text-align: left !important;
+    padding: 0.7rem 0.75rem !important;
+    gap: 0.55rem !important;
+  }
+
+  #trade-order-strip #trade-bp-bar .bp-actions-wrap {
+    width: 100% !important;
+    justify-content: flex-start !important;
+  }
+
+  #trade-order-strip #trade-bp-bar .bp-actions-wrap > span {
+    width: 100% !important;
+    display: grid !important;
+    grid-template-columns: auto repeat(4, minmax(0, 1fr)) !important;
+    gap: 0.35rem !important;
+  }
+
+  #trade-order-strip #trade-bp-bar .pos-tab {
+    width: 100% !important;
+    text-align: center !important;
+    border-radius: 4px !important;
+    padding: 0.36rem 0.25rem !important;
+  }
+
+  #trade-order-strip #add-form:not(.mob-hidden) {
+    padding: 0.75rem !important;
+    gap: 0.5rem !important;
+  }
+}

@@ -450,6 +450,7 @@ function applyPick(it) {
 }
 symIn.oninput = () => {
   renderMktNotice('add-mkt-notice', null);
+  const _n = document.getElementById('add-mkt-notice'); if (_n) { _n.innerHTML = ''; _n.style.display = 'none'; }
   clearTimeout(acTimer); const q = symIn.value.trim();
   if (q.length < 2) { acList.style.display = 'none'; return; }
   acTimer = setTimeout(async () => {
@@ -4349,7 +4350,7 @@ async function load(isBg) {
 
 document.getElementById('asset_type').onchange = e => { document.getElementById('quantity').placeholder = e.target.value === 'Forex' ? 'Volume (Lots)' : 'Quantity'; };
 const mobAddBtn = document.getElementById('mob-add-btn'), addForm = document.getElementById('add-form');
-mobAddBtn.onclick = () => { const hid = addForm.classList.toggle('mob-hidden'); mobAddBtn.textContent = hid ? '+ Add Instrument' : '✕ Close'; };
+mobAddBtn.onclick = () => { const hid = addForm.classList.toggle('mob-hidden'); mobAddBtn.textContent = hid ? '+ Add Instrument' : '✕ Close'; if (hid) { renderMktNotice('add-mkt-notice', null); const n = document.getElementById('add-mkt-notice'); if (n) { n.innerHTML = ''; n.style.display = 'none'; } } };
 document.getElementById('add-form').onsubmit = async e => {
   e.preventDefault(); const errEl = document.getElementById('err-msg'), btn = document.getElementById('add-btn');
   errEl.textContent = ''; btn.disabled = true; btn.textContent = 'Verifying...';
@@ -8787,16 +8788,7 @@ function updateAddOrderPreview() {
   }
   notice.style.display = 'block';
   notice.appendChild(tag);
-  const startHideTimer = () => {
-    if (window._addPreviewTimer) clearTimeout(window._addPreviewTimer);
-    window._addPreviewTimer = setTimeout(() => {
-      tag.style.opacity = '0';
-      setTimeout(() => { if (tag.parentNode) tag.remove(); }, 350);
-    }, 20000);
-  };
-  tag.onmouseenter = () => { if (window._addPreviewTimer) clearTimeout(window._addPreviewTimer); };
-  tag.onmouseleave = startHideTimer;
-  startHideTimer();
+
 }
 function updateEditOrderPreview() {
   const box = document.getElementById('edit-calc-box');
