@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261219k">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261219o">
 <style id="desktop-shell-css">
 .desk-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.25rem;align-items:start;width:100%;max-width:100%;box-sizing:border-box}
 .desk-main,.acct-shell,.acct-grid,.acct-card{min-width:0;max-width:100%;box-sizing:border-box}
@@ -714,34 +714,6 @@ html:not(.light-theme) .big-spinner {
         </div>
       </div>
     </div>
-    <div id="existing-portfolios-top" class="landing-card" style="display:block;padding:1.15rem">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem">
-        <h2 style="margin:0;font-size:1.1rem">Portfolio Overview</h2>
-        <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
-          <button type="button" id="hub-bal-restore-btn" onclick="setHubBalanceMode('docked')" style="display:none;width:auto;padding:0.36rem 0.78rem;background:rgba(2,132,199,0.14);color:#0284c7;border:1px solid rgba(2,132,199,0.38);border-radius:0.45rem;font-size:0.78rem;font-weight:700;cursor:pointer" title="Restore Account Balance card">◫ Show Balance</button>
-          <button type="button" id="hub-demo-btn" onclick="handleHubAction('demo_sample')" style="display:none;width:auto;padding:0.36rem 0.72rem;background:transparent;color:inherit;border:1px solid #475569;border-radius:0.45rem;font-size:0.78rem;font-weight:600">Reload Sample Data</button>
-        </div>
-      </div>
-      <div class="hub-row" style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.85rem;flex-wrap:wrap">
-        <select id="cp-portfolio-select" onchange="switchPortfolioFromHub(this.value)" style="flex:1;min-width:170px;margin:0;padding:0.48rem 0.65rem;font-size:0.88rem;font-weight:700"></select>
-        <button type="button" id="hub-toggle-new-btn" onclick="toggleNewPfDrawer()" style="width:auto;padding:0.48rem 0.75rem;background:transparent;color:inherit;border:1px solid #475569;border-radius:0.45rem;font-size:0.8rem;font-weight:600;white-space:nowrap">+ New</button>
-        <button type="button" onclick="closeCreatePortfolioPage()" style="width:auto;padding:0.48rem 0.9rem;background:#3b82f6;color:#ffffff;border:none;border-radius:0.45rem;font-size:0.82rem;font-weight:700;white-space:nowrap">Open Tracker →</button>
-        <button type="button" id="del-pf-btn" onclick="deleteSelectedPortfolio(this)" style="width:auto;padding:0.48rem 0.75rem;background:transparent;color:#ef4444;border:1px solid rgba(239,68,68,0.35);border-radius:0.45rem;font-size:0.8rem;font-weight:600;white-space:nowrap">Delete</button>
-      </div>
-      <div id="cp-new-drawer" style="display:none;margin-bottom:0.85rem">
-        <div id="cp-name-wrap" style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
-          <input id="cp-name" maxlength="40" value="" placeholder="New portfolio name..." style="flex:1;min-width:180px;margin:0">
-          <button type="button" onclick="handleHubAction('create')" style="width:auto;padding:0.48rem 0.85rem;background:#3b82f6;color:#ffffff;border:none;border-radius:0.45rem;font-size:0.82rem;font-weight:700;white-space:nowrap">Create</button>
-        </div>
-        <div id="cp-err" style="color:#ef4444;font-size:0.78rem;margin-top:0.35rem"></div>
-      </div>
-      <div class="cards" style="display:none">
-        <div class="card"><small>Portfolio Value</small><strong id="hub-val">0.00 USD</strong><span id="hub-val-sub" class="kpi-sub">0 open positions</span></div>
-        <div class="card"><small>Cost Basis</small><strong id="hub-cost">0.00 USD</strong><span id="hub-cost-sub" class="kpi-sub">Total return +0 USD (0.00%)</span></div>
-        <div class="card"><small>Unrealized Gain</small><strong id="hub-pnl">$0.00</strong><span id="hub-day" class="kpi-sub">Last day $0.00 (0.00%)</span></div>
-        <div class="card"><small>Realized Gain</small><strong id="hub-rpnl">$0.00</strong><span id="hub-div" class="kpi-sub">Total dividends $0.00</span></div>
-      </div>
-    </div>
     <div id="inv-hub-wrap" class="inv-hub-grid">
       <div class="inv-col">
         <div class="inv-card">
@@ -909,6 +881,28 @@ html:not(.light-theme) .big-spinner {
   </div>
   </div>
   <div id="dashboard-main">
+    <div id="existing-portfolios-top" class="landing-card" style="display:block;padding:1.15rem">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem">
+        <h2 style="margin:0;font-size:1.1rem">Portfolio Overview</h2>
+        <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
+          <button type="button" id="hub-bal-restore-btn" onclick="setHubBalanceMode('docked')" style="display:none;width:auto;padding:0.36rem 0.78rem;background:rgba(2,132,199,0.14);color:#0284c7;border:1px solid rgba(2,132,199,0.38);border-radius:0.45rem;font-size:0.78rem;font-weight:700;cursor:pointer" title="Restore Account Balance card">◫ Show Balance</button>
+          <button type="button" id="hub-demo-btn" onclick="handleHubAction('demo_sample')" style="display:none;width:auto;padding:0.36rem 0.72rem;background:transparent;color:inherit;border:1px solid #475569;border-radius:0.45rem;font-size:0.78rem;font-weight:600">Reload Sample Data</button>
+        </div>
+      </div>
+      <div class="hub-row" style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.85rem;flex-wrap:wrap">
+        <select id="cp-portfolio-select" onchange="switchPortfolioFromHub(this.value)" style="flex:1;min-width:170px;margin:0;padding:0.48rem 0.65rem;font-size:0.88rem;font-weight:700"></select>
+        <button type="button" id="hub-toggle-new-btn" onclick="toggleNewPfDrawer()" style="width:auto;padding:0.48rem 0.75rem;background:transparent;color:inherit;border:1px solid #475569;border-radius:0.45rem;font-size:0.8rem;font-weight:600;white-space:nowrap">+ New</button>
+        <button type="button" onclick="closeCreatePortfolioPage()" style="width:auto;padding:0.48rem 0.9rem;background:#3b82f6;color:#ffffff;border:none;border-radius:0.45rem;font-size:0.82rem;font-weight:700;white-space:nowrap">Open Tracker →</button>
+        <button type="button" id="del-pf-btn" onclick="deleteSelectedPortfolio(this)" style="width:auto;padding:0.48rem 0.75rem;background:transparent;color:#ef4444;border:1px solid rgba(239,68,68,0.35);border-radius:0.45rem;font-size:0.8rem;font-weight:600;white-space:nowrap">Delete</button>
+      </div>
+      <div id="cp-new-drawer" style="display:none;margin-bottom:0.85rem">
+        <div id="cp-name-wrap" style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+          <input id="cp-name" maxlength="40" value="" placeholder="New portfolio name..." style="flex:1;min-width:180px;margin:0">
+          <button type="button" onclick="handleHubAction('create')" style="width:auto;padding:0.48rem 0.85rem;background:#3b82f6;color:#ffffff;border:none;border-radius:0.45rem;font-size:0.82rem;font-weight:700;white-space:nowrap">Create</button>
+        </div>
+        <div id="cp-err" style="color:#ef4444;font-size:0.78rem;margin-top:0.35rem"></div>
+      </div>
+    </div>
   <div id="trade-hdr-tools" class="trade-acct-bar">
     <span class="tab-bar-lbl">ACCOUNT &amp; MARGIN</span>
     <div class="tab-bar-actions">

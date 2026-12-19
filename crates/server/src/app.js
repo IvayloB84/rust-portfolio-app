@@ -10203,3 +10203,24 @@ if (!window._sessionKeepAliveTimer) { window._sessionKeepAliveTimer = setInterva
   window._resetIdleGuard = resetIdle;
   setTimeout(resetIdle, 500);
 })();
+
+
+(function initMobileFloatingBalanceFooterGuard() {
+  if (window._mobBalFooterGuardBound) return;
+  window._mobBalFooterGuardBound = true;
+  const check = () => {
+    const card = document.getElementById('auth-hub-balance-card');
+    const ft = document.getElementById('site-footer');
+    if (!card || !ft) return;
+    if (window.innerWidth > 768 || !card.classList.contains('is-floating')) {
+      card.classList.remove('footer-hidden');
+      return;
+    }
+    const ftRect = ft.getBoundingClientRect();
+    const shouldHide = ftRect.top <= (window.innerHeight - 28);
+    card.classList.toggle('footer-hidden', shouldHide);
+  };
+  window.addEventListener('scroll', check, { passive: true });
+  window.addEventListener('resize', check, { passive: true });
+  setInterval(check, 600);
+})();

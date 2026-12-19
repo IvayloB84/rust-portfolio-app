@@ -5080,3 +5080,71 @@ html.light-theme .mob-left-menu-btn {
     display: inline !important;
   }
 }
+
+
+/* ==========================================================================
+   Equal-Size News Slider vs Account Box, Mobile Floating Footer Guard & Trade Portfolio Bar
+   ========================================================================== */
+#visitor-hub-showcase {
+  align-items: stretch !important;
+}
+
+#visitor-hub-showcase #vis-hero-story {
+  min-height: 256px !important;
+  height: 100% !important;
+}
+
+#visitor-hub-showcase #vis-hero-story .mkt-hero-sum {
+  display: -webkit-box !important;
+  -webkit-line-clamp: 3 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  font-size: var(--fs-sm) !important;
+  line-height: 1.42 !important;
+  opacity: 0.88 !important;
+}
+
+@media (max-width: 768px) {
+  #visitor-hub-showcase #vis-hero-story {
+    min-height: 248px !important;
+    padding: 1rem 1.05rem !important;
+  }
+
+  #visitor-hub-showcase #vis-hero-story .mkt-hero-title {
+    font-size: 1.05rem !important;
+    line-height: 1.35 !important;
+  }
+
+  #auth-hub-balance-card.is-floating {
+    transition: opacity 0.22s ease, transform 0.22s ease !important;
+  }
+
+  #auth-hub-balance-card.is-floating.footer-hidden {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: translateY(18px) !important;
+  }
+}
+
+#dashboard-main #existing-portfolios-top {
+  margin-bottom: 0.75rem !important;
+}
+
+#dashboard-main #existing-portfolios-top button[onclick="closeCreatePortfolioPage()"] {
+  display: none !important;
+}
+
+
+@media (max-width: 768px) {
+  #visitor-hub-showcase #vis-hero-story .mkt-hero-sum,
+  .vis-hero-lead .mkt-hero-sum {
+    display: none !important;
+  }
+}
+
+
+/* Hide legacy #portfolio-bar now that Portfolio Overview (#existing-portfolios-top) lives in Trade */
+#portfolio-bar,
+#portfolio-bar-desktop {
+  display: none !important;
+}
