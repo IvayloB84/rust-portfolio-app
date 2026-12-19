@@ -9765,6 +9765,27 @@ window.renderHubBalanceCard = async function(forceFetch) {
   ftrEl.innerHTML = `<div class="auth-bal-stat"><span>Cash Available</span><strong>${fmtVal(cashVal)}</strong></div><div class="auth-bal-stat"><span>Invested</span><strong>${fmtVal(invVal)}</strong></div><div class="auth-bal-stat" style="text-align:right"><span>Period High</span><strong>${fmtVal(isZero ? 0 : Math.max(...vals))}</strong></div>`;
 };
 
+window.openNavWallDrawer = function() {
+  const d = document.getElementById('nav-wall-drawer');
+  const b = document.getElementById('mob-left-menu-btn');
+  if (!d) return;
+  d.classList.add('open');
+  if (b) { b.setAttribute('aria-expanded', 'true'); b.textContent = '✕ Close'; }
+  document.documentElement.style.overflow = 'hidden';
+};
+window.closeNavWallDrawer = function() {
+  const d = document.getElementById('nav-wall-drawer');
+  const b = document.getElementById('mob-left-menu-btn');
+  if (!d) return;
+  d.classList.remove('open');
+  if (b) { b.setAttribute('aria-expanded', 'false'); b.textContent = '☰ All'; }
+  document.documentElement.style.overflow = '';
+};
+window.toggleNavWallDrawer = function() {
+  const d = document.getElementById('nav-wall-drawer');
+  if (d && d.classList.contains('open')) window.closeNavWallDrawer();
+  else window.openNavWallDrawer();
+};
 window.openPulseWallDrawer = function() {
   const d = document.getElementById('pulse-wall-drawer');
   const b = document.getElementById('pulse-mega-btn');
@@ -9805,6 +9826,7 @@ window.closeUserWallDrawer = function() {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     window.closePulseWallDrawer();
+    window.closeNavWallDrawer();
     window.closeUserWallDrawer();
   }
 });

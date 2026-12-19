@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261219h">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261219k">
 <style id="desktop-shell-css">
 .desk-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.25rem;align-items:start;width:100%;max-width:100%;box-sizing:border-box}
 .desk-main,.acct-shell,.acct-grid,.acct-card{min-width:0;max-width:100%;box-sizing:border-box}
@@ -193,6 +193,41 @@ html:not(.light-theme) .big-spinner {
       </div>
     </div>
   </div>
+
+  <div id="nav-wall-drawer" class="pulse-wall-drawer" role="dialog" aria-modal="true" aria-label="Markets & Navigation">
+    <div class="pwd-header">
+      <div style="display:flex;align-items:center;gap:0.55rem"><span class="term-brand-mark">PT</span><strong class="pwd-title">Markets &amp; Terminal</strong></div>
+      <button type="button" class="pwd-close-btn" aria-label="Close Menu" onclick="closeNavWallDrawer()">✕</button>
+    </div>
+    <div class="pwd-body">
+      <div class="pwd-section">
+        <div class="pwd-sec-hdr">TERMINAL</div>
+        <div class="pwd-grid">
+          <button type="button" class="pwd-tile featured" onclick="closeNavWallDrawer();openCreatePortfolioPage()"><strong>Hub · Home</strong><span>Overview &amp; Briefings</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openMarketplaceNewsSection()"><strong>Pulse</strong><span>Live News &amp; Movers</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openAnalyticsSection()"><strong>Analytics</strong><span>Risk, Sharpe &amp; Beta</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();closeCreatePortfolioPage()"><strong>Trade</strong><span>Orders &amp; Positions</span></button>
+          
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openTraderNotebook()"><strong>Journal</strong><span>Notes &amp; Split View</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openDocsSection('all')"><strong>Docs</strong><span>Guides &amp; Rules</span></button>
+        </div>
+      </div>
+      <div class="pwd-section">
+        <div class="pwd-sec-hdr">PULSE · MARKETS &amp; SECTORS</div>
+        <div class="pwd-grid">
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openPulseTopic('Indices','^GSPC','ALL')"><strong>Indices &amp; Futures</strong><span>S&amp;P 500, DAX, Nikkei</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openPulseTopic('Stocks','NVDA','EQUITY')"><strong>Stocks &amp; Equities</strong><span>US &amp; Global Shares</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openPulseTopic('Commodities','GC=F','MACRO')"><strong>Commodities</strong><span>Gold, Oil &amp; Metals</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openPulseTopic('Currencies','EURUSD=X','MACRO')"><strong>Currencies · FX</strong><span>Major &amp; Cross Pairs</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openPulseTopic('Crypto','BTC-USD','CRYPTO')"><strong>Crypto Assets</strong><span>BTC, ETH &amp; Altcoins</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openPulseTopic('Tech &amp; AI','NVDA','EQUITY')"><strong>Tech &amp; AI</strong><span>Semis &amp; Cloud</span></button>
+          <button type="button" class="pwd-tile" onclick="closeNavWallDrawer();openPulseTopic('Central Banks','^TNX','MACRO')"><strong>Central Banks</strong><span>Fed, ECB &amp; Yields</span></button>
+          <button type="button" class="pwd-tile featured" onclick="closeNavWallDrawer();openPulsePopularTop10()"><strong>Most Read · Top 10</strong><span>Trending Catalysts</span></button>
+        </div>
+      </div>
+
+    </div>
+  </div>
   <div id="pulse-wall-drawer" class="pulse-wall-drawer" role="dialog" aria-modal="true" aria-label="Pulse Markets & Sectors">
     <div class="pwd-header">
       <strong class="pwd-title">Pulse · Markets &amp; Sectors</strong>
@@ -238,6 +273,7 @@ html:not(.light-theme) .big-spinner {
 
   <div id="app-top-bar" class="term-topbar">
     <button type="button" class="term-brand" onclick="openCreatePortfolioPage()" title="Portfolio Terminal · Home"><span class="term-brand-mark">PT</span></button>
+    <button type="button" id="mob-left-menu-btn" class="mob-left-menu-btn" aria-label="Open All Markets & Sections" aria-expanded="false" onclick="toggleNavWallDrawer()">☰ All</button>
     <div class="term-nav-left">
       <span id="ws-status" style="display:none"></span>
       <div class="view-pill term-nav-strip" role="tablist">
