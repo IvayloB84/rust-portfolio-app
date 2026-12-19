@@ -2580,8 +2580,12 @@ async function ensureGlobalAnalyticsData() {
         valuation: { market_value: mvUsd, unrealized_pnl: pnlUsd, pnl_percent: pct }
       });
     }));
-    if (out.length) window._globalAnCache = out;
+    if (out.length) {
+      window._globalAnCache = out;
+      try { localStorage.setItem('global_an_basket_v1', JSON.stringify({ ts: Date.now(), items: out })); } catch (_) {}
+    }
   } catch (_) {}
+  window._globalAnFetchedAt = Date.now();
   window._globalAnLoading = false;
   if (window.lastPortfolioData) renderPortfolioAnalytics(window.lastPortfolioData);
 }
@@ -2605,9 +2609,20 @@ function renderPortfolioAnalytics(data) {
       }
     }).catch(() => { window._globalSentLoading = false; });
   }
-  if (!window._globalSentCache) ensureGlobalAnalyticsData();
-  if (!window._globalSentCache) ensureGlobalAnalyticsData();
-  if (effScope === 'global' && !window._globalAnCache) ensureGlobalAnalyticsData();
+  if (!window._globalAnCache) {
+    try {
+      const cachedAn = JSON.parse(localStorage.getItem('global_an_basket_v1') || 'null');
+      if (cachedAn && Array.isArray(cachedAn.items) && cachedAn.items.length && (Date.now() - (cachedAn.ts || 0)) < 600000) {
+        window._globalAnCache = cachedAn.items;
+        window._globalAnFetchedAt = cachedAn.ts;
+      }
+    } catch (_) {}
+  }
+  const anStale = !window._globalAnCache || (Date.now() - (window._globalAnFetchedAt || 0)) > 600000;
+  if (effScope === 'global' && anStale && !window._globalAnLoading && (Date.now() - (window._globalAnAttemptAt || 0)) > 60000) {
+    window._globalAnAttemptAt = Date.now();
+    ensureGlobalAnalyticsData();
+  }
   const holdings = effScope === 'global' ? (window._globalAnCache || []) : userHoldings;
   const anCode = getGlobalDisplayCcy();
   const rFx = Number(data.eur_usd_rate || 1) || 1;
@@ -9832,12 +9847,19 @@ document.addEventListener('keydown', e => {
   }
 });
 document.addEventListener('click', e => {
-  if (window.innerWidth <= 1024 && e.target.closest('#user-btn')) {
+  if (e.target.closest('#user-btn')) {
     e.preventDefault();
     e.stopImmediatePropagation();
     const dd = document.getElementById('user-dd');
     if (dd) dd.style.display = 'none';
-    window.openUserWallDrawer();
+    const uwd = document.getElementById('user-wall-drawer');
+    if (uwd && uwd.classList.contains('open')) window.closeUserWallDrawer();
+    else window.openUserWallDrawer();
+    return;
+  }
+  const uwd = document.getElementById('user-wall-drawer');
+  if (uwd && uwd.classList.contains('open') && !e.target.closest('#user-wall-drawer')) {
+    window.closeUserWallDrawer();
   }
 }, true);
 window.togglePulseMegaMenu = function(ev) {

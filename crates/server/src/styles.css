@@ -5292,3 +5292,147 @@ html.light-theme #analytics-wrap {
     padding: 0.85rem 0.9rem !important;
   }
 }
+
+
+/* ==========================================================================
+   Analytics Desktop Legend Containment, Equal-Height Cards & Flush KPI Grid
+   ========================================================================== */
+@media (min-width: 921px) {
+  #analytics-wrap #an-body.an-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) !important;
+    align-items: stretch !important;
+  }
+}
+
+#analytics-wrap #an-body > .an-box {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+
+#analytics-wrap .an-donut-row {
+  flex: 1 1 auto !important;
+  align-items: center !important;
+  gap: 1rem !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
+#analytics-wrap svg#an-donut {
+  width: 156px !important;
+  height: 156px !important;
+  flex: 0 0 156px !important;
+}
+
+#analytics-wrap #an-legend {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
+#analytics-wrap .an-leg-item {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 0.5rem !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
+#analytics-wrap .an-leg-item > span:first-child {
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#analytics-wrap .an-leg-item > span:last-child {
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* Override #an-body > .an-box:nth-child(2) #an-kpis with full specificity */
+#analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  flex: 1 1 auto !important;
+  align-items: stretch !important;
+  align-content: stretch !important;
+  gap: 0 !important;
+  margin-top: 0.65rem !important;
+  border-radius: 4px !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  overflow: hidden !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+html.light-theme #analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis {
+  border-color: #cbd5e1 !important;
+}
+
+#analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kpi {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  padding: 0.68rem 0.78rem !important;
+  margin: 0 !important;
+  border: none !important;
+  border-right: 1px solid rgba(148, 163, 184, 0.2) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+}
+
+#analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kpi:nth-child(2n) {
+  border-right: none !important;
+}
+
+html.light-theme #analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kpi {
+  border-right-color: #e2e8f0 !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+#analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis .an-kpi * {
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+#analytics-wrap #an-body > .an-box:nth-child(2) #an-kpis > div[style*="grid-column"] {
+  padding: 0.42rem 0.78rem !important;
+  margin: 0 !important;
+}
+
+
+/* ==========================================================================
+   Use Clean Wall Drawer (#user-wall-drawer) on Desktop (>1024px) as Right Panel
+   ========================================================================== */
+#user-dd {
+  display: none !important;
+}
+
+@media (min-width: 1025px) {
+  #user-wall-drawer {
+    left: auto !important;
+    right: 0 !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    width: 440px !important;
+    max-width: 92vw !important;
+    border-left: 1px solid rgba(148, 163, 184, 0.28) !important;
+    box-shadow: -18px 0 44px rgba(2, 6, 23, 0.55) !important;
+  }
+
+  html.light-theme #user-wall-drawer {
+    border-left-color: #cbd5e1 !important;
+    box-shadow: -12px 0 32px rgba(15, 23, 42, 0.14) !important;
+  }
+}
