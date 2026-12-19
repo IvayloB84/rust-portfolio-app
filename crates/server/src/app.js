@@ -9773,8 +9773,61 @@ window.renderHubBalanceCard = async function(forceFetch) {
   ftrEl.innerHTML = `<div class="auth-bal-stat"><span>Cash Available</span><strong>${fmtVal(cashVal)}</strong></div><div class="auth-bal-stat"><span>Invested</span><strong>${fmtVal(invVal)}</strong></div><div class="auth-bal-stat" style="text-align:right"><span>Period High</span><strong>${fmtVal(isZero ? 0 : Math.max(...vals))}</strong></div>`;
 };
 
+window.openPulseWallDrawer = function() {
+  const d = document.getElementById('pulse-wall-drawer');
+  const b = document.getElementById('pulse-mega-btn');
+  if (!d) return;
+  d.classList.add('open');
+  if (b) b.setAttribute('aria-expanded', 'true');
+  document.documentElement.style.overflow = 'hidden';
+};
+window.closePulseWallDrawer = function() {
+  const d = document.getElementById('pulse-wall-drawer');
+  const b = document.getElementById('pulse-mega-btn');
+  if (!d) return;
+  d.classList.remove('open');
+  if (b) b.setAttribute('aria-expanded', 'false');
+  document.documentElement.style.overflow = '';
+};
+window.openUserWallDrawer = function() {
+  const d = document.getElementById('user-wall-drawer');
+  if (!d) return;
+  const hdr = document.getElementById('uwd-account-hdr');
+  const srcHdr = document.getElementById('user-dd-email');
+  if (hdr && srcHdr) hdr.innerHTML = srcHdr.innerHTML;
+  const demoBtn = document.getElementById('uwd-demo-reset-btn');
+  const srcDemo = document.getElementById('demo-reset-menu-btn');
+  if (demoBtn && srcDemo) demoBtn.style.display = srcDemo.style.display;
+  const ccySel = document.getElementById('uwd-ccy-sel');
+  const baseSel = document.getElementById('base-ccy');
+  if (ccySel && baseSel) ccySel.value = baseSel.value;
+  d.classList.add('open');
+  document.documentElement.style.overflow = 'hidden';
+};
+window.closeUserWallDrawer = function() {
+  const d = document.getElementById('user-wall-drawer');
+  if (!d) return;
+  d.classList.remove('open');
+  document.documentElement.style.overflow = '';
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    window.closePulseWallDrawer();
+    window.closeUserWallDrawer();
+  }
+});
+document.addEventListener('click', e => {
+  if (window.innerWidth <= 1024 && e.target.closest('#user-btn')) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const dd = document.getElementById('user-dd');
+    if (dd) dd.style.display = 'none';
+    window.openUserWallDrawer();
+  }
+}, true);
 window.togglePulseMegaMenu = function(ev) {
   if (ev) ev.stopPropagation();
+  if (window.innerWidth <= 1024) { window.openPulseWallDrawer(); return; }
   const menu = document.getElementById('pulse-mega-menu');
   const btn = document.getElementById('pulse-mega-btn');
   if (!menu) return;

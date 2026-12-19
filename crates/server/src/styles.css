@@ -4079,3 +4079,249 @@ html.light-theme .d-draw-btn { color: #334155; }
   .pulse-caret-btn { width: 32px !important; height: 32px !important; justify-content: center !important; }
   .pulse-mega-menu.open, #studio-mega-menu.open { position: fixed !important; left: 0.75rem !important; right: 0.75rem !important; bottom: 0.75rem !important; top: auto !important; width: auto !important; max-width: none !important; z-index: 120 !important; border-radius: 14px !important; box-shadow: 0 -10px 35px rgba(2, 6, 23, 0.55) !important; }
 }
+
+
+/* ==========================================================================
+   Single-Row Mobile Header, Compact Auth & Sharp CNBC Hairline Drawers
+   ========================================================================== */
+@media (max-width: 680px) {
+  #auth-screen {
+    margin: 0.55rem auto;
+  }
+
+  .landing-grid {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+
+  .landing-hero {
+    display: none !important;
+  }
+
+  .landing-card {
+    padding: 1rem;
+    order: 1;
+  }
+
+  .feat-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  #app-top-bar {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+  }
+
+  #app-top-bar > .term-brand {
+    display: inline-flex !important;
+    order: 0 !important;
+    flex: 0 0 auto !important;
+  }
+
+  #app-top-bar > .hdr-circles {
+    order: 1 !important;
+    flex: 1 1 auto !important;
+    width: auto !important;
+    justify-content: flex-end !important;
+  }
+
+  #app-top-bar > .term-nav-left {
+    order: 2 !important;
+    width: 100% !important;
+  }
+
+  #app-top-bar > .global-search-wrap {
+    order: 3 !important;
+    width: 100% !important;
+  }
+
+  .pulse-mega-menu {
+    display: none !important;
+  }
+
+  #pulse-mega-btn {
+    display: inline-flex !important;
+    width: 14px !important;
+    min-width: 14px !important;
+    margin-left: -5px !important;
+    padding-right: 2px !important;
+    font-size: 0.72rem !important;
+  }
+}
+
+.pulse-wall-drawer {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: #0b1220;
+  color: #f8fafc;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pulse-wall-drawer.open {
+  display: flex;
+}
+
+html.light-theme .pulse-wall-drawer {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.pwd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  background: #0f172a;
+  flex-shrink: 0;
+}
+
+html.light-theme .pwd-header {
+  background: #ffffff;
+  border-bottom-color: #e2e8f0;
+}
+
+.pwd-title {
+  display: block;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.pwd-sub {
+  font-size: var(--fs-xs);
+  opacity: 0.72;
+}
+
+.pwd-close-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: transparent;
+  color: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pwd-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+}
+
+.pwd-sec-hdr {
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #38bdf8;
+  padding-bottom: 0.4rem;
+  margin-bottom: 0.35rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+html.light-theme .pwd-sec-hdr {
+  color: #0284c7;
+  border-bottom-color: #cbd5e1;
+}
+
+.pwd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.1rem;
+  row-gap: 0;
+}
+
+@media (min-width: 640px) {
+  .pwd-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.pwd-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.14rem;
+  text-align: left;
+  padding: 0.62rem 0.25rem;
+  border: none;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 0;
+  background: transparent;
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.pwd-tile:hover,
+.pwd-tile:active {
+  background: rgba(56, 189, 248, 0.08);
+  padding-left: 0.45rem;
+}
+
+.pwd-tile strong {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.pwd-tile span {
+  font-size: var(--fs-xs);
+  color: #94a3b8;
+}
+
+.pwd-tile.featured {
+  border-left: 2px solid #0284c7;
+  padding-left: 0.55rem;
+}
+
+html.light-theme .pwd-tile {
+  background: transparent;
+  border-bottom-color: #e2e8f0;
+  color: #0f172a;
+}
+
+html.light-theme .pwd-tile:hover,
+html.light-theme .pwd-tile:active {
+  background: #f1f5f9;
+}
+
+html.light-theme .pwd-tile span {
+  color: #475569;
+}
+
+html.light-theme .pwd-tile.featured {
+  border-left: 2px solid #0284c7;
+  background: #f8fafc;
+}
+
+.pwd-footer {
+  padding: 0.75rem 1.15rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  background: #0f172a;
+  flex-shrink: 0;
+}
+
+html.light-theme .pwd-footer {
+  background: #ffffff;
+  border-top-color: #e2e8f0;
+}
+
+.pwd-cta {
+  width: 100% !important;
+  padding: 0.58rem 1rem !important;
+  border-radius: 4px !important;
+  font-size: var(--fs-sm) !important;
+  text-align: center;
+}
