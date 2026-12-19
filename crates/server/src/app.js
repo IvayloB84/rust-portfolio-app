@@ -2485,7 +2485,7 @@ const ANALYTICS_PRETTY = {
   "SPY": "S&P 500", "^GSPC": "S&P 500", "US500": "S&P 500",
   "QQQ": "Nasdaq 100", "^IXIC": "Nasdaq 100", "US100": "Nasdaq 100",
   "NVDA": "Nvidia", "AAPL": "Apple", "MSFT": "Microsoft", "TSLA": "Tesla",
-  "BTC-USD": "Bitcoin", "ETH-USD": "Ethereum",
+  "BTC-USD": "Bitcoin", "ETH-USD": "Ethereum", "SOL-USD": "Solana", "XRP-USD": "Ripple", "BNB-USD": "BNB", "ADA-USD": "Cardano", "DOGE-USD": "Dogecoin", "AVAX-USD": "Avalanche", "DOT-USD": "Polkadot", "LINK-USD": "Chainlink",
   "EURUSD": "EUR / USD", "EURUSD=X": "EUR / USD",
   "USDJPY": "USD / JPY", "USDJPY=X": "USD / JPY",
   "GBPUSD": "GBP / USD", "GBPUSD=X": "GBP / USD"
@@ -3988,7 +3988,8 @@ async function syncPortfolios(stayInDashboard) {
       if (envFt) {
         envFt.style.background = isLocalDev ? 'rgba(15,23,42,0.82)' : 'rgba(13,31,34,0.84)';
         envFt.style.color = isLocalDev ? '#94a3b8' : '#86efac';
-        const roleTxt = [isPro ? 'PRO' : 'FREE', 'ADMIN'].join(' · ');
+        const APP_BUILD_TAG = 'v0.1.0-20261219-2214';
+        const roleTxt = [isPro ? 'PRO' : 'FREE', 'ADMIN', 'BUILD ' + APP_BUILD_TAG].join(' · ');
         envFt.textContent = (isLocalDev ? 'LOCAL · PORT 8083' : ('K3S · PORT ' + (port || '80'))) + '  ·  ' + roleTxt;
       }
     }
@@ -5969,7 +5970,11 @@ async function openInstrumentInfo() {
       }
     }
 
-    bodyEl.innerHTML = html || '<div style="padding:1rem;color:#94a3b8;font-size:0.85rem">No additional specifications available.</div>';
+    html += '<div id="ii-corr-slot" class="ii-sec"><div class="ii-sec-lbl">Position Correlation Matrix (30D)</div><div style="font-size:0.78rem;color:#94a3b8">Loading 30D correlations…</div></div>';
+    html += '<div id="ii-orderbook-slot" class="ii-sec"><div class="ii-sec-lbl">Volume &amp; Trade Book</div><div style="font-size:0.78rem;color:#94a3b8">Loading live order book &amp; historical volume…</div></div>';
+    bodyEl.innerHTML = html;
+    renderInstrumentCorrelationMatrix('#ii-corr-slot', d.symbol || sym, d.asset_type || activeHolding.asset_type || '');
+    loadOrderBookInto('#ii-orderbook-slot', d.symbol || sym, d.asset_type || activeHolding.asset_type || '');
   } catch (e) {
     bodyEl.innerHTML = '<div style="padding:1rem;color:#ef4444;font-size:0.85rem">Could not load specifications: ' + escH(e.message || String(e)) + '</div>';
   }
@@ -10232,3 +10237,286 @@ if (!window._sessionKeepAliveTimer) { window._sessionKeepAliveTimer = setInterva
   window.addEventListener('resize', check, { passive: true });
   setInterval(check, 600);
 })();
+window._obDrawerTimer = null;
+window._obDrawerState = { sym: 'BTC-USD', assetType: 'Crypto', cat: 'Crypto' };
+const OB_ASSET_GROUPS = {
+  Crypto: { schedule: '24/7 Continuous', items: [
+    { sym: 'BTC-USD', label: 'BTC-USD', assetType: 'Crypto' },
+    { sym: 'ETH-USD', label: 'ETH-USD', assetType: 'Crypto' },
+    { sym: 'SOL-USD', label: 'SOL-USD', assetType: 'Crypto' },
+    { sym: 'XRP-USD', label: 'XRP-USD', assetType: 'Crypto' }
+  ]},
+  Equities: { schedule: 'Exchange Hours · Live', items: [
+    { sym: 'NVDA', label: 'NVDA', assetType: 'Stock' },
+    { sym: 'AAPL', label: 'AAPL', assetType: 'Stock' },
+    { sym: 'MSFT', label: 'MSFT', assetType: 'Stock' },
+    { sym: 'SPY', label: 'SPY', assetType: 'ETF' }
+  ]},
+  Macro: { schedule: '24/5 Session · Live', items: [
+    { sym: 'XAUUSD', label: 'XAUUSD', assetType: 'Commodity' },
+    { sym: 'CL=F', label: 'CL=F', assetType: 'Commodity' },
+    { sym: 'EURUSD=X', label: 'EUR/USD', assetType: 'FX' },
+    { sym: 'USDJPY=X', label: 'USD/JPY', assetType: 'FX' }
+  ]}
+};
+function inferObCategory(sym, assetType) {
+  const s = String(sym || '').toUpperCase(), t = String(assetType || '').toLowerCase();
+  if (t === 'crypto' || s.endsWith('-USD') || s.endsWith('USDT')) return 'Crypto';
+  if (t === 'commodity' || t === 'fx' || t === 'forex' || s.startsWith('XAU') || s.endsWith('=X') || s.endsWith('=F')) return 'Macro';
+  return 'Equities';
+}
+window.closeOrderBookDrawer = function() {
+  if (window._obDrawerTimer) { clearInterval(window._obDrawerTimer); window._obDrawerTimer = null; }
+  const ov = document.getElementById('ob-drawer-overlay');
+  if (ov) ov.style.display = 'none';
+};
+window.refreshOrderBookDrawer = async function() {
+  const st = window._obDrawerState || { sym: 'BTC-USD', assetType: 'Crypto', cat: 'Crypto' };
+  await loadOrderBookInto('#ob-drawer-body', st.sym, st.assetType);
+  const ts = document.getElementById('ob-drawer-sync-ts');
+  if (ts) ts.textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+};
+window.selectOrderBookAsset = function(cat, sym, assetType) {
+  const grp = OB_ASSET_GROUPS[cat] || OB_ASSET_GROUPS.Crypto;
+  const chosen = sym ? { sym: sym, label: sym, assetType: assetType || grp.items[0].assetType } : grp.items[0];
+  window._obDrawerState = { sym: chosen.sym, assetType: chosen.assetType, cat: cat };
+  const tEl = document.getElementById('ob-drawer-title'), sEl = document.getElementById('ob-drawer-sched');
+  const tabsEl = document.getElementById('ob-drawer-tabs'), pillsEl = document.getElementById('ob-drawer-pills');
+  if (tEl) tEl.textContent = chosen.sym + ' · Order Book';
+  if (sEl) sEl.textContent = grp.schedule;
+  if (tabsEl) tabsEl.innerHTML = Object.keys(OB_ASSET_GROUPS).map(k => {
+    const active = k === cat, lbl = k === 'Macro' ? 'Commodities & FX' : k;
+    return '<button type="button" onclick="selectOrderBookAsset(\'' + k + '\')" style="padding:4px 10px;border-radius:6px;font-size:0.75rem;font-weight:600;cursor:pointer;border:1px solid ' + (active ? '#475569' : 'rgba(148,163,184,0.16)') + ';background:' + (active ? '#1e293b' : 'transparent') + ';color:' + (active ? '#f1f5f9' : '#94a3b8') + '">' + lbl + '</button>';
+  }).join('');
+  if (pillsEl) pillsEl.innerHTML = grp.items.map(it => {
+    const active = it.sym === chosen.sym;
+    return '<button type="button" onclick="selectOrderBookAsset(\'' + cat + '\',\'' + it.sym + '\',\'' + it.assetType + '\')" style="padding:3px 9px;border-radius:5px;font-size:0.73rem;font-weight:600;cursor:pointer;border:1px solid ' + (active ? 'rgba(148,163,184,0.45)' : 'rgba(148,163,184,0.14)') + ';background:' + (active ? 'rgba(148,163,184,0.14)' : 'transparent') + ';color:' + (active ? '#f8fafc' : '#94a3b8') + '">' + escH(it.label) + '</button>';
+  }).join('');
+  window.refreshOrderBookDrawer();
+};
+window.LIVE_ORDER_BOOKS_MENU = [
+  { cat: 'Crypto', menuLabel: 'Crypto Markets · 24/7', tabLabel: 'Crypto', schedule: '24/7 Continuous', defaultSym: 'BTC-USD', defaultType: 'Crypto', items: [
+    { sym: 'BTC-USD', label: 'BTC-USD · Bitcoin', assetType: 'Crypto' },
+    { sym: 'ETH-USD', label: 'ETH-USD · Ethereum', assetType: 'Crypto' },
+    { sym: 'SOL-USD', label: 'SOL-USD · Solana', assetType: 'Crypto' },
+    { sym: 'XRP-USD', label: 'XRP-USD · Ripple', assetType: 'Crypto' },
+    { sym: 'BNB-USD', label: 'BNB-USD · BNB', assetType: 'Crypto' },
+    { sym: 'ADA-USD', label: 'ADA-USD · Cardano', assetType: 'Crypto' },
+    { sym: 'DOGE-USD', label: 'DOGE-USD · Dogecoin', assetType: 'Crypto' },
+    { sym: 'AVAX-USD', label: 'AVAX-USD · Avalanche', assetType: 'Crypto' }
+  ]},
+  { cat: 'Equities', menuLabel: 'Equities & ETFs · Live', tabLabel: 'Equities & ETFs', schedule: 'Exchange Hours · Live', defaultSym: 'NVDA', defaultType: 'Stock', items: [
+    { sym: 'NVDA', label: 'NVDA · NVIDIA Corp.', assetType: 'Stock' },
+    { sym: 'AAPL', label: 'AAPL · Apple Inc.', assetType: 'Stock' },
+    { sym: 'MSFT', label: 'MSFT · Microsoft', assetType: 'Stock' },
+    { sym: 'GOOGL', label: 'GOOGL · Alphabet', assetType: 'Stock' },
+    { sym: 'AMZN', label: 'AMZN · Amazon', assetType: 'Stock' },
+    { sym: 'META', label: 'META · Meta Platforms', assetType: 'Stock' },
+    { sym: 'TSLA', label: 'TSLA · Tesla Inc.', assetType: 'Stock' },
+    { sym: 'SPY', label: 'SPY · S&P 500 ETF', assetType: 'ETF' },
+    { sym: 'QQQ', label: 'QQQ · Nasdaq 100 ETF', assetType: 'ETF' }
+  ]},
+  { cat: 'Macro', menuLabel: 'Commodities & FX · 24/5', tabLabel: 'Commodities & FX', schedule: '24/5 Session · Live', defaultSym: 'XAUUSD', defaultType: 'Commodity', items: [
+    { sym: 'XAUUSD', label: 'XAUUSD · Spot Gold', assetType: 'Commodity' },
+    { sym: 'XAGUSD', label: 'XAGUSD · Spot Silver', assetType: 'Commodity' },
+    { sym: 'CL=F', label: 'CL=F · WTI Crude Oil', assetType: 'Commodity' },
+    { sym: 'NG=F', label: 'NG=F · Natural Gas', assetType: 'Commodity' },
+    { sym: 'EURUSD=X', label: 'EUR/USD · Euro Spot', assetType: 'FX' },
+    { sym: 'GBPUSD=X', label: 'GBP/USD · British Pound', assetType: 'FX' },
+    { sym: 'USDJPY=X', label: 'USD/JPY · Japanese Yen', assetType: 'FX' },
+    { sym: 'USDCHF=X', label: 'USD/CHF · Swiss Franc', assetType: 'FX' }
+  ]}
+];
+window.renderOrderBooksMegaMenu = function() {
+  const list = window.LIVE_ORDER_BOOKS_MENU || [];
+  const col = document.getElementById('pmm-orderbooks-col');
+  if (col) {
+    col.innerHTML = '<div class="pmm-hdr">LIVE ORDER BOOKS</div>' + list.map(g =>
+      '<button type="button" class="pmm-link" onclick="closePulseMegaMenu();openOrderBookDrawer(\'' + escH(g.defaultSym) + '\',\'' + escH(g.defaultType) + '\')">' + escH(g.menuLabel) + '</button>'
+    ).join('');
+  }
+  const renderMobSec = (id, closeFn) => {
+    const box = document.getElementById(id);
+    if (!box) return;
+    box.innerHTML = '<div class="pwd-sec-hdr">LIVE ORDER BOOKS</div><div class="pwd-grid">' + list.map(g => {
+      const parts = String(g.menuLabel || '').split('·');
+      const title = (parts[0] || g.tabLabel || '').trim();
+      const sub = (parts[1] || g.schedule || '').trim();
+      return '<button type="button" class="pwd-tile" onclick="' + closeFn + '();openOrderBookDrawer(\'' + escH(g.defaultSym) + '\',\'' + escH(g.defaultType) + '\')"><strong>' + escH(title) + '</strong><span>' + escH(sub) + '</span></button>';
+    }).join('') + '</div>';
+  };
+  renderMobSec('nav-wall-orderbooks', 'closeNavWallDrawer');
+  renderMobSec('pulse-wall-orderbooks', 'closePulseWallDrawer');
+};
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.renderOrderBooksMegaMenu);
+else window.renderOrderBooksMegaMenu();
+
+window._obDrawerTimer = null;
+window._obDrawerState = { sym: 'BTC-USD', assetType: 'Crypto', cat: 'Crypto' };
+function inferObCategory(sym, assetType) {
+  const s = String(sym || '').toUpperCase(), t = String(assetType || '').toLowerCase();
+  if (t === 'crypto' || s.endsWith('-USD') || s.endsWith('USDT')) return 'Crypto';
+  if (t === 'commodity' || t === 'fx' || t === 'forex' || s.startsWith('XAU') || s.startsWith('XAG') || s.endsWith('=X') || s.endsWith('=F')) return 'Macro';
+  return 'Equities';
+}
+function cleanObTag(sym) {
+  return String(sym || '').trim().toUpperCase().replace(/^[^A-Z0-9]+/i, '');
+}
+function prettyObLabel(sym, assetType, fallbackName) {
+  const raw = String(sym || '').trim().toUpperCase();
+  const s = cleanObTag(raw);
+  const nice = typeof fmtAnalyticsName === 'function' ? fmtAnalyticsName({ symbol: raw, name: fallbackName || '', asset_type: assetType || '' }) : '';
+  return (nice && nice.toUpperCase() !== s && nice.toUpperCase() !== raw) ? (nice + ' (' + s + ')') : (fallbackName || s);
+}
+function getMergedObItems(cat) {
+  const grp = (window.LIVE_ORDER_BOOKS_MENU || []).find(g => g.cat === cat) || window.LIVE_ORDER_BOOKS_MENU[0];
+  const map = new Map();
+  Object.values(window.holdingsMap || {}).forEach(h => {
+    if (!h || String(h.id || '').startsWith('__') || !h.symbol) return;
+    if (inferObCategory(h.symbol, h.asset_type) === cat) {
+      const s = String(h.symbol).trim().toUpperCase();
+      map.set(s, { sym: s, label: prettyObLabel(s, h.asset_type, h.name), assetType: h.asset_type || grp.defaultType });
+    }
+  });
+  document.querySelectorAll('#hub-pulse-grid .pulse-tile[data-pulse-sym]').forEach(el => {
+    const s = String(el.getAttribute('data-pulse-sym') || '').trim().toUpperCase();
+    const at = el.getAttribute('data-pulse-type') || '';
+    if (s && inferObCategory(s, at) === cat && !map.has(s)) map.set(s, { sym: s, label: prettyObLabel(s, at, ''), assetType: at || grp.defaultType });
+  });
+  (grp.items || []).forEach(it => {
+    if (!map.has(it.sym)) map.set(it.sym, { sym: it.sym, label: prettyObLabel(it.sym, it.assetType, it.label.split('·')[1]?.trim()), assetType: it.assetType });
+  });
+  return Array.from(map.values());
+}
+window.closeOrderBookDrawer = function() {
+  if (window._obDrawerTimer) { clearInterval(window._obDrawerTimer); window._obDrawerTimer = null; }
+  const ov = document.getElementById('ob-drawer-overlay');
+  if (ov) ov.style.display = 'none';
+};
+window.refreshOrderBookDrawer = async function() {
+  const st = window._obDrawerState || { sym: 'BTC-USD', assetType: 'Crypto', cat: 'Crypto' };
+  await loadOrderBookInto('#ob-drawer-body', st.sym, st.assetType);
+  const ts = document.getElementById('ob-drawer-sync-ts');
+  if (ts) ts.textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+};
+window._obSearchTimer = null;
+window.renderObSearchResults = function(list, rawQuery) {
+  const dd = document.getElementById('ob-search-dd');
+  if (!dd) return;
+  const qUp = String(rawQuery || '').trim().toUpperCase();
+  const knownSet = new Set([
+    ...Object.keys(typeof ANALYTICS_PRETTY === 'object' ? ANALYTICS_PRETTY : {}),
+    ...Object.values(window.holdingsMap || {}).map(h => String(h && h.symbol || '').toUpperCase()),
+    ...(window.LIVE_ORDER_BOOKS_MENU || []).flatMap(g => (g.items || []).map(i => i.sym.toUpperCase()))
+  ]);
+  const filtered = (list || []).filter(it => {
+    const rawS = String(it.symbol || '').trim().toUpperCase();
+    const dispS = cleanObTag(rawS);
+    if (!dispS) return false;
+    if (knownSet.has(rawS) || knownSet.has(dispS) || dispS === qUp) return true;
+    if (!qUp.includes('.') && dispS.includes('.')) return false;
+    if (/[^A-Z0-9\-=]/.test(dispS)) return false;
+    const at = String(it.asset_type || it.assetType || '').toLowerCase();
+    if (at === 'crypto') return dispS.endsWith('-USD');
+    if (at === 'fx' || at === 'forex') return dispS.endsWith('=X') || /^[A-Z]{6}$/.test(dispS);
+    if (at === 'commodity') return dispS.endsWith('=F') || dispS.startsWith('XAU') || dispS.startsWith('XAG');
+    return /^[A-Z]{1,5}$/.test(dispS) && Boolean(it.name && String(it.name).trim().toUpperCase() !== dispS);
+  }).sort((a, b) => {
+    const sa = cleanObTag(a.symbol), sb = cleanObTag(b.symbol);
+    const ka = (knownSet.has(sa) || knownSet.has(String(a.symbol || '').toUpperCase())) ? 0 : 1;
+    const kb = (knownSet.has(sb) || knownSet.has(String(b.symbol || '').toUpperCase())) ? 0 : 1;
+    if (ka !== kb) return ka - kb;
+    return (sa === qUp ? -1 : sb === qUp ? 1 : 0);
+  }).slice(0, 10);
+  if (!filtered.length) { dd.style.display = 'none'; return; }
+  dd.innerHTML = filtered.map(it => {
+    const rawS = String(it.symbol || '').trim().toUpperCase();
+    const dispS = cleanObTag(rawS);
+    const rawNm = String(it.name || '').trim().replace(/^[^A-Z0-9]+/i, '');
+    const prettyNm = typeof fmtAnalyticsName === 'function' ? fmtAnalyticsName({ symbol: rawS, name: rawNm }) : rawNm;
+    const nm = (prettyNm && prettyNm.toUpperCase() !== dispS) ? prettyNm : (rawNm && rawNm.toUpperCase() !== dispS ? rawNm : '');
+    const at = String(it.asset_type || it.assetType || 'Stock').trim();
+    return '<button type="button" onmousedown="pickObSearchItem(\'' + escH(rawS) + '\',\'' + escH(at) + '\')" style="width:100%;text-align:left;padding:0.42rem 0.7rem;border:none;border-bottom:1px solid rgba(148,163,184,0.12);background:transparent;color:inherit;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;cursor:pointer;font-size:var(--fs-sm)">' +
+      '<span><strong>' + escH(nm || dispS) + '</strong><span class="ob-sub">' + escH(nm ? ' · ' + dispS : '') + '</span></span>' +
+      '<span class="ob-sub">' + escH(at) + '</span></button>';
+  }).join('');
+  dd.style.display = 'block';
+};
+window.pickObSearchItem = function(sym, assetType) {
+  const dd = document.getElementById('ob-search-dd');
+  if (dd) dd.style.display = 'none';
+  const inp = document.getElementById('ob-search-inp');
+  if (inp) inp.value = '';
+  selectOrderBookAsset(inferObCategory(sym, assetType), sym, assetType);
+};
+window.onObSearchInput = function(val) {
+  if (window._obSearchTimer) clearTimeout(window._obSearchTimer);
+  const q = String(val || '').trim();
+  const st = window._obDrawerState || { cat: 'Crypto' };
+  if (!q) {
+    renderObSearchResults(getMergedObItems(st.cat).map(x => ({ symbol: x.sym, name: x.label.split('·')[1]?.trim() || x.sym, assetType: x.assetType })), '');
+    return;
+  }
+  window._obSearchTimer = setTimeout(async () => {
+    try {
+      const r = await fetch('/portfolio/api/search?q=' + encodeURIComponent(q));
+      if (!r.ok) return;
+      const arr = await r.json();
+      renderObSearchResults(Array.isArray(arr) ? arr : (arr.results || []), q);
+    } catch (_) {}
+  }, 180);
+};
+window.selectOrderBookAsset = function(cat, sym, assetType) {
+  const grp = (window.LIVE_ORDER_BOOKS_MENU || []).find(g => g.cat === cat) || window.LIVE_ORDER_BOOKS_MENU[0];
+  const items = getMergedObItems(grp.cat);
+  const rawSym = sym ? String(sym).trim().toUpperCase() : items[0].sym;
+  const chosenType = assetType || (items.find(x => x.sym === rawSym)?.assetType) || grp.defaultType;
+  window._obDrawerState = { sym: rawSym, assetType: chosenType, cat: grp.cat };
+  const tEl = document.getElementById('ob-drawer-title'), sEl = document.getElementById('ob-drawer-sched');
+  const tabsEl = document.getElementById('ob-drawer-tabs'), inpEl = document.getElementById('ob-search-inp');
+  const cleanName = typeof fmtAnalyticsName === 'function' ? fmtAnalyticsName({ symbol: rawSym, asset_type: chosenType }) : '';
+  const dispSym = cleanObTag(rawSym);
+  const dow = new Date().getUTCDay();
+  const isWkndClosed = (dow === 0 || dow === 6) && grp.cat !== 'Crypto';
+  if (tEl) tEl.textContent = (cleanName && cleanName.toUpperCase() !== dispSym ? cleanName : dispSym) + ' · Order Book';
+  if (sEl) sEl.textContent = isWkndClosed ? (dispSym + ' · Weekend Closed') : (dispSym + ' · ' + grp.schedule);
+  if (inpEl) inpEl.placeholder = 'Search symbol (e.g. ' + dispSym + ')...';
+  if (tabsEl) tabsEl.innerHTML = (window.LIVE_ORDER_BOOKS_MENU || []).map(g =>
+    '<button type="button" class="pos-tab' + (g.cat === grp.cat ? ' active' : '') + '" style="padding:0.28rem 0.58rem;font-size:var(--fs-sm);white-space:nowrap" onclick="selectOrderBookAsset(\'' + g.cat + '\')">' + escH(g.tabLabel) + '</button>'
+  ).join('');
+  window.refreshOrderBookDrawer();
+};
+window.openOrderBookDrawer = function(sym, assetType) {
+  let ov = document.getElementById('ob-drawer-overlay');
+  if (!ov) {
+    ov = document.createElement('div'); ov.id = 'ob-drawer-overlay'; ov.className = 'ob-overlay';
+    ov.onclick = function(e) { if (e.target === ov) closeOrderBookDrawer(); };
+    ov.innerHTML = '<div class="ob-card" style="overflow:visible">' +
+      '<div class="ob-hdr" style="border-radius:0.85rem 0.85rem 0 0">' +
+        '<div style="display:flex;align-items:baseline;gap:0.5rem;min-width:0">' +
+          '<span id="ob-drawer-title" class="ob-title" style="white-space:nowrap">Order Book</span>' +
+          '<span id="ob-drawer-sched" class="ob-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:0.4rem;flex-shrink:0">' +
+          '<span id="ob-drawer-sync-ts" class="ob-sub" style="font-variant-numeric:tabular-nums;white-space:nowrap"></span>' +
+          '<button type="button" class="pos-tab" style="padding:0.26rem 0.55rem;font-size:var(--fs-sm)" onclick="refreshOrderBookDrawer()">Refresh</button>' +
+          '<button type="button" class="pos-tab" style="padding:0.26rem 0.55rem;font-size:var(--fs-sm)" onclick="closeOrderBookDrawer()" aria-label="Close">✕</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ob-toolbar" style="flex-wrap:nowrap;gap:0.5rem">' +
+        '<div id="ob-drawer-tabs" style="display:flex;gap:0.3rem;flex-shrink:0"></div>' +
+        '<div style="position:relative;flex:1;min-width:145px">' +
+          '<input id="ob-search-inp" type="text" autocomplete="off" class="ob-sel" style="width:100%;min-width:0;box-sizing:border-box;cursor:text" onfocus="onObSearchInput(this.value)" oninput="onObSearchInput(this.value)" onblur="setTimeout(()=>{const d=document.getElementById(\'ob-search-dd\');if(d)d.style.display=\'none\';},150)">' +
+          '<div id="ob-search-dd" class="ob-card" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:10001;max-height:240px;overflow-y:auto;border-radius:0.6rem"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div id="ob-drawer-body" style="padding:0.85rem 1.05rem;overflow-y:auto;flex:1"></div>' +
+    '</div>';
+    document.body.appendChild(ov);
+    document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && ov.style.display !== 'none') closeOrderBookDrawer(); });
+  }
+  ov.style.display = 'flex';
+  selectOrderBookAsset(inferObCategory(sym, assetType), sym || 'BTC-USD', assetType || 'Crypto');
+  if (window._obDrawerTimer) clearInterval(window._obDrawerTimer);
+  window._obDrawerTimer = setInterval(function() { const el = document.getElementById('ob-drawer-overlay'); if (el && el.style.display !== 'none') window.refreshOrderBookDrawer(); }, 8000);
+};

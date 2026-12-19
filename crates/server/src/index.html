@@ -225,6 +225,7 @@ html:not(.light-theme) .big-spinner {
           <button type="button" class="pwd-tile featured" onclick="closeNavWallDrawer();openPulsePopularTop10()"><strong>Most Read · Top 10</strong><span>Trending Catalysts</span></button>
         </div>
       </div>
+      <div class="pwd-section" id="nav-wall-orderbooks"></div>
 
     </div>
   </div>
@@ -265,6 +266,7 @@ html:not(.light-theme) .big-spinner {
           <button type="button" class="pwd-tile featured" onclick="closePulseWallDrawer();openPulsePopularTop10()"><strong>Most Read · Top 10</strong><span>Trending Catalysts</span></button>
         </div>
       </div>
+      <div class="pwd-section" id="pulse-wall-orderbooks"></div>
     </div>
     <div class="pwd-footer">
       <button type="button" class="pmm-cta pwd-cta" onclick="closePulseWallDrawer();openMarketplaceNewsSection()">Open Full Pulse Newsroom →</button>
@@ -304,6 +306,11 @@ html:not(.light-theme) .big-spinner {
                 <button type="button" class="pmm-link" onclick="openPulseTopic('Healthcare','LLY','EQUITY')">Healthcare &amp; Biotech</button>
                 <button type="button" class="pmm-link" onclick="openPulseTopic('Central Banks','^TNX','MACRO')">Central Banks &amp; Yields</button>
                 <button type="button" class="pmm-link" onclick="openPulsePopularTop10()">Most Read · Top 10 Articles</button>
+              </div>
+                                          <div class="pmm-col" id="pmm-orderbooks-col"><div class="pmm-hdr">LIVE ORDER BOOKS</div>
+                <button type="button" class="pmm-link" onclick="closePulseMegaMenu();openOrderBookDrawer('BTC-USD','Crypto')">Crypto Markets · 24/7</button>
+                <button type="button" class="pmm-link" onclick="closePulseMegaMenu();openOrderBookDrawer('NVDA','Stock')">Equities &amp; ETFs · Live</button>
+                <button type="button" class="pmm-link" onclick="closePulseMegaMenu();openOrderBookDrawer('XAUUSD','Commodity')">Commodities &amp; FX · 24/5</button>
               </div>
             </div>
             <div class="pmm-ftr"><span>Multi-Region Market Coverage</span><button type="button" class="pmm-cta" onclick="closePulseMegaMenu();openMarketplaceNewsSection()">Open Full Pulse Feed →</button></div>
