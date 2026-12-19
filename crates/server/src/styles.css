@@ -4662,3 +4662,66 @@ html.light-theme #cash-box .cash-kpis .cash-kpi {
     border-bottom: 1px solid rgba(148, 163, 184, 0.2) !important;
   }
 }
+
+
+/* ==========================================================================
+   Unified Account + KPI Block, Mobile KPI Air & Unified Order/BP Strip
+   ========================================================================== */
+#app-screen #dashboard-main .trade-acct-bar {
+  margin-bottom: 0 !important;
+  border-bottom: none !important;
+  border-radius: 4px 4px 0 0 !important;
+}
+
+#app-screen #dashboard-main .cards {
+  border-radius: 0 0 4px 4px !important;
+  margin-bottom: 0.85rem !important;
+}
+
+@media (max-width: 768px) {
+  #app-screen #dashboard-main .cards .card {
+    padding: 0.95rem 0.9rem !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.24rem !important;
+  }
+
+  #app-screen #dashboard-main .cards .card strong {
+    margin: 0.1rem 0 !important;
+  }
+}
+
+#trade-order-strip {
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.55);
+  overflow: hidden;
+  margin-bottom: 0.85rem;
+}
+
+html.light-theme #trade-order-strip {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+#trade-order-strip #trade-bp-bar {
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+
+@media (max-width: 680px) {
+  #trade-order-strip #mob-add-btn {
+    margin: 0 !important;
+    border: none !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.22) !important;
+    border-radius: 0 !important;
+    height: 44px !important;
+  }
+
+  html.light-theme #trade-order-strip #mob-add-btn {
+    border-bottom-color: #e2e8f0 !important;
+  }
+}
