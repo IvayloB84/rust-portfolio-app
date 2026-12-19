@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/portfolio/styles.css?v=20261219v">
+<link rel="stylesheet" href="/portfolio/styles.css?v=20261219x">
 <style id="desktop-shell-css">
 .desk-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.25rem;align-items:start;width:100%;max-width:100%;box-sizing:border-box}
 .desk-main,.acct-shell,.acct-grid,.acct-card{min-width:0;max-width:100%;box-sizing:border-box}
@@ -714,6 +714,7 @@ html:not(.light-theme) .big-spinner {
         </div>
       </div>
     </div>
+    <div id="hub-bal-restore-row"><button type="button" id="hub-bal-restore-btn" onclick="setHubBalanceMode('docked')" style="display:none;width:auto;padding:0.36rem 0.78rem;background:rgba(2,132,199,0.14);color:#0284c7;border:1px solid rgba(2,132,199,0.38);border-radius:4px;font-size:0.78rem;font-weight:700;cursor:pointer" title="Restore Account Balance card">◫ Show Balance</button></div>
     <div id="inv-hub-wrap" class="inv-hub-grid">
       <div class="inv-col">
         <div class="inv-card">
@@ -815,11 +816,6 @@ html:not(.light-theme) .big-spinner {
           <button type="button" class="pos-tab" data-an-scope="global" onclick="setAnalyticsScope('global')" style="padding:0.28rem 0.65rem;font-size:0.78rem">Global Market</button>
         </div>
         <button type="button" id="an-back-btn-mob" class="acct-btn-sec an-back-btn" onclick="handleAnalyticsBack()" style="display:none">← Back to Trade</button>
-        <div id="t212-an-filter-bar" class="an-scope-bar an-t212-subbar" style="display:none">
-          <button type="button" class="pos-tab active" data-t212-an="all" onclick="setT212AnalyticsFilter('all')">All T212</button>
-          <button type="button" class="pos-tab" data-t212-an="pies" onclick="setT212AnalyticsFilter('pies')">Pies Only</button>
-          <button type="button" class="pos-tab" data-t212-an="direct" onclick="setT212AnalyticsFilter('direct')">Direct</button>
-        </div>
       </div>
     </div>
     <div id="an-body" class="an-grid">
@@ -886,7 +882,6 @@ html:not(.light-theme) .big-spinner {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem">
         <h2 style="margin:0;font-size:1.1rem">Portfolio Overview</h2>
         <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
-          <button type="button" id="hub-bal-restore-btn" onclick="setHubBalanceMode('docked')" style="display:none;width:auto;padding:0.36rem 0.78rem;background:rgba(2,132,199,0.14);color:#0284c7;border:1px solid rgba(2,132,199,0.38);border-radius:0.45rem;font-size:0.78rem;font-weight:700;cursor:pointer" title="Restore Account Balance card">◫ Show Balance</button>
           <button type="button" id="hub-demo-btn" onclick="handleHubAction('demo_sample')" style="display:none;width:auto;padding:0.36rem 0.72rem;background:transparent;color:inherit;border:1px solid #475569;border-radius:0.45rem;font-size:0.78rem;font-weight:600">Reload Sample Data</button>
         </div>
       </div>
