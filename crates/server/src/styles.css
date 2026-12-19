@@ -5729,3 +5729,22 @@ html:not(.light-theme) .mkt-hero-overlay {
   position: absolute !important;
   z-index: 3 !important;
 }
+
+.mkt-hero-overlay { z-index: 1 !important; }
+
+
+/* ==========================================================================
+   Dark-Theme Slider Image Bottom Shadow Scrim & Headline Contrast (Light Untouched)
+   ========================================================================== */
+html:not(.light-theme) .vis-hero-lead .mkt-hero-overlay,
+html:not(.light-theme) .mkt-hero-stage .mkt-hero-overlay {
+  z-index: 1 !important;
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.16) 0%, rgba(2, 6, 23, 0.58) 44%, rgba(2, 6, 23, 0.96) 100%) !important;
+}
+
+html:not(.light-theme) .vis-hero-lead .mkt-hero-title,
+html:not(.light-theme) .mkt-hero-stage .mkt-hero-title,
+html:not(.light-theme) .vis-hero-lead .mkt-hero-sum,
+html:not(.light-theme) .mkt-hero-stage .mkt-hero-sum {
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.85) !important;
+}
