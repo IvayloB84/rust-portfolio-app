@@ -2721,11 +2721,11 @@ Promise.all(fxPairs.map(async fp => {
       } else { noSlCnt += 1; }
     });
     Object.entries(bySymMv).forEach(([s, v]) => { if (totalMv > 0 && (v / totalMv) * 100 > maxSymW) { maxSymW = (v / totalMv) * 100; maxSymName = s; } });
-    const gTxt = topG && topG.u > 0 ? '<span class="pos">' + topG.sym + ' ' + fmtCcy('+' + fmt(topG.u), anCode) + '</span>' : '<span style="color:#94a3b8">—</span>';
-    const lTxt = topL && topL.u < 0 ? '<span class="neg">' + topL.sym + ' ' + fmtCcy('-' + fmt(Math.abs(topL.u)), anCode) + '</span>' : '<span style="color:#94a3b8">None</span>';
+    const gTxt = topG && topG.u > 0 ? '<span>' + topG.sym + '</span><span class="an-kpi-sub pos">' + fmtCcy('+' + fmt(topG.u), anCode) + '</span>' : '<span style="color:#94a3b8">—</span>';
+    const lTxt = topL && topL.u < 0 ? '<span>' + topL.sym + '</span><span class="an-kpi-sub neg">' + fmtCcy('-' + fmt(Math.abs(topL.u)), anCode) + '</span>' : '<span style="color:#94a3b8">None</span>';
     const concCls = maxSymW > 55 ? 'style="color:#fbbf24"' : '';
-    const concTxt = totalMv > 0 ? '<span ' + concCls + '>' + maxSymName + ' | ' + maxSymW.toFixed(1) + '%</span>' : '—';
-    const riskTxt = slRisk > 0 ? '<span class="neg">' + fmtCcy('-' + fmt(slRisk), anCode) + '</span>' + (noSlCnt ? ' <span style="font-size:0.74em;color:#fbbf24">| ' + noSlCnt + ' no SL</span>' : '') : (noSlCnt ? '<span style="color:#fbbf24">' + noSlCnt + ' open without SL</span>' : '—');
+    const concTxt = totalMv > 0 ? '<span ' + concCls + '>' + maxSymName + '</span><span class="an-kpi-sub" ' + concCls + '>' + maxSymW.toFixed(1) + '% weight</span>' : '—';
+    const riskTxt = slRisk > 0 ? '<span class="neg">' + fmtCcy('-' + fmt(slRisk), anCode) + '</span>' + (noSlCnt ? '<span class="an-kpi-sub" style="color:#fbbf24">' + noSlCnt + ' without SL</span>' : '') : (noSlCnt ? '<span style="color:#fbbf24">' + noSlCnt + ' open without SL</span>' : '—');
     let longMv = 0, shortMv = 0;
     holdings.forEach(h => {
       const mv = Math.abs(toAnCcy(h, Number(h.valuation.market_value || 0)));
@@ -2754,7 +2754,7 @@ Promise.all(fxPairs.map(async fp => {
     const wrPct = ctList.length ? Math.round((wins.length / ctList.length) * 100) : 0;
     const pfStr = grossLoss > 0 ? (grossWin / grossLoss).toFixed(2) + 'x' : (grossWin > 0 ? '∞' : '—');
     const pfTxt = ctList.length
-      ? ('<span class="' + (wrPct >= 50 ? 'pos' : 'neg') + '">' + wrPct + '% Win</span> <span style="color:#475569">|</span> PF ' + pfStr)
+      ? ('<span class="' + (wrPct >= 50 ? 'pos' : 'neg') + '">' + wrPct + '% Win</span><span class="an-kpi-sub">PF ' + pfStr + '</span>')
       : '<span style="color:#94a3b8">No closed trades</span>';
 
     const gSd = window._globalSentCache?.data;
@@ -2811,8 +2811,8 @@ Promise.all(fxPairs.map(async fp => {
         const dp = item.asset_type === 'Forex' ? (String(item.symbol || '').includes('JPY') ? 2 : 4) : 2;
         return '<span style="display:block;font-size:0.75rem;font-weight:600;opacity:0.78;margin-top:0.15rem">' + px.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp }) + ' ' + escH(item.currency || 'USD') + '</span>';
       };
-      const gPctTxt = best ? '<span class="' + (bPct >= 0 ? 'pos' : 'neg') + '">' + fmtAnalyticsName(best) + ' ' + (bPct >= 0 ? '+' : '') + bPct.toFixed(2) + '%</span>' + fmtBenchPx(best) : '—';
-      const lPctTxt = worst ? '<span class="' + (wPct >= 0 ? 'pos' : 'neg') + '">' + fmtAnalyticsName(worst) + ' ' + (wPct >= 0 ? '+' : '') + wPct.toFixed(2) + '%</span>' + fmtBenchPx(worst) : '—';
+      const gPctTxt = best ? '<span>' + fmtAnalyticsName(best) + '</span><span class="an-kpi-sub ' + (bPct >= 0 ? 'pos' : 'neg') + '">' + (bPct >= 0 ? '+' : '') + bPct.toFixed(2) + '%</span>' + fmtBenchPx(best) : '—';
+      const lPctTxt = worst ? '<span>' + fmtAnalyticsName(worst) + '</span><span class="an-kpi-sub ' + (wPct >= 0 ? 'pos' : 'neg') + '">' + (wPct >= 0 ? '+' : '') + wPct.toFixed(2) + '%</span>' + fmtBenchPx(worst) : '—';
       const regScore = window._globalSentCache?.data?.cnn_score;
       const regTxt = regScore == null ? 'Multi-Asset 30D' : (regScore >= 55 ? '<span class="pos">Risk-On (' + Math.round(regScore) + ')</span>' : (regScore <= 40 ? '<span class="neg">Risk-Off (' + Math.round(regScore) + ')</span>' : 'Neutral (' + Math.round(regScore) + ')'));
       kpiEl.innerHTML =
@@ -6741,7 +6741,7 @@ window.setHubM3Scope = function(scope) {
   renderHubMoversAndExposure();
 };
 window.stepHubMoversMore = function(expand) {
-  const base = window.innerWidth <= 768 ? 3 : 5;
+  const base = 5;
   window.hubMoversShown = expand ? (base * 2) : base;
   renderHubMoversList();
 };
@@ -6757,7 +6757,7 @@ function renderHubGuestCallout(title, sub, opts) {
 }
 window.hubGlobalFxShown = window.hubGlobalFxShown || 0;
 window.stepHubGlobalFxMore = function(expand) {
-  const base = window.innerWidth <= 768 ? 3 : 5;
+  const base = 5;
   window.hubGlobalFxShown = expand ? 10 : base;
   const fw = document.getElementById('hub-fx-wrap');
   if (fw) renderGlobalFxRates(fw);
@@ -6776,7 +6776,7 @@ function renderGlobalFxRates(fw) {
     { sym: 'EURJPY', label: 'EUR / JPY', ccy: 'JPY', dp: 2 }
   ];
   const paintRows = rows => {
-    const base = window.innerWidth <= 768 ? 3 : 5;
+    const base = 5;
     if (!window.hubGlobalFxShown || window.hubGlobalFxShown < base) window.hubGlobalFxShown = base;
     const shown = Math.min(rows.length, window.hubGlobalFxShown, 10);
     const rowsHtml = rows.slice(0, shown).map(r => {
@@ -6833,7 +6833,7 @@ function renderHubMoversList() {
       : '<div class="inv-row"><span>Scanning top global gainers &amp; losers...</span></div>';
     return;
   }
-  const base = window.innerWidth <= 768 ? 3 : 5, cap = base * 2;
+  const base = 5, cap = base * 2;
   if (!window.hubMoversShown || window.hubMoversShown < base) window.hubMoversShown = base;
   const shown = Math.min(movers.length, window.hubMoversShown, cap);
   const maxAbs = Math.max(0.25, ...movers.map(m => Math.abs(m.chg)));
@@ -6882,6 +6882,9 @@ async function renderHubMoversAndExposure() {
   if ((isGuest || !openH.length) && !window._hubM3UserPicked) {
     window.hubM3Scope = 'global';
     document.querySelectorAll('[data-m3-scope]').forEach(b => b.classList.toggle('active', b.dataset.m3Scope === 'global'));
+  } else if (!isGuest && openH.length && !window._hubM3UserPicked && window.hubM3Scope !== 'holdings') {
+    window.hubM3Scope = 'holdings';
+    document.querySelectorAll('[data-m3-scope]').forEach(b => b.classList.toggle('active', b.dataset.m3Scope === 'holdings'));
   }
   ensureGlobalMoversLoaded();
   const scope = window.hubM3Scope || 'holdings';
@@ -7228,8 +7231,7 @@ window.setHubDivScope = function(scope) {
   renderHubDividendList();
 };
 window.stepHubDivMore = function(expand) {
-  const isMob = window.innerWidth <= 768;
-  const base = isMob ? 3 : 5;
+  const base = 5;
   window.hubDivShown = expand ? (base * 2) : base;
   renderHubDividendList();
 };
@@ -7248,8 +7250,7 @@ function renderHubDividendList() {
       '</span>' + (window.hubDivScope === 'holdings' ? '<button type="button" class="pos-tab" data-sc="global" onclick="setHubDivScope(this.dataset.sc)" style="padding:0.2rem 0.55rem;font-size:0.72rem">Browse Global →</button>' : '') + '</div>';
     return;
   }
-  const isMob = window.innerWidth <= 768;
-  const base = isMob ? 3 : 5;
+  const base = 5;
   const cap = base * 2;
   if (!window.hubDivShown || window.hubDivShown < base) window.hubDivShown = base;
   const shown = Math.min(allRows.length, window.hubDivShown, cap);
