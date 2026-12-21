@@ -47,3 +47,12 @@ Guests can explore the live Portfolio Hub, Global Market Pulse, Top Catalysts, M
   - Defaulted Hub **Daily Movers & Currency Exposure** to `My Movers` when logged in (and `Global Movers` when logged out), raised mobile/tablet list rows from `3 -> 5`, and made Hub/Pulse sliders `+1/3` taller with a direct `mask-image` dark-theme bottom fade.
   - Made **Analytics** panels borderless full-width on the page canvas, flattened `Performance & Risk Attribution` into a transparent `2x3` `4px` hairline grid, cached `Global Market Basket Mix` (`10m` TTL), aligned mobile `[My Analytics | Global Market] <-> [← Back to Trade]` on a single row, and wrapped the full **Journal** toolbar on desktop.
 - **Verification & Isolation:** Verified **7/7 Rust unit tests**, **0 PRO-only code markers**, and isolated port `:8088` smoke boot with `PORTFOLIO_DB_PATH` (`main` & `fix/free-charts-commodities-hub` @ `a496ab6`).
+
+## 2026-12-21 Mobile Chart & Order Book Modal Polish
+* **Mobile-Only Right-Axis Price Pill Centering:** Normalized `#d-chart` internal table/canvas `line-height` and `vertical-align` inside `@media (max-width: 680px)` so horizontal price lines pass through the vertical center of right-axis badges on mobile without altering desktop.
+* **Mobile Order Book Modal Fit:** Constrained `.ob-card` to `calc(100vw - 1rem)` on narrow screens so the Order Book header and Close button stay fully visible on iPhone/mobile devices.
+
+
+### Public Community Edition Scope & Maintenance Policy
+* **Self-Hosted Open-Source Edition (`rust-portfolio-app-free`):** Includes core multi-portfolio tracking, cash/dividend ledgers, interactive charts (`3` saved drawings), and `10`-level / `1Y` Order Book depth without proprietary Pro modules.
+* **Maintenance Policy:** Feature-complete for the public release; ongoing updates focus on **bug fixes and visual/design polish**.

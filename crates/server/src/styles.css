@@ -5755,3 +5755,68 @@ html:not(.light-theme) .mkt-hero-stage .mkt-hero-bg {
   -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,1) 30%, rgba(0,0,0,0.22) 78%, rgba(0,0,0,0.04) 100%) !important;
   mask-image: linear-gradient(180deg, rgba(0,0,0,1) 30%, rgba(0,0,0,0.22) 78%, rgba(0,0,0,0.04) 100%) !important;
 }
+
+/* Order Book Modal & Trade Instrument Book (Global Dark + Light Theme) */
+.ob-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(9,13,22,0.72); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+html.light-theme .ob-overlay { background: rgba(15,23,42,0.42); }
+.ob-card { width: min(620px, 96vw); max-height: 90vh; background: #0f172a; border: 1px solid #334155; border-radius: 0.85rem; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.55); color: #f8fafc; }
+html.light-theme .ob-card { background: #ffffff; border-color: #cbd5e1; color: #0f172a; box-shadow: 0 18px 42px rgba(15,23,42,0.16); }
+.ob-hdr { padding: 0.85rem 1.05rem; background: #1e293b; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+html.light-theme .ob-hdr { background: #f8fafc; border-bottom-color: #e2e8f0; }
+.ob-title { font-size: var(--fs-base); font-weight: 700; color: #f8fafc; }
+html.light-theme .ob-title { color: #0f172a; }
+.ob-sub { font-size: var(--fs-sm); color: #94a3b8; }
+html.light-theme .ob-sub { color: #475569; }
+.ob-toolbar { padding: 0.65rem 1.05rem; border-bottom: 1px solid rgba(148,163,184,0.16); display: flex; justify-content: space-between; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
+html.light-theme .ob-toolbar { border-bottom-color: #e2e8f0; background: #ffffff; }
+.ob-sel { width: auto; min-width: 220px; padding: 0.32rem 0.7rem; font-size: var(--fs-sm); border-radius: 999px; background: #1e293b; color: #f8fafc; border: 1px solid #334155; cursor: pointer; }
+html.light-theme .ob-sel { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
+.ob-col-hdr { display: grid; grid-template-columns: 1fr 1fr 0.85fr; padding: 0.25rem 0.45rem 0.45rem; font-size: var(--fs-sm); color: #94a3b8; font-weight: 600; border-bottom: 1px solid rgba(148,163,184,0.16); }
+html.light-theme .ob-col-hdr { color: #475569; border-bottom-color: #e2e8f0; }
+.ob-row { position: relative; display: grid; grid-template-columns: 1fr 1fr 0.85fr; align-items: center; padding: 0.32rem 0.45rem; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ob-row-sz { position: relative; color: #e2e8f0; }
+html.light-theme .ob-row-sz { color: #1e293b; }
+.ob-row-sh { position: relative; text-align: right; color: #94a3b8; }
+html.light-theme .ob-row-sh { color: #64748b; }
+.ob-px-ask { position: relative; text-align: right; color: #fca5a5; font-weight: 600; }
+html.light-theme .ob-px-ask { color: #dc2626; }
+.ob-px-bid { position: relative; text-align: right; color: #6ee7b7; font-weight: 600; }
+html.light-theme .ob-px-bid { color: #059669; }
+.ob-bar-ask { position: absolute; right: 0; top: 1px; bottom: 1px; background: rgba(239,68,68,0.15); pointer-events: none; }
+html.light-theme .ob-bar-ask { background: rgba(220,38,38,0.11); }
+.ob-bar-bid { position: absolute; right: 0; top: 1px; bottom: 1px; background: rgba(16,185,129,0.15); pointer-events: none; }
+html.light-theme .ob-bar-bid { background: rgba(5,150,105,0.11); }
+.ob-spread { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0.45rem; margin: 0.25rem 0; border-top: 1px solid rgba(148,163,184,0.18); border-bottom: 1px solid rgba(148,163,184,0.18); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+html.light-theme .ob-spread { border-color: #e2e8f0; background: #f8fafc; }
+.ob-horizon-bar { margin-top: 0.75rem; padding: 0.6rem 0.75rem; border-radius: 0.6rem; border: 1px solid rgba(148,163,184,0.18); background: rgba(30,41,59,0.55); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: var(--fs-sm); }
+html.light-theme .ob-horizon-bar { background: #f8fafc; border-color: #cbd5e1; }
+.ob-pro-cta { padding: 0.24rem 0.65rem; border-radius: 999px; font-size: var(--fs-sm); font-weight: 600; background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); cursor: pointer; }
+html.light-theme .ob-pro-cta { background: #fef3c7; color: #b45309; border-color: #f59e0b; }
+
+/* Mobile-Only Chart Right-Axis Vertical Centering & Order Book Modal Fit (Leaves Desktop Untouched) */
+@media (max-width: 680px) {
+  #d-chart, #d-chart table, #d-chart tr, #d-chart td, #d-chart canvas {
+    line-height: 1 !important;
+    -webkit-text-size-adjust: 100% !important;
+    vertical-align: top !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .d-chart-lbadge {
+    left: 36px !important;
+    max-width: calc(100% - 112px) !important;
+    padding: 1px 5px !important;
+    font-size: 0.64rem !important;
+    line-height: 1.2 !important;
+    transform: translateY(-50%) !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .ob-overlay { padding: 0.5rem !important; }
+  .ob-card { width: calc(100vw - 1rem) !important; max-width: calc(100vw - 1rem) !important; max-height: 92dvh !important; }
+  .ob-hdr { padding: 0.65rem 0.75rem !important; flex-wrap: nowrap !important; gap: 0.4rem !important; }
+  .ob-hdr > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; overflow: hidden !important; }
+  #ob-drawer-sched, #ob-drawer-sync-ts { display: none !important; }
+}
+
