@@ -52,6 +52,7 @@ Guests can explore the live Portfolio Hub, Global Market Pulse, Top Catalysts, M
 * **Mobile-Only Right-Axis Price Pill Centering:** Normalized `#d-chart` internal table/canvas `line-height` and `vertical-align` inside `@media (max-width: 680px)` so horizontal price lines pass through the vertical center of right-axis badges on mobile without altering desktop.
 * **Mobile Order Book Modal Fit:** Constrained `.ob-card` to `calc(100vw - 1rem)` on narrow screens so the Order Book header and Close button stay fully visible on iPhone/mobile devices.
 
-### CMS Studio & Pro Tier Roadmap
-* **Admin Backstage CMS & SEO Engine (Planned for Free / Active in Pro):** Powers Hub promo slides, SSR SEO landing pages (`/p/{slug}`), `/sitemap.xml`, Search Console/GA4 meta tags, AES-256-GCM private drafts, and the 4-tier Hybrid AI Copywriter.
-* **Free vs. Pro Feature Split:** **Free** includes real-time prices, interactive charts with the drawing toolbar (`3` saved drawings), multi-portfolio/cash/dividend ledgers, and `10`-level Order Book depth (`12M` / `1Y` volume profile). **Pro** unlocks **Community Trade Ideas & Before/Now Overlays**, `50` saved chart drawings with thesis notes, `20`-level Order Book depth, `5+ Year` (`60M`) volume profiles, 30D Position Correlation, and AI Risk & Stress Labs.
+
+### Public Community Edition Scope & Maintenance Policy
+* **Self-Hosted Open-Source Edition (`rust-portfolio-app-free`):** Includes core multi-portfolio tracking, cash/dividend ledgers, interactive charts (`3` saved drawings), and `10`-level / `1Y` Order Book depth without proprietary Pro modules.
+* **Maintenance Policy:** Feature-complete for the public release; ongoing updates focus on **bug fixes and visual/design polish**.
