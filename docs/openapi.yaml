@@ -407,3 +407,10 @@ paths:
       responses:
         '204':
           description: Metadata stored
+  /portfolio/api/order-book:
+    get:
+      summary: Live 10-level L2 Order Book & 1Y monthly volume profile (Public Free Edition)
+      responses:
+        '200':
+          description: Order book ladder, spread & 12M volume profile
+
