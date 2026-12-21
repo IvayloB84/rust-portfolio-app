@@ -51,3 +51,7 @@ Guests can explore the live Portfolio Hub, Global Market Pulse, Top Catalysts, M
 ## 2026-12-21 Mobile Chart & Order Book Modal Polish
 * **Mobile-Only Right-Axis Price Pill Centering:** Normalized `#d-chart` internal table/canvas `line-height` and `vertical-align` inside `@media (max-width: 680px)` so horizontal price lines pass through the vertical center of right-axis badges on mobile without altering desktop.
 * **Mobile Order Book Modal Fit:** Constrained `.ob-card` to `calc(100vw - 1rem)` on narrow screens so the Order Book header and Close button stay fully visible on iPhone/mobile devices.
+
+### CMS Studio & Pro Tier Roadmap
+* **Admin Backstage CMS & SEO Engine (Planned for Free / Active in Pro):** Powers Hub promo slides, SSR SEO landing pages (`/p/{slug}`), `/sitemap.xml`, Search Console/GA4 meta tags, AES-256-GCM private drafts, and the 4-tier Hybrid AI Copywriter.
+* **Free vs. Pro Feature Split:** **Free** includes real-time prices, interactive charts, multi-portfolio/cash/dividend ledgers, and `10`-level Order Book depth (`12M` / `1Y` volume profile). **Pro** unlocks **Chart Studio & Community Trade Ideas**, `20`-level Order Book depth, `5+ Year` (`60M`) volume profiles, 30D Position Correlation, and AI Risk & Stress Labs.
