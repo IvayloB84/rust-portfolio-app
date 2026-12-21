@@ -5792,3 +5792,31 @@ html.light-theme .ob-spread { border-color: #e2e8f0; background: #f8fafc; }
 html.light-theme .ob-horizon-bar { background: #f8fafc; border-color: #cbd5e1; }
 .ob-pro-cta { padding: 0.24rem 0.65rem; border-radius: 999px; font-size: var(--fs-sm); font-weight: 600; background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); cursor: pointer; }
 html.light-theme .ob-pro-cta { background: #fef3c7; color: #b45309; border-color: #f59e0b; }
+
+/* Mobile-Only Chart Right-Axis Vertical Centering & Order Book Modal Fit (Leaves Desktop Untouched) */
+@media (max-width: 680px) {
+  #d-chart, #d-chart table, #d-chart tr, #d-chart td, #d-chart canvas {
+    line-height: 1 !important;
+    -webkit-text-size-adjust: 100% !important;
+    vertical-align: top !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .d-chart-lbadge {
+    left: 36px !important;
+    max-width: calc(100% - 112px) !important;
+    padding: 1px 5px !important;
+    font-size: 0.64rem !important;
+    line-height: 1.2 !important;
+    transform: translateY(-50%) !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .ob-overlay { padding: 0.5rem !important; }
+  .ob-card { width: calc(100vw - 1rem) !important; max-width: calc(100vw - 1rem) !important; max-height: 92dvh !important; }
+  .ob-hdr { padding: 0.65rem 0.75rem !important; flex-wrap: nowrap !important; gap: 0.4rem !important; }
+  .ob-hdr > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; overflow: hidden !important; }
+  #ob-drawer-sched, #ob-drawer-sync-ts { display: none !important; }
+}
+
