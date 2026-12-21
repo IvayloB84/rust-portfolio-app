@@ -54,5 +54,5 @@ Guests can explore the live Portfolio Hub, Global Market Pulse, Top Catalysts, M
 
 
 ### Public Community Edition Scope & Maintenance Policy
-* **Self-Hosted Open-Source Edition (`rust-portfolio-app-free`):** Includes core multi-portfolio tracking, cash/dividend ledgers, interactive charts (`3` saved drawings), and `10`-level / `1Y` Order Book depth without proprietary Pro modules.
+* **Self-Hosted Open-Source Edition:** Includes core multi-portfolio tracking, cash/dividend ledgers, interactive charts (`3` saved drawings), and `10`-level / `1Y` Order Book depth without proprietary Pro modules.
 * **Maintenance Policy:** Feature-complete for the public release; ongoing updates focus on **bug fixes and visual/design polish**.
