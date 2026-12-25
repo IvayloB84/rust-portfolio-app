@@ -1339,7 +1339,7 @@ function openHowToGuide(tab) { if (tab) window._htTab = tab;
   bg.style.display = 'flex';
 
 }
-async function openDetail(id) {
+async function openDetail(id) { activeRange = '1d'; const _tfl = document.getElementById('tf-lbl'); if (_tfl) _tfl.textContent = '1D';
   if (!window._skipNextChartFetch) trackPageView('Instrument Chart');
   if (window._sheetClosedTs && (Date.now() - window._sheetClosedTs) < 280) return;
   const h = holdingsMap[id]; if (!h) return;
@@ -7892,19 +7892,14 @@ window.buildHeroCatalystSlides = function(items) {
     if (!key || seen.has(key)) continue;
     seen.add(key);
     const rawPic = String(it.thumb || it.image || '');
-  const hasPic = Boolean(rawPic && !/logo|placeholder|default_img/i.test(rawPic));
-    const tsMs = Date.parse(String(it.time || it.published || '')) || 0;
+    const hasPic = Boolean(rawPic && !/logo|placeholder|default_img/i.test(rawPic));
+    const rawTs = String(it.pub_date || it.published_at || it.published || it.time || '').trim();
+    const tsMs = Date.parse(rawTs) || 0;
     scored.push({ it, hasPic, tsMs, sc: scoreCatalystStory(it, moverSet) });
   }
-  scored.sort((a, b) => {
-    const dt = (b.tsMs || 0) - (a.tsMs || 0);
-    if (Math.abs(dt) > 3600000) return dt;
-    return b.sc - a.sc;
-  });
+  scored.sort((a, b) => ((b.tsMs || 0) - (a.tsMs || 0)) || (b.sc - a.sc));
   const withPics = scored.filter(x => x.hasPic);
-  const noPics = scored.filter(x => !x.hasPic);
-  const pool = [...withPics, ...noPics];
-  return pool.slice(0, 7).map(x => x.it);
+  return (withPics.length ? withPics : scored).slice(0, 7).map(x => x.it);
 };
 
 window.resolveHeroImgUrl = function(item) {
@@ -8095,7 +8090,7 @@ window.openNewsReaderModal = function(story) {
   } catch (_) {}
   const onHub = document.getElementById('create-portfolio-view')?.style.display !== 'none';
   const imgHtml = pic
-    ? `<div style="width:100%;max-height:310px;background:#0b1120;border-radius:0.65rem;overflow:hidden;display:flex;align-items:center;justify-content:center;margin-bottom:0.85rem"><img src="${esc(pic)}" data-fb="${esc(picFb)}" alt="" referrerpolicy="no-referrer" style="width:100%;max-height:310px;object-fit:contain;display:block" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb='';}else{this.parentElement.style.display='none';}"></div>`
+    ? `<div style="display:block;width:100%;height:190px;max-height:220px;background:#0b1120;border-radius:0.65rem;overflow:hidden;margin-bottom:0.85rem;flex-shrink:0"><img src="${esc(pic)}" data-fb="${esc(picFb)}" alt="" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;display:block" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb='';}else{this.parentElement.style.display='none';}"></div>`
     : '';
   const extBtn = href
     ? `<a href="${esc(href)}" target="_blank" rel="nofollow noopener noreferrer" style="display:inline-flex;align-items:center;gap:0.35rem;padding:0.52rem 1rem;border-radius:0.55rem;background:#0284c7;color:#ffffff;font-size:0.82rem;font-weight:700;text-decoration:none">Read Full Article on ${esc(pub)} ↗</a>`
@@ -8104,8 +8099,8 @@ window.openNewsReaderModal = function(story) {
     ? `<button type="button" class="acct-btn-sec" onclick="document.getElementById('news-reader-bg').style.display='none';openMarketplaceNewsSection()" style="width:auto;padding:0.5rem 0.9rem;font-size:0.8rem;font-weight:700">Open Pulse Newsroom →</button>`
     : '';
   bg.innerHTML = `<div class="landing-card" style="width:min(680px,100%);max-height:88dvh;overflow-y:auto;padding:1.25rem 1.35rem;border-radius:0.95rem;box-shadow:0 24px 60px rgba(2,6,23,0.48)">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.75rem;flex-wrap:wrap">
-      <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.65rem;margin-bottom:0.75rem;flex-wrap:nowrap">
+      <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;flex:1;min-width:0">
         <span style="font-size:0.72rem;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;color:#0284c7">${esc(pub)}</span>
         <span style="font-size:0.75rem;opacity:0.75">· ${esc(tm)}</span>
       </div>
@@ -9548,7 +9543,7 @@ window.syncHubBalanceModeUi = function() {
   const side = visGrid ? visGrid.querySelector('.vis-hero-side') : null;
   const restoreBtn = document.getElementById('hub-bal-restore-btn');
   if (!card) return;
-  if (isGuest || onLogin || onOnboard) {
+  const onDetail = Boolean(document.getElementById('detail-bg')?.classList.contains('open')); if (isGuest || onLogin || onOnboard || onDetail) {
     if (side && card.parentElement !== side) side.appendChild(card);
     card.classList.remove('is-floating');
     card.style.display = 'none';

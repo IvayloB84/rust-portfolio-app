@@ -12617,7 +12617,7 @@ async fn mark_notifications_read(
         .await
         .map(|u| u.id)
         .unwrap_or(1);
-    let _ = sqlx::query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND (? IS NULL OR portfolio_id = ?) AND is_read = 0")
+    let _ = sqlx::query("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND (? IS NULL OR portfolio_id = ? OR portfolio_id = 0) AND is_read = 0")
         .bind(uid).bind(q.portfolio_id).bind(q.portfolio_id)
         .execute(&state.db)
         .await;
