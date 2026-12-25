@@ -954,7 +954,7 @@ async fn sync_t212_history(
                 .or_else(|| ord.get("limitPrice"))
                 .and_then(|x| x.as_f64())
                 .filter(|p| *p > 0.0)
-                .unwrap_or_else(|| if f_val > 0.0 { f_val / qty } else { 0.0 });
+                .unwrap_or(if f_val > 0.0 { f_val / qty } else { 0.0 });
             let occ_ccy = fill
                 .get("walletImpact")
                 .and_then(|w| w.get("currency"))
